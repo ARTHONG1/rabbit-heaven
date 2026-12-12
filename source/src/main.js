@@ -3,6 +3,9 @@ import { initGPU, device } from './gpu.js';
 import * as HW from './heaven-world.js';
 import { CUR } from './realm.js';
 import { BASE, HEAVEN } from './shaders/common.js';
+import { HELL, HELL_ALB } from './shaders/hell.js';
+import * as LW from './hell-world.js';
+import { buildHell } from './build-hell.js';
 import { buildWorld } from './build-world.js';
 import { createRenderer, createRealm, useRealm } from './renderer.js';
 import { resize, drawFrame } from './draw.js';
@@ -10,7 +13,7 @@ import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
 import { P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
-import { REMOTE, MAXR, NET, netUpdate, startNet } from './net.js';
+import { REMOTE, MAXR, NET, netUpdate, startNet, netRealm } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -27,6 +30,15 @@ export const VIEWS = [
   [[48, 8, -28], [60, 3, -50]],            // 4 꽃잎 나선 정원
   [[38, 38, -116], [0, 0, 0]],             // 5 달궁에서 내려다봄
   [[14, 7, 14], [0, 3, 0]],                // 6 대리석 광장과 빛의 분수
+];
+// 지옥도 뷰포인트
+export const HELL_VIEWS = [
+  [[0, 9, 20], [0, 5, 42]],                // 1 원뿔 계단 바닥의 천국 포털
+  [[28, 8, -10], [44, 0, -10]],            // 2 현수선 사슬 다리와 용암 폭포
+  [[48, 8, -40], [62, 6, -56]],            // 3 업경대
+  [[0, 46, 2], [0, 2, 40]],                // 4 9층 원뿔을 위에서
+  [[-44, 12, -12], [-62, 4, -30]],         // 5 주상절리 육각 광장
+  [[-10, 14, -70], [4, 24, -112]],         // 6 시왕의 문 너머 불의 탑
 ];
 
 async function main() {
@@ -46,6 +58,46 @@ async function main() {
   R.realms.heaven = createRealm(R, HW, protos, SH);
   createFX(R, R.realms.heaven, TIERS[3].petals, SH);
   useRealm(R, R.realms.heaven);
+  // 지옥은 처음 건널 때 한 번 짓고 보관 (전환 화면이 가림)
+  const ensureHell = () => {
+    if (R.realms.hell) return R.realms.hell;
+    LW.bakeHeights();
+    const SL = { name: 'hell', common: BASE + HELL, alb: HELL_ALB };
+    const K = createRealm(R, LW, buildHell(q), SL);
+    K.grass = [];
+    createFX(R, K, TIERS[3].petals, SL);
+    return (R.realms.hell = K);
+  };
+  const warpEl = document.createElement('div');
+  warpEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s;z-index:5';
+  document.body.appendChild(warpEl);
+  let warping = false, cool = 0, side = 0;
+  // 포털 통과: 전환 화면 → (필요하면 지옥 생성) → 상대 포털 앞에 바깥을 보고 등장
+  const warp = async (to) => {
+    if (warping) return; warping = true;
+    warpEl.style.background = to === 'hell' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
+    warpEl.style.opacity = 1;
+    await new Promise((r) => setTimeout(r, 480));
+    const K = to === 'hell' ? ensureHell() : R.realms.heaven;
+    CUR.W = K.W; useRealm(R, K); netRealm(to);
+    const T = K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry);
+    P.x = T.x + nx * 9; P.z = T.z + nz * 9; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
+    CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
+    cool = 3; side = 0; R.shadowDirty = true;
+    $('realm').textContent = to === 'hell' ? '🔥 지옥도' : '☁️ 천국도';
+    await new Promise((r) => setTimeout(r, 650));
+    warpEl.style.opacity = 0; warping = false;
+  };
+  window.__warp = warp;
+  const portalCheck = (dt) => {
+    if (cool > 0) { cool -= dt; return; }
+    if (warping || CAM.free) return;
+    const T = CUR.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry);
+    const dx = P.x - T.x, dz = P.z - T.z, along = dx * nx + dz * nz, lat = Math.abs(-dx * nz + dz * nx);
+    const s = lat < 2.6 && Math.abs(along) < 3 ? Math.sign(along) : 0; // 고리 앞(+)·뒤(-)
+    if (s && side && s !== side) warp(CUR.W.NAME === 'hell' ? 'heaven' : 'hell');
+    side = s;
+  };
   Q.tier = guessTier(gpu.info); Q.scale = TIERS[Q.tier].scale;
   const applyTier = () => { const T = TIERS[Q.tier]; R.petalN = T.petals; R.quality = T.far; R.grassLayers = Q.tier === 0 ? 1 : 2; };
   applyTier();
@@ -66,6 +118,7 @@ async function main() {
   addEventListener('keydown', (e) => {
     const n = Number(e.key);
     if (n >= 1 && n <= VIEWS.length) setView(n - 1);
+    if (e.code === 'KeyG') warp(CUR.W.NAME === 'hell' ? 'heaven' : 'hell');
     if (e.code === 'Digit0') CAM.free = false;
     if (e.code === 'KeyH') { hud = !hud; $('hud').style.display = hud ? 'block' : 'none'; }
     if (e.code === 'KeyF') { fly = fly < 0 ? 0 : -1; CAM.free = fly >= 0; }
@@ -78,14 +131,14 @@ async function main() {
     }
   });
   window.setView = (i) => {
-    CAM.free = true; const [p, t] = VIEWS[i];
+    CAM.free = true; const [p, t] = (CUR.W.NAME === 'hell' ? HELL_VIEWS : VIEWS)[i];
     CAM.x = p[0]; CAM.y = p[1]; CAM.z = p[2]; CAM.tx = t[0]; CAM.ty = t[1]; CAM.tz = t[2];
   };
   const setView = window.setView;
   const FLY_T = 8;
   const flyAt = (t) => {
     const n = VIEWS.length, f = (t / FLY_T) % n, i = f | 0, u = f - i, s = u * u * (3 - 2 * u);
-    const a = VIEWS[i], b = VIEWS[(i + 1) % n];
+    const V = CUR.W.NAME === 'hell' ? HELL_VIEWS : VIEWS, a = V[i], b = V[(i + 1) % n];
     CAM.x = a[0][0] + (b[0][0] - a[0][0]) * s; CAM.y = a[0][1] + (b[0][1] - a[0][1]) * s; CAM.z = a[0][2] + (b[0][2] - a[0][2]) * s;
     CAM.tx = a[1][0] + (b[1][0] - a[1][0]) * s; CAM.ty = a[1][1] + (b[1][1] - a[1][1]) * s; CAM.tz = a[1][2] + (b[1][2] - a[1][2]) * s;
     const gy = CUR.W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
@@ -98,7 +151,7 @@ async function main() {
     const time = now / 1000;
     const c0 = performance.now();
     if (fly >= 0) { fly += dt; flyAt(fly); }
-    updatePlayer(dt); updateCamera(dt); poseRabbit(time);
+    updatePlayer(dt); portalCheck(dt); updateCamera(dt); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);
     let nr = 1;
     for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;

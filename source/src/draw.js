@@ -167,7 +167,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
     pass.drawIndexed(d.n, d.count);
   }
   pass.setPipeline(R.pGrass.main);
-  for (let gi = 0; gi < (R.grassLayers || R.grass.length); gi++) { pass.setBindGroup(1, R.grass[gi].bg); pass.draw(10, R.grass[gi].count); }
+  for (let gi = 0; gi < Math.min(R.grassLayers || 9, R.grass.length); gi++) { pass.setBindGroup(1, R.grass[gi].bg); pass.draw(10, R.grass[gi].count); }
   pass.setPipeline(R.pSky.main); pass.draw(3);
   pass.end();
 

@@ -58,6 +58,7 @@ fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
 }
 `;
 export const HEAVEN = /* wgsl */ `
+const REALM = 0.0;
 const SUNC = vec3f(1.0, 0.80, 0.56);
 const SKYZ = vec3f(0.08, 0.30, 1.0);
 const SKYH = vec3f(1.0, 0.80, 0.62);

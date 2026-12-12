@@ -3,6 +3,7 @@ import * as W from './heaven-world.js';
 import * as M from './models.js';
 import { rng, fbm } from './math.js';
 import { Mesh, xf, box } from './mesh.js';
+import { portal } from './hell-models.js';
 
 // 반환: [{ mesh, inst: Float32Array(8n), shadow: bool, name }]
 export function buildWorld(quality = 1) {
@@ -16,7 +17,7 @@ export function buildWorld(quality = 1) {
   const H = W.height;
   const free = (x, z, pad = 3) => W.land(x, z) > 0.98 && W.land(x + pad, z) > 0.9 && W.land(x - pad, z) > 0.9 && W.land(x, z + pad) > 0.9 && W.land(x, z - pad) > 0.9 && W.pathDist(x, z) > pad && Math.hypot(x - W.PLAZA.x, z - W.PLAZA.z) > W.PLAZA.r + pad;
   const inPond = (x, z, k = 1.15) => Math.hypot((x - W.POND.x) / W.POND.rx, (z - W.POND.z) / W.POND.rz) < k;
-  const nearObs = (x, z, d) => Math.hypot(x - W.OBS.x, z - W.OBS.z) < d;
+  const nearObs = (x, z, d) => Math.hypot(x - W.OBS.x, z - W.OBS.z) < d || Math.hypot(x - W.PORTAL.x, z - W.PORTAL.z) < 9;
 
   // ── 벌집 광장 ──
   add('fountain', () => M.fountain(), 0, W.PLAZA.y, 0, 0, 1, 1, 0.5);
@@ -60,6 +61,12 @@ export function buildWorld(quality = 1) {
   add('pedestal', () => M.pedestal(), px, py, pz, 0, 1, 1, 0.5);
   add('armillary', () => M.armillary(), px, py + 5.2, pz, 0.6, 0.5, 0.5, 0.5);
   obstacle(px, pz, 1.4);
+
+  // ── 지옥으로 가는 포털 (달궁 섬 가장자리) ──
+  const PO = W.PORTAL;
+  add('portal', () => portal([1.0, 0.3, 0.1], [0.2, 0.17, 0.17]), PO.x, H(PO.x, PO.z), PO.z, PO.ry, 1, 1, 0.5);
+  obstacle(PO.x + Math.sin(PO.ry + Math.PI / 2) * 3.3, PO.z + Math.cos(PO.ry + Math.PI / 2) * 3.3, 0.6);
+  obstacle(PO.x - Math.sin(PO.ry + Math.PI / 2) * 3.3, PO.z - Math.cos(PO.ry + Math.PI / 2) * 3.3, 0.6);
 
   // ── 나선 꽃밭: 해바라기 배열 (황금각) ──
   const golden = Math.PI * (3 - Math.sqrt(5));

@@ -1,5 +1,6 @@
 // 테스트용 가짜 접속자: node bot.mjs [마리수] [초]
 // 광장(0, 28) 근처를 원을 그리며 뛰는 토끼를 공개 MQTT로 보낸다
+// REALM=hell 이면 지옥도에 접속
 const N = Number(process.argv[2] || 3), SEC = Number(process.argv[3] || 60);
 const URL = 'wss://broker.emqx.io:8084/mqtt', BASE = 'arthong1/rabbit-heaven/v1', CELL = 80;
 const te = new TextEncoder();
@@ -19,7 +20,7 @@ ws.onmessage = (e) => {
       const x = Math.cos(a) * R, z = 40 + Math.sin(a) * R;
       const b = new ArrayBuffer(32), f = new Float32Array(b), u = new Uint32Array(b);
       u[0] = ids[i]; f[1] = x; f[2] = Number(process.env.BOT_Y || 3.0); f[3] = z; f[4] = a + Math.PI; f[5] = 3.2; u[6] = (i * 37 + 11) % 192;
-      ws.send(pkt(0x30, str(`${BASE}/c/${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`), new Uint8Array(b)));
+      ws.send(pkt(0x30, str(`${BASE}${process.env.REALM === 'hell' ? '/hell' : ''}/c/${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`), new Uint8Array(b)));
     }
     if (t > SEC) { clearInterval(iv); ws.close(); console.log('bot done'); }
   }, 125);

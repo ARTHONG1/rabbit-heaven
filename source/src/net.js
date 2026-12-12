@@ -79,7 +79,13 @@ function onPacket(t, body) {
 }
 const u16 = (n) => new Uint8Array([n >> 8 & 255, n & 255]);
 function send(b) { if (ws && ws.readyState === 1) ws.send(b); }
-const cellTopic = (cx, cz) => BASE + '/c/' + cx + '_' + cz;
+let RT = ''; // 세계별 토픽: 천국 = 기존 경로(호환), 지옥 = /hell
+const cellTopic = (cx, cz) => BASE + RT + '/c/' + cx + '_' + cz;
+// 세계를 건너면 구독을 새 세계로 옮기고, 이전 세계의 토끼를 지운다
+export function netRealm(name) {
+  RT = name === 'hell' ? '/hell' : ''; lastCells = ''; pubT = 0;
+  for (const r of REMOTE) r.alive = false;
+}
 
 let lastCells = '', pubT = 0, lx = 1e9, lz = 1e9, lry = 0;
 // 매 프레임 호출: 칸 구독 갱신, 내 상태 전송(움직이면 초당 8번, 멈추면 2초마다), 원격 토끼 보간

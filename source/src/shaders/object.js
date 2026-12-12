@@ -107,10 +107,23 @@ fn furCol(look: u32) -> vec3f {
       alb = clamp(abs(fract(h + vec3f(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0)) * 0.75 + 0.08;
       rough = 0.8; sss = 0.3;
     }
+    case 11u: { // 흑요석: 매끈한 검은 유리
+      rough = 0.12; alb *= tint;
+    }
+    case 12u: { // 포털: 다른 세계의 하늘이 소용돌이
+      let q = lp.xy - vec2f(0.0, 3.2);
+      let r = length(q) / 2.75;
+      let a = atan2(q.y, q.x) + F.cam.w * 0.8 - r * 5.0;
+      let sw = fbm2(vec2f(a * 1.6, r * 4.0 - F.cam.w * 0.6), 4);
+      var other = mix(vec3f(0.35, 0.6, 1.4), vec3f(1.8, 1.4, 0.9), sw); // 천국 쪽 (지옥에서 봄)
+      if (REALM < 0.5) { other = mix(vec3f(0.5, 0.05, 0.03), vec3f(3.0, 0.9, 0.2), sw); } // 지옥 쪽
+      emit = other * (0.6 + 0.6 * smoothstep(0.6, 0.0, r)) * (0.5 + 0.5 * sw);
+      alb = vec3f(0.0); rough = 1.0;
+    }
     default: { alb *= tint; }
   }
   var c = shade(alb, n, i.wp, rough, ao, sss);
-  if (i.mat == 7u) {
+  if (i.mat == 7u || i.mat == 11u) {
     // 금속 반사: 하늘 반사
     let v = normalize(i.wp - F.cam.xyz);
     let r = reflect(v, n);

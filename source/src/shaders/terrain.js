@@ -44,6 +44,7 @@ ${ALB}
   let pd = length(i.wp.xz - F.player.xz);
   let blob = smoothstep(0.75, 0.1, pd) * smoothstep(3.0, 0.0, abs(i.wp.y - F.player.y));
   var c = shade(alb, n, i.wp, rough, ao, 0.0) * (1.0 - 0.55 * blob);
+  c += terrainEmit(i.wp, normalize(i.n), i.m);
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);
 }
@@ -112,4 +113,5 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   return c;
 }
 
+fn terrainEmit(wp: vec3f, n: vec3f, m: vec4f) -> vec3f { return vec3f(0.0); }
 `;

@@ -30,7 +30,7 @@ function heavenFX(W, inst) {
 }
 export function createFX(R, K, petals, S) {
   const W = K.W, inst = [];
-  (W.fx || heavenFX)(W, inst);
+  (W.fx || heavenFX)(W, inst, edgeAt);
   K.fxN = inst.length / 8;
   // 꽃잎: 같은 값의 인스턴스를 반복 (정점 셰이더가 인스턴스 번호로 흩뿌림)
   const pv = new Float32Array(petals * 8);

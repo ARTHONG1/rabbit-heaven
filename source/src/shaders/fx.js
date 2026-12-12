@@ -62,6 +62,7 @@ struct VO {
     let rq = vec2f(lq.x * cs - lq.y * sn, lq.x * sn + lq.y * cs) * vec2f(1.0, 0.6);
     wp = c + (rt * rq.x + up * rq.y) * s * 1.6;
     o.tint = select(vec3f(1.0, 0.70, 0.80), vec3f(2.4, 2.0, 1.3), isMote);
+    if (REALM > 0.5) { o.tint = select(vec3f(0.22, 0.20, 0.20), vec3f(3.0, 0.9, 0.2), isMote || h1 > 0.5); } // 재·불티
     o.kind = select(2.0, 3.0, isMote);
   }
   o.wp = wp;
@@ -77,7 +78,8 @@ struct VO {
     let edge = smoothstep(0.0, 0.25, i.uv.x) * smoothstep(1.0, 0.75, i.uv.x);
     let fade = smoothstep(1.0, 0.55, i.uv.y);
     let a = clamp(edge * fade * (0.35 + 0.7 * streak), 0.0, 1.0);
-    let c = mix(vec3f(0.85, 0.92, 1.0), vec3f(1.4, 1.35, 1.3), streak) * 1.2;
+    var c = mix(vec3f(0.85, 0.92, 1.0), vec3f(1.4, 1.35, 1.3), streak) * 1.2;
+    if (REALM > 0.5) { c = mix(vec3f(0.5, 0.06, 0.02), vec3f(3.2, 1.0, 0.2), streak); } // 용암 폭포
     // 물보라 (아래쪽에서 하얗게 퍼짐)
     let mist = smoothstep(0.5, 1.0, i.uv.y) * edge * 0.5;
     return vec4f(applyFog(c, i.wp) * (a + mist), a + mist);
@@ -85,7 +87,8 @@ struct VO {
     let x = abs(i.uv.x - 0.5) * 2.0;
     let a = (1.0 - x * x) * smoothstep(1.0, 0.0, i.uv.y) * smoothstep(0.0, 0.08, i.uv.y);
     let flick = 0.85 + 0.15 * sin(t * 1.7 + i.uv.y * 9.0);
-    let c = vec3f(1.4, 1.2, 0.85) * a * 0.55 * flick;
+    var c = vec3f(1.4, 1.2, 0.85) * a * 0.55 * flick;
+    if (REALM > 0.5) { c = vec3f(2.2, 0.6, 0.12) * a * (0.6 + 0.4 * fbm2(vec2f(i.uv.x * 4.0, i.uv.y * 6.0 - t * 2.5), 3)); } // 불기둥
     return vec4f(c, 0.0);
   }
   let d = (i.uv - 0.5) * 2.0;
