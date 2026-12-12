@@ -571,7 +571,9 @@ struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
       + textureSampleLevel(src, smp, i.uv + vec2f(-2.0 * t.x, 2.0 * t.y), 0.0).rgb + textureSampleLevel(src, smp, i.uv + vec2f(2.0 * t.x, 2.0 * t.y), 0.0).rgb) * 0.03125;
   if (U.mode > 0.5) {
     let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));
-    c *= smoothstep(1.0, 3.0, l * U.exposure);
+    // \uD770 \uD138\xB7\uAD6C\uB984\uC740 \uB35C \uBC88\uC9C0\uAC8C \uD558\uACE0, \uAC15\uD55C \uBC1C\uAD11\uB3C4 \uC0C9 \uBE44\uC728\uC744 \uC720\uC9C0\uD558\uBA70 \uC644\uB9CC\uD558\uAC8C \uC81C\uD55C\uD55C\uB2E4.
+    let bright = l * U.exposure;
+    c *= smoothstep(1.55, 3.85, bright) / (1.0 + max(bright - 3.0, 0.0) * 0.16);
   }
   return vec4f(min(c, vec3f(60.0)), 1.0);
 }
@@ -582,7 +584,8 @@ struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
   c += textureSampleLevel(src, smp, i.uv + vec2f(0.0, t.y), 0.0).rgb * 2.0 + textureSampleLevel(src, smp, i.uv - vec2f(0.0, t.y), 0.0).rgb * 2.0;
   c += textureSampleLevel(src, smp, i.uv + t, 0.0).rgb + textureSampleLevel(src, smp, i.uv - t, 0.0).rgb;
   c += textureSampleLevel(src, smp, i.uv + vec2f(t.x, -t.y), 0.0).rgb + textureSampleLevel(src, smp, i.uv + vec2f(-t.x, t.y), 0.0).rgb;
-  return vec4f(c / 16.0, 1.0);
+  // \uAC00\uC0B0 \uD569\uC131\uD560 \uB54C \uB113\uAC8C \uD37C\uC9C0\uB294 \uB2E8\uACC4\uC77C\uC218\uB85D \uAE30\uC5EC\uB3C4\uB97C \uB0AE\uCD98\uB2E4.
+  return vec4f(c * (0.64 / 16.0), 1.0);
 }
 
 fn aces(x: vec3f) -> vec3f {
@@ -610,18 +613,12 @@ fn aces(x: vec3f) -> vec3f {
     c = max(c + (c - blur) * 0.35, vec3f(0.0));
   }
   let b = textureSampleLevel(bloomTex, smp, i.uv, 0.0).rgb;
-  // \uBE5B\uC904\uAE30: \uBE14\uB8F8(\uC800\uD574\uC0C1\uB3C4)\uC744 \uD654\uBA74 \uC911\uC2EC \uCABD\uC73C\uB85C \uBC29\uC0AC\uD615\uC73C\uB85C \uB04C\uC5B4 \uB298\uB9BC \u2014 \uBE5B\uC774 \uC548\uAC1C\uB97C \uB6AB\uACE0 \uBED7\uB294 \uB290\uB08C
-  var shaft = vec3f(0.0);
-  if (!lite) {
-    let toC = (vec2f(0.5, 0.25) - i.uv) / 10.0;
-    var uv = i.uv; var w = 1.0;
-    for (var k = 0; k < 10; k++) { uv += toC; shaft += textureSampleLevel(bloomTex, smp, uv, 0.0).rgb * w; w *= 0.86; }
-    shaft *= 0.045;
-  }
-  var bw = vec2f(0.10, 0.10);
-  if (realm > 0.5 && realm < 1.5) { bw = vec2f(0.12, 0.16); }  // \uC9C0\uC625: \uC5F4\uAE30\uC5D0 \uBC88\uC9C0\uB294 \uBE5B
-  if (realm > 1.5) { bw = vec2f(0.08, 0.14); }                // \uC720\uBC30\uC9C0: \uBE57\uC18D \uAC00\uB85C\uB4F1 \uBC88\uC9D0
-  c = mix(c, b, bw.x) + b * bw.y + shaft * select(1.0, 1.6, realm > 0.5);
+  // \uC6D0\uBCF8 \uC7A5\uBA74\uC758 \uBC1D\uAE30 \uBC30\uC728\uC740 \uC720\uC9C0\uD558\uACE0, \uD654\uBA74 \uC911\uC2EC\uC73C\uB85C \uB04C\uC5B4 \uB298\uB9AC\uC9C0 \uC54A\uC740 \uAD6D\uC18C \uBE14\uB8F8\uB9CC \uB354\uD55C\uB2E4.
+  var base = 0.90;
+  var glow = 0.105;
+  if (realm > 1.5) { base = 0.92; glow = 0.12; }       // \uC720\uBC30\uC9C0 \uAC00\uB85C\uB4F1
+  else if (realm > 0.5) { base = 0.88; glow = 0.14; }  // \uC9C0\uC625\uB3C4 \uC6A9\uC554
+  c = c * base + b * glow;
   c *= U.exposure;
   c = aces(c);
   let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));

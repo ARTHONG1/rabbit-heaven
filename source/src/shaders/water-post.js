@@ -92,7 +92,9 @@ struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
       + textureSampleLevel(src, smp, i.uv + vec2f(-2.0 * t.x, 2.0 * t.y), 0.0).rgb + textureSampleLevel(src, smp, i.uv + vec2f(2.0 * t.x, 2.0 * t.y), 0.0).rgb) * 0.03125;
   if (U.mode > 0.5) {
     let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));
-    c *= smoothstep(1.0, 3.0, l * U.exposure);
+    // 흰 털·구름은 덜 번지게 하고, 강한 발광도 색 비율을 유지하며 완만하게 제한한다.
+    let bright = l * U.exposure;
+    c *= smoothstep(1.55, 3.85, bright) / (1.0 + max(bright - 3.0, 0.0) * 0.16);
   }
   return vec4f(min(c, vec3f(60.0)), 1.0);
 }
@@ -103,7 +105,8 @@ struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
   c += textureSampleLevel(src, smp, i.uv + vec2f(0.0, t.y), 0.0).rgb * 2.0 + textureSampleLevel(src, smp, i.uv - vec2f(0.0, t.y), 0.0).rgb * 2.0;
   c += textureSampleLevel(src, smp, i.uv + t, 0.0).rgb + textureSampleLevel(src, smp, i.uv - t, 0.0).rgb;
   c += textureSampleLevel(src, smp, i.uv + vec2f(t.x, -t.y), 0.0).rgb + textureSampleLevel(src, smp, i.uv + vec2f(-t.x, t.y), 0.0).rgb;
-  return vec4f(c / 16.0, 1.0);
+  // 가산 합성할 때 넓게 퍼지는 단계일수록 기여도를 낮춘다.
+  return vec4f(c * (0.64 / 16.0), 1.0);
 }
 
 fn aces(x: vec3f) -> vec3f {
@@ -131,18 +134,12 @@ fn aces(x: vec3f) -> vec3f {
     c = max(c + (c - blur) * 0.35, vec3f(0.0));
   }
   let b = textureSampleLevel(bloomTex, smp, i.uv, 0.0).rgb;
-  // 빛줄기: 블룸(저해상도)을 화면 중심 쪽으로 방사형으로 끌어 늘림 — 빛이 안개를 뚫고 뻗는 느낌
-  var shaft = vec3f(0.0);
-  if (!lite) {
-    let toC = (vec2f(0.5, 0.25) - i.uv) / 10.0;
-    var uv = i.uv; var w = 1.0;
-    for (var k = 0; k < 10; k++) { uv += toC; shaft += textureSampleLevel(bloomTex, smp, uv, 0.0).rgb * w; w *= 0.86; }
-    shaft *= 0.045;
-  }
-  var bw = vec2f(0.10, 0.10);
-  if (realm > 0.5 && realm < 1.5) { bw = vec2f(0.12, 0.16); }  // 지옥: 열기에 번지는 빛
-  if (realm > 1.5) { bw = vec2f(0.08, 0.14); }                // 유배지: 빗속 가로등 번짐
-  c = mix(c, b, bw.x) + b * bw.y + shaft * select(1.0, 1.6, realm > 0.5);
+  // 원본 장면의 밝기 배율은 유지하고, 화면 중심으로 끌어 늘리지 않은 국소 블룸만 더한다.
+  var base = 0.90;
+  var glow = 0.105;
+  if (realm > 1.5) { base = 0.92; glow = 0.12; }       // 유배지 가로등
+  else if (realm > 0.5) { base = 0.88; glow = 0.14; }  // 지옥도 용암
+  c = c * base + b * glow;
   c *= U.exposure;
   c = aces(c);
   let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));
