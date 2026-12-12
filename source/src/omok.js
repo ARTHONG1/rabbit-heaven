@@ -95,9 +95,12 @@ function after() {
 }
 
 onDirect((m) => {
+  // 대결 안내와 결과에도 상대가 보낸 문자열을 표시하지 않는다.
+  if (!Number.isInteger(m.from) || !Number.isInteger(m.g)) return;
   if (m.t === 'ask') {
+    if (!Number.isInteger(m.nick) || m.nick<0 || m.nick>=1e7 || !Object.hasOwn(KINDS,m.kind)) return;
     if ((S && S.phase !== 'over') || P.lock2) { sendDirect(m.from, { t: 'ans', g: m.g, ok: false, busy: true }); return; } // 대국 중·19단 게임 중이면 자동 사양
-    S = { g: m.g, op: m.from, opNick: m.nick, me: 2, phase: 'asked', kind: KINDS[m.kind] ? m.kind : 'omok', moves: [], t0: now(), seen: now() };
+    S = { g: m.g, op: m.from, opNick: m.nick, me: 2, phase: 'asked', kind: m.kind, moves: [], t0: now(), seen: now() };
     render(); return;
   }
   if (!S || m.g !== S.g || m.from !== S.op) return;
@@ -106,8 +109,8 @@ onDirect((m) => {
     if (m.ok) { S.phase = 'play'; begin(); } else end(m.busy ? `${name(S.opNick)}는 지금 다른 배틀 중이에요.` : `${name(S.opNick)}가 거절했어요. 배틀이 취소됐어요.`);
   } else if (m.t === 'quit' && S.phase !== 'over') {
     end(S.phase === 'play' ? `${name(S.opNick)}가 나갔어요.` : '상대가 신청을 취소했어요.');
-  } else if (m.t === 'sc' && S.kind === 'gugu') { S.opScore = m.v; S.opAt = now(); judgeGugu();
-  } else if (m.t === 'rp' && S.kind === 'rps' && S.phase === 'play') { if (m.r === S.round) { S.opHand = m.h; judgeRps(); }
+  } else if (m.t === 'sc' && S.kind === 'gugu' && Number.isSafeInteger(m.v) && m.v>=-1) { S.opScore = m.v; S.opAt = now(); judgeGugu();
+  } else if (m.t === 'rp' && S.kind === 'rps' && S.phase === 'play') { if (m.r === S.round && Number.isInteger(m.h) && m.h>=0 && m.h<3) { S.opHand = m.h; judgeRps(); }
   } else if (S.kind === 'omok' && (m.t === 'mv' || m.t === 'hb') && S.phase === 'play' && Array.isArray(m.m)) {
     // 상대 목록이 내 목록을 이어 가고 한 수 더 많을 때만 반영
     const a = m.m, b = S.moves;

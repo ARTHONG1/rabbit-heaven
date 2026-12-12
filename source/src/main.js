@@ -20,7 +20,8 @@ import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
 import { P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
-import { REMOTE, MAXR, NET, netUpdate, startNet, netRealm } from './net.js';
+import { initExpressions } from './expressions.js';
+import { sendExpression, REMOTE, MAXR, NET, netUpdate, startNet, netRealm } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -143,6 +144,7 @@ async function main() {
   $('load').style.display = 'none';
   // 내 닉네임: 접속 번호 (처음 한 번 공용 카운터에서 받아 저장)
   createLabels(MAXR + 1);
+  const updateExpressions = initExpressions(P, () => P.lock || P.lock2 || P.out || CAM.free || warping, sendExpression);
   initOmok();
   initGugu(() => P.lock || P.out); // 오목 중에는 열지 않음
   initMagic(); // 유배지 히든 마방진
@@ -188,21 +190,21 @@ async function main() {
     const time = now / 1000;
     const c0 = performance.now();
     if (fly >= 0) { fly += dt; flyAt(fly); }
-    updatePlayer(dt); portalCheck(dt); updateCamera(dt); poseRabbit(time);
+    updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
     let nr = 1;
     for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time); }
+      poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time, r); }
     setRabbitCount(nr);
     if (now - netT > 500) { netT = now; $('net').textContent = NET.state === '온라인' ? (NET.room ? `🐰 ${NET.room}번 방 · 친구 ${NET.count}` : '🐰 빈자리 찾는 중…') : NET.state; }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
     for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
-    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z);
+    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex);
     let ln = 1;
     for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z); }
+      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex); }
     hideLabelsFrom(ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();

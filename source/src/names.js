@@ -1,4 +1,5 @@
 // 닉네임 = 접속 번호: 처음 들어온 브라우저마다 공용 카운터를 1 올려 받은 번호 ("12번 토끼"), 브라우저에 저장
+import { icons, titles } from './expression-art.js';
 const COUNTER = 'https://abacus.jasoncameron.dev/hit/arthong1-rabbit-heaven/visitors';
 const KEY = 'rabbit-heaven-no';
 export const nickText = (code) => (code > 0 ? code + '번 토끼' : '');
@@ -19,14 +20,21 @@ export function createLabels(n) {
   const css = document.createElement('style');
   css.textContent = '.nm{position:fixed;left:0;top:0;pointer-events:none;white-space:nowrap;font-size:12px;padding:2px 8px;border-radius:999px;background:#14121ab3;color:#f6ecd8;will-change:transform;display:none}.nm.me{color:#ffd98a}';
   document.head.appendChild(css);
-  for (let i = 0; i < n; i++) { const d = document.createElement('div'); d.className = 'nm' + (i ? '' : ' me'); document.body.appendChild(d); POOL.push({ d, code: -1, on: false, x: 0, y: 0 }); }
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement('div'); d.className = 'nm' + (i ? '' : ' me'); document.body.appendChild(d);
+    const name=document.createElement('span'), bubble=document.createElement('span');
+    bubble.className='ex-bubble'; bubble.hidden=true; d.append(name,bubble);
+    POOL.push({ d, name, bubble, sticker:0, code: -1, on: false, x: 0, y: 0 });
+  }
 }
 // i번째 이름표를 (x,y,z) 위에 놓는다. vp: 열 우선 뷰·투영 행렬
-export function placeLabel(i, vp, x, y, z, code, cx, cy, cz) {
+let visibleStickers=0;
+export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex) {
+  if (i===0) visibleStickers=0;
   const L = POOL[i]; if (!L) return;
   const dx = x - cx, dy = y - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
   const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-  let show = code > 0 && w > 0.1 && d2 < 900;
+  let show = (code > 0 || ex>0) && w > 0.1 && d2 < 900;
   if (show) {
     const sx = ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * 0.5 + 0.5) * innerWidth;
     const sy = (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w * 0.5) * innerHeight;
@@ -35,7 +43,14 @@ export function placeLabel(i, vp, x, y, z, code, cx, cy, cz) {
       L.x = sx; L.y = sy; L.d.style.transform = `translate(-50%,-100%) translate(${sx | 0}px,${sy | 0}px)`;
     }
   }
-  if (show && L.code !== code) { L.code = code; L.d.textContent = nickText(code); }
+  if (show && L.code !== code) { L.code = code; L.name.textContent = nickText(code); }
+  // 한 화면에 내 그림 + 친구 그림 6개까지. 외부 문자열은 넣지 않는다.
+  const sticker=show && ex>=1 && ex<=6 && (!i || (d2<400 && visibleStickers<6)) ? ex : 0;
+  if (sticker && i) visibleStickers++;
+  if (sticker!==L.sticker) {
+    L.sticker=sticker; L.bubble.hidden=!sticker;
+    if(sticker) { L.bubble.innerHTML=icons[sticker-1]; L.bubble.setAttribute('aria-label',titles[sticker-1]); }
+  }
   if (show !== L.on) { L.on = show; L.d.style.display = show ? 'block' : 'none'; }
 }
 export function hideLabelsFrom(i) { for (; i < POOL.length; i++) if (POOL[i].on) { POOL[i].on = false; POOL[i].d.style.display = 'none'; } }

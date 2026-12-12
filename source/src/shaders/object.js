@@ -12,14 +12,20 @@ struct VO {
   @location(5) seed: f32,
 };
 
+// 토끼 귀와 앞발의 회전. 위치·법선·그림자에 같은 변환 사용.
+fn joint(q: vec3f, seed: f32) -> vec3f {
+  if (seed > -1024.0) { return q; }
+  let a = (fract(-seed) - 0.5) * 8.0;
+  return vec3f(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a),q.z);
+}
 fn place(p: vec3f, pr: vec4f, ss: vec4f) -> vec3f {
   let c = cos(pr.w); let s = sin(pr.w);
-  let q = p * ss.xyz;
+  let q = joint(p * ss.xyz, ss.w);
   return vec3f(q.x * c + q.z * s, q.y, -q.x * s + q.z * c) + pr.xyz;
 }
 fn placeN(n: vec3f, pr: vec4f, ss: vec4f) -> vec3f {
   let c = cos(pr.w); let s = sin(pr.w);
-  let q = n / ss.xyz;
+  let q = joint(n / ss.xyz, ss.w);
   return normalize(vec3f(q.x * c + q.z * s, q.y, -q.x * s + q.z * c));
 }
 fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
@@ -35,7 +41,7 @@ fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
   let mat = u32(m + 0.5);
   if (mat == 3u || mat == 8u) { wp += wind(wp, max(p.y, 0.0) / 6.0, select(0.5, 0.25, mat == 8u) * ss.y); }
   o.pos = F.vp * vec4f(wp, 1.0);
-  o.wp = wp; o.n = placeN(n, pr, ss); o.c = c; o.mat = mat; o.lp = p; o.seed = ss.w;
+  o.wp = wp; o.n = placeN(n, pr, ss); o.c = c; o.mat = mat; o.lp = p; o.seed = select(ss.w, floor(-ss.w)-1024.0, ss.w <= -1024.0);
   return o;
 }
 @vertex fn vsShadow(@location(0) p: vec3f, @location(3) m: f32, @location(4) pr: vec4f, @location(5) ss: vec4f) -> @builtin(position) vec4f {

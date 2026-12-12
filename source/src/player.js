@@ -2,10 +2,11 @@
 import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
+import { EXPRESS_MS } from './signals.js';
 import { MAXR } from './net.js';
 
 const keys = new Set();
-export const P = { x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
+export const P = { ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const CAM = { yaw: 0, pitch: 0.32, dist: 7.5, x: 0, y: 5, z: 80, tx: 0, ty: 1, tz: 68, fov: 0.95, free: false };
 let parts;
 const N = 1 + MAXR; // 나 + 다른 접속자
@@ -52,7 +53,7 @@ export function updatePlayer(dt) {
   if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  if (P.lock || P.lock2) { ix = 0; iz = 0; } // 게임 창이 열려 있으면 멈춤
+  if (P.choosing || P.lock || P.lock2) { ix = 0; iz = 0; } // 게임 창이 열려 있으면 멈춤
   const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
   let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
   const ml = Math.hypot(mx, mz);
@@ -80,7 +81,7 @@ export function updatePlayer(dt) {
   P.x = nx; P.z = nz;
   // 점프/중력
   const gy = GY(P.x, P.z);
-  if (P.ground && keys.has('Space') && !P.lock && !P.lock2) { P.vy = 6.2; P.ground = false; }
+  if (P.ground && keys.has('Space') && !P.choosing && !P.lock && !P.lock2) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
@@ -118,29 +119,46 @@ export const LOOK = (() => {
   if (!(v >= 0 && v < 192)) { v = (Math.random() * 192) | 0; try { localStorage.setItem('rabbit-heaven-look', v); } catch {} }
   return v;
 })();
-// slot번째 토끼를 그린다
-export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time) {
+// 애니메이션 부위만 음수 표식: 정수부 외형, 소수부 로컬 Z 회전(-4~4 rad).
+const tilt = (look, angle) => angle ? -(1024 + look + .5 + angle/8) : look;
+// 몸짓은 렌더링 좌표만 바꾼다. 충돌, 이동, 대결 거리는 바뀌지 않는다.
+export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor) {
+  let pawL=0, pawR=0, bow=0, squash=0, bob=0, sway=0, ears=0;
+  if (actor.ex>6) {
+    const u=Math.min(1,Math.max(0,(time*1000-actor.exAt)/EXPRESS_MS));
+    const t=2*Math.PI*u, fade=Math.min(1,u*8,(1-u)*8), beat=Math.sin(3*t)*fade;
+    switch (actor.ex) {
+      case 7: pawR=2.5*fade+.56*Math.sin(5*t)*fade; ears=.27*beat; ry+=.38*fade; break;
+      case 8: bow=Math.sin(t/2)**2; ears=.55*bow; squash=-.24*bow; break;
+      case 9: pawL=pawR=2.45*fade+.2*beat; squash=.12*fade; bob=.09*beat; ears=.35*fade; break;
+      case 10: ry+=t-Math.sin(t); pawL=pawR=1.5*fade; ears=.43*fade; break;
+      case 11: bob=.56*Math.abs(beat); squash=.12*fade-.23*Math.cos(6*t)*fade; pawL=pawR=1.8*fade; break;
+      case 12: sway=.15*beat; ry+=.58*beat; ears=.45*beat; pawL=1.6*fade+beat; pawR=1.6*fade-beat; squash=.09*Math.sin(6*t)*fade; break;
+    }
+  }
   const s = Math.sin(ry), c = Math.cos(ry);
-  sR = s; cR = c; xR = x; zR = z;
+  sR = s; cR = c;
   const moving = Math.min(1, speed / 3);
   const ph = hop * Math.PI * 2;
   const lift = ground ? Math.max(0, Math.sin(ph)) * 0.32 * moving : 0;
-  const sq = 1 + (ground ? Math.cos(ph) * 0.07 * moving : 0.05);
+  const sq = 1 + squash + (ground ? Math.cos(ph) * 0.07 * moving : 0.05);
   const S = 0.9 + 0.1 * (look >> 6), lk = look;
-  const by = y + lift; byR = by;
+  x+=c*sway*S; z-=s*sway*S; xR=x; zR=z;
+  const by = y + lift + bob*S; byR = by;
   const tp = time + slot * 1.7;
   put(parts.body.arr, slot, x, by, z, ry, S / Math.sqrt(sq), S * sq, S, lk);
   const breathe = Math.sin(tp * 2.1) * 0.01;
-  let h = at(0, (1.08 * sq + breathe) * S, 0.26 * S);
+  let h = at(0, (1.08 * sq + breathe) * S, (0.26 + .18*bow) * S);
   put(parts.head.arr, slot, h[0], h[1], h[2], ry + Math.sin(tp * 0.7) * 0.15 * (1 - moving), S, S, S, lk);
   const earSq = 1 + Math.sin(ph + 1.2) * 0.12 * moving + Math.sin(tp * 3.1) * 0.02;
   const stride = Math.sin(ph) * 0.14 * moving;
   for (let e = 0; e < 2; e++) {
     const side = e ? 1 : -1;
-    h = at(0.09 * side * S, (1.25 * sq + breathe) * S, (0.2 - 0.05 * moving) * S);
-    put(parts.ear.arr, slot * 2 + e, h[0], h[1], h[2], ry + side * 0.12, S, S * earSq, S, lk);
-    h = at(0.12 * side * S, 0.4 * S, (0.2 + stride) * S);
-    put(parts.front.arr, slot * 2 + e, h[0], h[1], h[2], ry, S, S, S, lk);
+    h = at(0.09 * side * S, (1.25 * sq + breathe) * S, (0.2 - 0.05 * moving + .18*bow) * S);
+    put(parts.ear.arr, slot * 2 + e, h[0], h[1], h[2], ry + side * 0.12, S, S * earSq, S, tilt(lk, -side*ears));
+    const angle=e?pawR:pawL, raise=Math.min(1,angle);
+    h = at((0.12+.1*raise) * side * S, (0.4+.29*raise) * S, (0.2 + stride + .06*raise) * S);
+    put(parts.front.arr, slot * 2 + e, h[0], h[1], h[2], ry, S, S, S, tilt(lk, side*angle));
     h = at(0.2 * side * S, 0.36 * S, (-0.12 - stride) * S);
     put(parts.back.arr, slot * 2 + e, h[0], h[1], h[2], ry, S, S, S, lk);
   }
@@ -148,7 +166,7 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time) {
 export function setRabbitCount(n) {
   parts.body.count = n; parts.head.count = n; parts.ear.count = n * 2; parts.front.count = n * 2; parts.back.count = n * 2;
 }
-export function poseRabbit(time) { poseOne(0, P.x, P.y, P.z, P.ry, P.speed, P.hop, P.ground, LOOK, time); }
+export function poseRabbit(time) { poseOne(0, P.x, P.y, P.z, P.ry, P.speed, P.hop, P.ground, LOOK, time, P); }
 
 export function updateCamera(dt) {
   if (CAM.free) return;

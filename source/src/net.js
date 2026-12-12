@@ -2,6 +2,7 @@
 // - 방 나누기: 세계마다 방(채널)이 있고 한 방에 최대 CAP명. 링크는 그대로, 자동 배정
 //   새로 들어오면 1번 방을 잠깐 들어보고(인원 세기) 꽉 찼으면 다음 방으로 넘어간다
 // - 메시지 32바이트: id u32, x y z ry speed f32, look u32, nick u32(접속 번호)
+import { EXPRESS_MS, preferences, playExpression, validExpression } from './signals.js';
 import { NICK } from './names.js';
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const BASE = 'arthong1/rabbit-heaven/v1';
@@ -12,7 +13,7 @@ export const MAXR = 110;         // 동시에 그리는 다른 토끼 수 (동�
 
 // 원격 토끼 풀 (사전 할당)
 export const REMOTE = [];
-for (let i = 0; i < MAXR; i++) REMOTE.push({ id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, nick: 0, hop: 0, seen: 0, alive: false, fresh: true });
+for (let i = 0; i < MAXR; i++) REMOTE.push({ ex: 0, exAt: -Infinity, id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, nick: 0, hop: 0, seen: 0, alive: false, fresh: true });
 export const NET = { state: '연결 중', count: 0, room: 0, id: (Math.random() * 0xffffffff) >>> 0 };
 
 const te = new TextEncoder();
@@ -87,16 +88,25 @@ function onPacket(t, body) {
     const p = body.subarray(2 + tl);
     const dv = new DataView(p.buffer, p.byteOffset, p.length);
     if (p.length === 4) { const id = dv.getUint32(0, true); for (const r of REMOTE) if (r.alive && r.id === id) r.alive = false; return; }
-    if (p.length !== 32) return;
+    if (p.length !== 32 && p.length !== 5) return;
     // 지금 방의 메시지만 (방을 옮기는 중 도착한 이전 방 메시지 무시)
     if (!roomTopic || tl !== roomTopic.length - 2) return;
     for (let j = 0; j < tl; j++) if (body[2 + j] !== roomTopic[2 + j]) return;
     const id = dv.getUint32(0, true); if (id === NET.id) return;
+    // 표현은 현재 방에서 최근 위치를 확인한 토끼만. 이전 기록(retain), 자유 입력, 낯선 ID는 표시하지 않는다.
+    if (p.length===5) {
+      if (t!==0x30 || !joined || stopped || preferences.hidden || !validExpression(p[4])) return;
+      const now=performance.now();
+      for (const r of REMOTE) if (r.alive && r.id===id && now-r.seen<6000) {
+        playExpression(r,p[4],now); break;
+      }
+      return;
+    }
     const x = dv.getFloat32(4, true), y = dv.getFloat32(8, true), z = dv.getFloat32(12, true), ry = dv.getFloat32(16, true), sp = dv.getFloat32(20, true);
     if (!(Math.abs(x) < 400 && Math.abs(y) < 400 && Math.abs(z) < 400 && Math.abs(ry) < 1e4 && sp >= 0 && sp < 20)) return;
     let r = null, free = null, old = null;
     for (const q of REMOTE) { if (q.alive && q.id === id) { r = q; break; } if (!q.alive && !free) free = q; if (!old || q.seen < old.seen) old = q; }
-    if (!r) { r = free || old; r.id = id; r.alive = true; r.fresh = true; }
+    if (!r) { r = free || old; r.ex = 0; r.exAt = -Infinity; r.id = id; r.alive = true; r.fresh = true; }
     r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; r.look = dv.getUint32(24, true) & 1023; r.nick = dv.getUint32(28, true) % 10000000; r.seen = performance.now();
     if (r.fresh) { r.x = x; r.y = y; r.z = z; r.ry = ry; r.speed = sp; r.fresh = false; }
   }
@@ -104,6 +114,12 @@ function onPacket(t, body) {
 const u16 = (n) => new Uint8Array([n >> 8 & 255, n & 255]);
 function send(b) { if (ws && ws.readyState === 1) ws.send(b); }
 let RT = 'x', room = 1, roomTopic = null, probeT = 0, joined = false;
+// 채팅 본문 없이 [접속 ID 4바이트, 표현 번호 1바이트]만 전송. 저장·재전송하지 않는다.
+export function sendExpression(id) {
+  if (!netOnline() || !joined || !roomTopic || stopped || !validExpression(id)) return;
+  const signal = new Uint8Array(5); signal.set(byeB); signal[4]=id;
+  send(pkt(0x30,roomTopic,signal));
+}
 const RK = { heaven: 'h', hell: 'l', exile: 'x' };
 const bye = () => send(pkt(0x30, byeTopic, byeB));
 // 방 옮기기: 이전 방 구독 해제, 새 방 구독, 잠깐 인원 세기
@@ -145,6 +161,7 @@ export function netUpdate(dt, now, P, look) {
   let n = 0;
   for (let i = 0; i < MAXR; i++) {
     const r = REMOTE[i]; if (!r.alive) continue;
+    if (r.ex && (preferences.hidden || now-r.exAt >= EXPRESS_MS)) r.ex=0;
     if (now - r.seen > 6000) { r.alive = false; continue; }
     r.x += (r.tx - r.x) * k; r.y += (r.ty - r.y) * k; r.z += (r.tz - r.z) * k;
     let d = r.try - r.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); r.ry += d * k;
