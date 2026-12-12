@@ -42,7 +42,7 @@ export function createRenderer(quality) {
     const mod = shader(code, label);
     const main = device.createRenderPipeline({
       label, layout, vertex: { module: mod, entryPoint: 'vs', buffers },
-      fragment: { module: mod, entryPoint: 'fs', targets: tgt },
+      fragment: { module: mod, entryPoint: 'fs', targets: opts.targets || tgt },
       primitive: { topology: opts.topo || 'triangle-list', cullMode: opts.cull || 'none', stripIndexFormat: undefined },
       depthStencil: opts.ds || dsMain, multisample: ms,
     });
@@ -133,7 +133,8 @@ export function createRealm(R, W, protos, S) {
   K.pTerrain = R.mk(TERRAIN(S.common, S.alb), S.name + '-terrain', R.lay.L0, [terrLayout], { cull: 'back' });
   K.pObject = R.mk(OBJECT(S.common), S.name + '-object', R.lay.L0, [MESH_LAYOUT, INST_LAYOUT]);
   K.pGrass = R.mk(GRASS(S.common), S.name + '-grass', R.lay.LG, [], { topo: 'triangle-strip' });
-  K.pSky = R.mk(SKY(S.common), S.name + '-sky', R.lay.L0, [], { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' }, noShadow: true });
+  const skyBlend = { color: {srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'}, alpha: {srcFactor:'one',dstFactor:'one-minus-src-alpha'} };
+  K.pSky = R.mk(SKY(S.common, S.name), S.name + '-sky', R.lay.L0, [], { targets:[{format:HDR,blend:skyBlend}], ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' }, noShadow: true });
   K.pWater = R.mk(WATER(S.common), S.name + '-water', R.lay.LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
     { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, noShadow: true });
 

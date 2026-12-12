@@ -1,6 +1,7 @@
 // 달빛 여행길: 지도, 프로필, 조작부에 쓰는 작은 그림도 모두 벡터로 그린다.
 import { CAM, P, LOOK, DEFAULT_DIST, zoom, touch } from './player.js';
 import { icons } from './expression-art.js';
+import { vistas } from './overlook.js';
 import { uiCSS } from './ui-style.js';
 const $ = id => document.getElementById(id);
 const svg = shapes => `<svg viewBox="0 0 64 64" aria-hidden="true" stroke="#37294a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="none">${shapes}</svg>`;
@@ -27,12 +28,12 @@ export function notify(t) {
 const guide = `<dialog id="help" aria-label="모험 안내서"><form method="dialog">
   <h2>달토끼 모험 안내서</h2><p>유배지에서 출발해 지옥도를 거쳐 천국도까지!<br>이기면 한 단계 올라가고, 지면 내려가요.<br>유배지에서 지면 처음부터 다시 시작해요.</p>
   <p class="touch-guide">왼쪽 원을 밀어 이동하고 끝까지 밀면 달려요.<br>배경을 드래그하면 시점이 바뀌어요.</p>
-  <dl>${[['WASD · 방향키','이동'],['Shift · Space','달리기 · 깡충'],['드래그 · 휠','시점 · 거리'],['E','게임하기'],['Esc','닫기 · 모험 안내서'],['Q','비밀 석판 살펴보기'],['Z · X','이모티콘 · 동작'],['1~6 · F','명소 보기 · 비행'],['0','내 토끼로 돌아오기'],['T · H','화질 변경 · 성능 표시']].map(([key,label])=>`<div><dt>${key}</dt><dd>${label}</dd></div>`).join('')}</dl>
+  <dl>${[['WASD · 방향키','이동'],['Shift · Space','달리기 · 깡충'],['드래그 · 휠','시점 · 거리'],['E','게임하기'],['Esc','닫기 · 모험 안내서'],['Q','비밀 석판 살펴보기'],['Z · X','이모티콘 · 동작'],['V','아래 세계 내려다보기'],['1~6 · F','명소 보기 · 비행'],['0','내 토끼로 돌아오기'],['T · H','화질 변경 · 성능 표시']].map(([key,label])=>`<div><dt>${key}</dt><dd>${label}</dd></div>`).join('')}</dl>
   <button class="y" autofocus>돌아가기</button></form></dialog>`;
-export function initUI(returnToPlayer, openGames) {
+export function initUI(returnToPlayer, openGames, toggleVista) {
   document.body.insertAdjacentHTML('beforeend',`<div id="play-ui" hidden>
     <div id="me" class="glass"><div>${portrait}</div><section><b id="me-n">달토끼</b><div id="net">연결 중</div></section></div>
-    <div id="trail"><div id="realm" class="glass">${Object.entries(worlds).map(([id,[name,,art]])=>`<span id="way-${id}">${art}${name}</span>`).join('<i></i>')}</div><div id="goal"></div></div>
+    <div id="trail"><div id="realm" class="glass">${Object.entries(worlds).map(([id,[name,,art]])=>`<span id="way-${id}">${art}${name}</span>`).join('<i></i>')}</div><div id="goal"></div><button id="vista" hidden aria-keyshortcuts="V" class="glass">${line('M3 6l9 6 9-6M3 12l9 6 9-6')}<span></span><kbd>V</kbd></button></div>
     <nav id="tools">${tool('hint','모험 안내서','M8 8a4 4 0 1 1 6 3.5Q12 13 12 15m0 4h.01')}${tool('full','전체 화면',full)}</nav>
     <div id="camera" class="glass">${tool('closer','가까이','M5 12h14M12 5v14')}${tool('center','시점 초기화','M20 12a8 8 0 1 1-16 0a8 8 0 1 1 16 0M12 2v5m0 10v5M2 12h5m10 0h5')}${tool('farther','멀리','M5 12h14')}</div>
     <div id="actions"><div id="context"></div><div id="dock"><button id="games-btn" aria-haspopup="dialog" aria-keyshortcuts="E">${padIcon}<kbd>E</kbd> 게임하기</button></div></div>
@@ -49,6 +50,7 @@ export function initUI(returnToPlayer, openGames) {
   help.onclose=()=>{ P.help=false; $('hint').blur(); };
   help.onclick=e=>{ if(e.target===help) help.close(); };
   $('return').onclick=returnToPlayer;
+  $('vista').onclick=toggleVista;
   $('center').onclick=()=>{ CAM.dist=DEFAULT_DIST; CAM.yaw=P.ry+Math.PI; CAM.pitch=.32; };
   $('closer').onclick=()=>zoom(.8); $('farther').onclick=()=>zoom(1.25);
   ui.addEventListener('click',e=>e.target.closest('button')?.blur());
@@ -104,6 +106,9 @@ export function arrival(id) {
   document.body.dataset.realm=id;
   for(const key in worlds) $('way-'+key).setAttribute('aria-current',key===id?'step':'false');
   $('goal').textContent=worlds[id][1];
+  const v=vistas[id];
+  $('vista').hidden=!v;
+  if(v) $('vista').querySelector('span').textContent=v.label+' 내려다보기';
 }
 export function connection(net) {
   const online=net.state==='온라인', el=$('net');

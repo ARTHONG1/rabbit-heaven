@@ -8,7 +8,7 @@ struct Frame {
   sun: vec4f,      // dir (to sun), w = intensity
   res: vec4f,      // w, h, 1/w, 1/h
   player: vec4f,   // xyz, w = speed
-  misc: vec4f,     // x = exposure, y = shadow texel, z = lod scale
+  misc: vec4f,     // x = exposure, y = shadow texel, z = lod scale, w = 아래 세계 전망
 };
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
@@ -38,6 +38,7 @@ fn fbm2(p0: vec2f, oct: i32) -> f32 {
 }
 
 fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
+  if (F.misc.w > .5) { return 1.0; }
   let sd = normalize(F.sun.xyz);
   let p = wp + n * 0.08 + sd * 0.05;
   let lp = F.lvp * vec4f(p, 1.0);

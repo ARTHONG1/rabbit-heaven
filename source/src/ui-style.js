@@ -17,6 +17,10 @@ button,kbd{font:inherit;color:inherit}button{cursor:pointer;touch-action:manipul
 #realm [aria-current=step]{font-size:1.17em;background:var(--light);border:2px solid #ffffffe0;border-radius:28px;color:var(--ink);padding:2px .7em 2px .32em;margin:0 -.35em;box-shadow:0 2px 0 #16112b}
 #realm [aria-current=step] svg{animation:bob .6s ease-in-out alternate 2}
 #goal{display:inline-block;background:#14102dd9;font-size:.94em;padding:6px 16px;border-radius:20px;margin-top:9px;color:#ffebad}
+#vista:not([hidden]){display:flex;gap:.45em;align-items:center;justify-content:center;margin:7px auto 0;padding:6px 14px;font-size:.92em;font-weight:850;color:#fff;border-color:var(--light)}
+#vista svg{color:var(--light);width:1.24em}#play-ui.view #vista{display:none}
+@media(max-width:760px),(max-height:470px){#vista:not([hidden]){font-size:13px;padding:7px 10px}#vista kbd{display:none}}
+@media(max-height:470px){body:not([data-realm=exile]) #goal{display:none}}
 #tools,#camera{display:flex;right:var(--edge)}#tools{top:var(--edge);gap:10px}#tools button,#camera button{width:3.05em;height:3.05em;padding:0;display:grid;place-items:center}#tools button{border-radius:50%}#tools svg,#camera svg{width:52%}#tools #hint{color:var(--gold)}
 #camera{bottom:var(--edge);padding:2px}#camera button{border:none;background:none;border-radius:50%;width:2.85em;height:2.85em}#camera button:hover{background:#fff2}
 #keys{bottom:var(--edge);left:var(--edge);display:flex;gap:12px;padding:12px 15px;font-size:.88em}

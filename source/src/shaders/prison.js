@@ -69,11 +69,12 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
   let dist = length(v);
   // 빗속 안개: 멀수록 짙고, 바닥 가까이 더 짙음. 나트륨등 근처는 주황빛으로 번짐
   let low = exp(-max(wp.y - 2.0, 0.0) * 0.12);
-  let t = 1.0 - exp(-dist * (0.010 + 0.008 * low));
+  let t = 1.0 - exp(-dist * (0.010 + 0.008 * low) * select(1.0, 0.10, F.misc.w > .5));
   var fc = vec3f(0.014, 0.019, 0.03) * (1.0 + lightning() * 8.0);
   let r = length(wp.xz);
   fc += vec3f(0.09, 0.045, 0.015) * smoothstep(60.0, 30.0, r) * smoothstep(0.0, 40.0, dist) * 0.6;
-  return mix(col, fc, t * 0.85);
+  let lit = select(col, col * vec3f(1.12,1.48,1.9) + vec3f(.004,.011,.023), F.misc.w > .5);
+  return mix(lit, fc, t * 0.85);
 }
 // 해석적 스포트라이트: 위치 lp, 조준 방향 ld, 원뿔 cos(바깥, 안쪽), 세기 col
 fn spot(wp: vec3f, n: vec3f, v: vec3f, rough: f32, lp: vec3f, ld: vec3f, c0: f32, c1: f32, col: vec3f) -> vec3f {

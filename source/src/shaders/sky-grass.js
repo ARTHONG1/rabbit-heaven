@@ -1,15 +1,14 @@
-
-
-// 하늘 (전체 화면 삼각형, 깊이 = 1)
-export const SKY = (COMMON) => COMMON + /* wgsl */ `
+import { openingShader } from '../overlook.js';
+// 역 Z: 위 세계 하늘은 아래 세계 앞에, 아래 세계 하늘은 맨 뒤에 둔다.
+export const SKY = (COMMON, name) => COMMON + /* wgsl */ `
 struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
-  var o: VO; o.pos = vec4f(p, 0.0, 1.0); o.ndc = p; return o;
+  var o: VO; o.pos = vec4f(p, select(.00001, 0.0, F.misc.w > .5), 1.0); o.ndc = p; return o;
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
-  let w = F.ivp * vec4f(i.ndc, 1.0, 1.0);
-  let d = normalize(w.xyz / w.w - F.cam.xyz);
+  let d = normalize((F.ivp * vec4f(i.ndc, 0.0, 1.0)).xyz);
+  ${openingShader(name)}
   return vec4f(skyColor(d), 1.0);
 }
 `;

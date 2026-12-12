@@ -1,5 +1,6 @@
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
 import { bootUI, initUI, arrival, connection, notify } from './game-ui.js';
+import { vistas, overlookCamera } from './overlook.js';
 import { initMagic } from './magic.js';
 import { initGPU, device } from './gpu.js';
 import * as HW from './heaven-world.js';
@@ -107,6 +108,8 @@ async function main() {
     warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
     warpEl.style.opacity = 1;
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
+    returnToPlayer();
+    if (to === 'heaven') ensureHell();
     const K = to === 'hell' ? ensureHell() : to === 'exile' ? ensureExile() : R.realms.heaven;
     CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = { heaven: 0, hell: 1, exile: 2 }[to]; applyTier();
     const T = K.W.ARRIVE ? { ...K.W.ARRIVE, ry: K.W.ARRIVE.ry } : K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = K.W.ARRIVE ? 0 : 9;
@@ -151,8 +154,19 @@ async function main() {
   const openGames = initOmok(solo);
   initMagic(); // 유배지 히든 마방진
   let fly = -1, bench = null, hud = false;
-  const returnToPlayer = () => { fly = -1; CAM.free = false; };
-  const updateUI = initUI(returnToPlayer, openGames);
+  let vista = null;
+  const returnToPlayer = () => {
+    fly = -1; CAM.free = false;
+    if (vista) { vista = null; updateCamera(1); }
+  };
+  const toggleVista = () => {
+    if (blocked() || P.choosing || bench || !vistas[CUR.W.NAME]) return;
+    if (vista) return returnToPlayer();
+    if (!P.ground) { notify('땅에 내려선 뒤 살펴보세요!'); return; }
+    P.speed = 0; // 전망을 닫을 때 달리던 관성으로 절벽 쪽에 밀리지 않게 한다.
+    fly = -1; CAM.free = true; vista = vistas[CUR.W.NAME];
+  };
+  const updateUI = initUI(returnToPlayer, openGames, toggleVista);
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET; window.__REMOTE = REMOTE;
 
@@ -161,10 +175,11 @@ async function main() {
     if (blocked() || P.choosing || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const n = Number(e.key);
     if (n >= 1 && n <= VIEWS.length) setView(n - 1);
+    if (e.code === 'KeyV') toggleVista();
     if (e.code === 'Digit0') returnToPlayer();
     if (e.code === 'KeyH') { hud = !hud; $('hud').style.display = hud ? 'block' : 'none'; }
-    if (e.code === 'KeyF') { fly = fly < 0 ? 0 : -1; CAM.free = fly >= 0; }
-    if (e.code === 'KeyB') { fly = 0; CAM.free = true; bench = { t0: performance.now(), cpu: new Float32Array(20000), nc: 0, n0: R.stats.gpuN }; hud = true; $('hud').style.display = 'block'; }
+    if (e.code === 'KeyF') { vista = null; fly = fly < 0 ? 0 : -1; CAM.free = fly >= 0; }
+    if (e.code === 'KeyB') { vista = null; fly = 0; CAM.free = true; bench = { t0: performance.now(), cpu: new Float32Array(20000), nc: 0, n0: R.stats.gpuN }; hud = true; $('hud').style.display = 'block'; }
     if (e.code === 'KeyT') { // 품질: 자동 → 가벼움 → 보통 → 높음 → 최고 → 자동
       const nx = Q.pinned ? (Q.tier < 3 ? Q.tier + 1 : -1) : 0;
       pinTier(nx); if (nx >= 0) { Q.tier = nx; Q.scale = TIERS[nx].scale; } applyTier(); fit();
@@ -172,7 +187,7 @@ async function main() {
     }
   });
   window.setView = (i) => {
-    fly = -1; CAM.free = true; const [p, t] = (CUR.W.NAME === 'hell' ? HELL_VIEWS : CUR.W.NAME === 'exile' ? EXILE_VIEWS : VIEWS)[i];
+    vista = null; fly = -1; CAM.free = true; const [p, t] = (CUR.W.NAME === 'hell' ? HELL_VIEWS : CUR.W.NAME === 'exile' ? EXILE_VIEWS : VIEWS)[i];
     CAM.x = p[0]; CAM.y = p[1]; CAM.z = p[2]; CAM.tx = t[0]; CAM.ty = t[1]; CAM.tz = t[2];
   };
   const setView = window.setView;
@@ -193,6 +208,7 @@ async function main() {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const time = now / 1000;
     const c0 = performance.now();
+    if (vista) overlookCamera(CAM, vista, R.w/R.h);
     if (fly >= 0) { fly += dt; flyAt(fly); }
     updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateUI(); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);

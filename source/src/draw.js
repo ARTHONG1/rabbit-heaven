@@ -1,6 +1,7 @@
 // 프레임 그리기: 렌더 타깃, 컬링, 그림자 → 장면 → 물 → 블룸 → 톤매핑
 import { device, ctx, buf, ubuf, uploadMesh } from './gpu.js';
 import { HDR, DEPTH, SAMPLES, SHADOW } from './renderer.js';
+import { drawBelow } from './overlook.js';
 import { drawFX } from './fx-setup.js';
 import { perspectiveRZ, ortho, lookAt, mul, invert } from './math.js';
 
@@ -170,6 +171,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   }
   pass.setPipeline(R.pGrass.main);
   for (let gi = 0; gi < Math.min(R.grassLayers || 9, R.grass.length); gi++) { pass.setBindGroup(1, R.grass[gi].bg); pass.draw(10, R.grass[gi].count); }
+  drawBelow(R, pass, cam, proj, FU, inFrustum);
   pass.setPipeline(R.pSky.main); pass.draw(3);
   pass.end();
 
