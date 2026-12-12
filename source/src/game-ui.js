@@ -4,7 +4,7 @@ import { icons } from './expression-art.js';
 import { uiCSS } from './ui-style.js';
 const $ = id => document.getElementById(id);
 const svg = shapes => `<svg viewBox="0 0 64 64" aria-hidden="true" stroke="#37294a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="none">${shapes}</svg>`;
-const fur = ['#fff4df','#fff','#c5c3cc','#dca370','#958487','#ffd589','#ffceda','#d4c6fc'][LOOK&7];
+const fur = ['#f6e5ca','#fffaf5','#b7b4ad','#c58b60','#695957','#e9ae6c','#e6baa3','#a6acc3'][LOOK&7];
 const portrait = svg(`<path fill="hsl(${(LOOK>>3&7)*45+7} 80% 64%)" d="M15 46Q2 56 17 56L9 61L26 60L27 55Q60 60 49 43Z"/><path fill="${fur}" d="M18 23C-2 0 22 -9 28 20L36 20C42 -9 66 0 46 23C68 39 50 52 32 51C14 52 -4 39 18 23Z"/><path d="M17 10l5 9m25 -9 -5 9" stroke="#ff969f" stroke-width="4"/><path d="M22 32v3m20 -3v3m-15 4q2 4 5 0q3 4 5 0"/><path d="M15 39h4m26 0h4" stroke="#fc8999" stroke-width="4"/>`);
 const worlds = {
   exile:['유배지','게임에서 이기거나 비밀 석판을 찾아보세요!',svg('<path fill="#afa5fe" d="M7 56V20L32 5l25 15v36z"/><path fill="#443780" d="M16 56V33a16 16 0 0132 0v23Z"/><path stroke="#e9dcff" stroke-width="5" d="M24 26v28m15-28v28M16 39h32"/><path d="M4 56h56" stroke-width="6"/>')],

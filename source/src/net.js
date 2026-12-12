@@ -166,7 +166,7 @@ export function netUpdate(dt, now, P, look) {
     r.x += (r.tx - r.x) * k; r.y += (r.ty - r.y) * k; r.z += (r.tz - r.z) * k;
     let d = r.try - r.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); r.ry += d * k;
     r.speed += (r.tspeed - r.speed) * k;
-    r.hop += dt * (r.speed > 0.2 ? 2.2 + r.speed * 0.55 : 0);
+    r.hop += dt * (r.speed > 0.2 ? 1.48 + r.speed * 0.23 : 0);
     n++;
   }
   NET.count = n;

@@ -1,6 +1,6 @@
 
 
-// 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질
+// 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용
 export const OBJECT = (COMMON) => COMMON + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
@@ -12,11 +12,27 @@ struct VO {
   @location(5) seed: f32,
 };
 
-// 토끼 귀와 앞발의 회전. 위치·법선·그림자에 같은 변환 사용.
+// player.js의 tilt와 같은 순서로 복원한다. 관절은 로컬 X, Z, 월드 Y 순서.
 fn joint(q: vec3f, seed: f32) -> vec3f {
   if (seed > -1024.0) { return q; }
-  let a = (fract(-seed) - 0.5) * 8.0;
-  return vec3f(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a),q.z);
+  let bits = u32((-seed-1024.0)*8192.0);
+  let roll = (f32((bits >> 8u) & 511u)-256.0)/80.0;
+  let pitch = (f32(bits & 255u)-128.0)*.01;
+  let y = q.y*cos(pitch)-q.z*sin(pitch);
+  return vec3f(q.x*cos(roll)-y*sin(roll), q.x*sin(roll)+y*cos(roll), q.y*sin(pitch)+q.z*cos(pitch));
+}
+fn faceMotion(p: vec3f, mat: u32, look: f32) -> vec3f {
+  let t = F.cam.w + look*.671;
+  if (mat == 17u) {
+    let blink = 1.0-smoothstep(.012,.115,abs(fract(t*.197)-.5)*5.076);
+    return vec3f(p.x, mix(p.y,.045,blink*.96),p.z);
+  }
+  if (mat == 18u || mat == 19u || (mat == 14u && p.z > .22)) {
+    let sniff = sin(t*17.8 + .85*sin(t*4.3))*(.55+.45*sin(t*2.5));
+    let motion = sniff*smoothstep(.22,.34,p.z);
+    return p+vec3f(0.0,.008*motion,.004*motion);
+  }
+  return p;
 }
 fn place(p: vec3f, pr: vec4f, ss: vec4f) -> vec3f {
   let c = cos(pr.w); let s = sin(pr.w);
@@ -37,11 +53,12 @@ fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec3f, @location(3) m: f32,
               @location(4) pr: vec4f, @location(5) ss: vec4f) -> VO {
   var o: VO;
-  var wp = place(p, pr, ss);
   let mat = u32(m + 0.5);
+  let look = select(ss.w, floor((-ss.w-1024.0)/16.0), ss.w <= -1024.0);
+  var wp = place(faceMotion(p,mat,look), pr, ss);
   if (mat == 3u || mat == 8u) { wp += wind(wp, max(p.y, 0.0) / 6.0, select(0.5, 0.25, mat == 8u) * ss.y); }
   o.pos = F.vp * vec4f(wp, 1.0);
-  o.wp = wp; o.n = placeN(n, pr, ss); o.c = c; o.mat = mat; o.lp = p; o.seed = select(ss.w, floor(-ss.w)-1024.0, ss.w <= -1024.0);
+  o.wp = wp; o.n = placeN(n, pr, ss); o.c = c; o.mat = mat; o.lp = p; o.seed = look;
   return o;
 }
 @vertex fn vsShadow(@location(0) p: vec3f, @location(3) m: f32, @location(4) pr: vec4f, @location(5) ss: vec4f) -> @builtin(position) vec4f {
@@ -51,14 +68,28 @@ fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
   return F.lvp * vec4f(wp, 1.0);
 }
 
+// 리넨, 눈빛 흰색, 친칠라, 아구티, 검은 갈색, 황갈색, 장밋빛 베이지, 청회색
 fn furCol(look: u32) -> vec3f {
-  var pal = array<vec3f, 8>(vec3f(1.0), vec3f(1.12, 1.12, 1.15), vec3f(0.62, 0.62, 0.66), vec3f(0.78, 0.55, 0.38),
-    vec3f(0.30, 0.27, 0.27), vec3f(1.12, 0.92, 0.55), vec3f(1.12, 0.86, 0.92), vec3f(0.85, 0.80, 1.05));
+  let pal = array<vec3f, 8>(vec3f(.80,.69,.55),vec3f(.94,.92,.89),vec3f(.36,.35,.345),vec3f(.44,.206,.092),
+    vec3f(.084,.063,.055),vec3f(.74,.404,.153),vec3f(.74,.504,.425),vec3f(.31,.319,.39));
   return pal[look & 7u];
+}
+// 부위 좌표에 고정한 털결. 얼굴은 코에서 볼로, 등은 뒤쪽으로, 귀는 끝을 향한다.
+fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
+  if (dist > 10.0) { return 0.0; }
+  var uv = vec2f(p.x, p.y - .48*p.z);
+  if (mat == 14u) { uv = vec2f(p.x*(1.0 + p.z*1.6), p.y - p.z*.34); }
+  if (mat == 15u) { uv = p.xy; }
+  let wave = vnoise(uv*vec2f(39.0,16.0) + p.z*4.0) - .5;
+  let f = uv*vec2f(170.0,39.0) + vec2f(wave*1.6,p.z*17.0);
+  let fade = 1.0-smoothstep(3.0,10.0,dist);
+  var hair = .32*wave + fade*.52*(vnoise(f)-.5);
+  if (dist < 4.5) { hair += .44*(vnoise(2.7*f)-.5)*(1.0-smoothstep(1.8,4.5,dist)); }
+  return hair;
 }
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   var n = normalize(i.n);
-  if (!ff) { n = -n; }
+  if (!ff && i.mat != 6u && i.mat < 14u) { n = -n; }
   var alb = i.c;
   var rough = 0.85;
   var sss = 0.0;
@@ -104,13 +135,40 @@ fn furCol(look: u32) -> vec3f {
     case 5u: { // 등불
       emit = i.c * 8.0 * (0.9 + 0.1 * sin(F.cam.w * 2.0 + i.seed * 6.0)); alb = i.c * 0.2;
     }
-    case 6u: { // 털: 미세 결 + 가장자리 산란
-      let v = normalize(F.cam.xyz - i.wp);
-      let rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-      alb *= (0.92 + 0.12 * vnoise(lp.xy * 60.0)) * furCol(u32(i.seed));
-      sss = 0.6; rough = 0.95;
-      emit = vec3f(1.0, 0.8, 0.65) * rim * 0.25 * F.sun.w;
+    case 6u, 14u, 15u, 16u: {
+      let view = F.cam.xyz-i.wp;
+      let grain = coatGrain(lp,i.mat,length(view));
+      let base = furCol(u32(i.seed)) * (vec3f(1.0) + vec3f(.08,-.03,-.13)*i.c.b);
+      let cream = vec3f(.94,.87,.761);
+      let edge = clamp(i.c.g + grain*.41,0.0,1.0);
+      alb = mix(base,cream,edge);
+      if (i.mat == 15u) {
+        let light = smoothstep(.04,.28,lp.y);
+        let inner = mix(vec3f(.46,.136,.094),vec3f(.93,.424,.328),light);
+        alb = mix(base,inner,edge);
+        emit = vec3f(.12,.026,.012)*edge*max(0.0,-dot(normalize(view),F.sun.xyz));
+      }
+      alb *= i.c.r * (1.0+grain);
+      // 천국도의 직사광에서 흰 털이 블룸에 날아가지 않도록 입사각에 따라 노출을 낮춘다.
+      if (REALM < .5) { alb *= .86/(1.0 + 1.25*max(0.0,dot(n,F.sun.xyz))); }
+      rough = .98; sss = .35 + .32*edge;
+      let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
+      emit += sqrt(alb)*vec3f(.26,.25,.24)*rim;
+      // 부드러운 보조광: 유배지에서도 얼굴과 가슴의 볼륨은 읽히게 한다.
+      if (REALM > .5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
     }
+    case 17u: { // 투명한 각막 아래 짙은 홍채, 하늘과 작은 광원의 반사
+      let v = normalize(F.cam.xyz-i.wp);
+      let radius = length(i.c.xy);
+      let iris = smoothstep(.57,.71,radius)*(1.0-smoothstep(.84,1.0,radius));
+      alb = mix(vec3f(.004,.002,.002),vec3f(.115,.048,.017),iris*(.78-.48*i.c.y));
+      let refl = reflect(-v,n);
+      let glint = clamp(dot(n,normalize(v + vec3f(-.29,.54,.09))),0.0,1.0);
+      emit = vec3f(.065,.096,.14)*smoothstep(.07,.98,refl.y) + vec3f(2.6,2.64,2.75)*pow(glint,295.0);
+      rough = .17;
+    }
+    case 18u: { rough=.58; sss=.48; emit=alb*.106; }
+    case 19u: { rough=.82; emit=alb*.21; }
     case 7u: { // 황동
       rough = 0.28;
       alb *= 0.85 + 0.2 * fbm2(lp.xz * 4.0 + lp.y, 3);
@@ -131,7 +189,8 @@ fn furCol(look: u32) -> vec3f {
     case 10u: { // 목도리: 접속자마다 다른 색
       let h = f32((u32(i.seed) >> 3u) & 7u) / 8.0 + 0.02;
       alb = clamp(abs(fract(h + vec3f(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0)) * 0.75 + 0.08;
-      rough = 0.8; sss = 0.3;
+      let stitch = sin(atan2(lp.x,lp.z-.25)*116.0 + sin(lp.y*291.0));
+      alb *= i.c.r*(.94+.09*stitch); rough = .92; sss = .14;
     }
     case 11u: { // 흑요석: 매끈한 검은 유리
       rough = 0.12; alb *= tint;
@@ -176,6 +235,7 @@ fn furCol(look: u32) -> vec3f {
     let r = reflect(v, n);
     c = c * select(0.5, 0.85, REALM > 1.5) + alb * skyColor(r) * select(0.6, 0.25, REALM > 1.5);
   }
+  if (i.mat == 17u) { c = mix(alb, c, .33); }
   c += emit;
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);

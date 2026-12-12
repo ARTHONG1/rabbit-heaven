@@ -9,19 +9,24 @@ const keys = new Set();
 export const P = { ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false };
 export const DEFAULT_DIST = 5.5;
-export const zoom = factor => { CAM.dist=Math.min(22,Math.max(3,CAM.dist*factor)); };
+const CLOSE_DIST=2.72;
+export const zoom = factor => { CAM.dist=Math.min(22,Math.max(CLOSE_DIST,CAM.dist*factor)); };
 const paused = () => P.choosing || P.lock || P.lock2 || P.travel || P.help || P.out;
 export const CAM = { yaw: 0, pitch: 0.32, dist: DEFAULT_DIST, x: 0, y: 5, z: 80, tx: 0, ty: 1, tz: 68, fov: 0.95, free: false };
-let parts;
+let nearParts, farParts, detailCount, renderer;
+const DETAIL_LIMIT = 4;
 const N = 1 + MAXR; // 나 + 다른 접속자
 
 export function initPlayer(R, canvas) {
   P.y = CUR.W.groundY(P.x, P.z);
   CAM.yaw = P.ry + Math.PI;
-  parts = {
-    body: addDynamic(R, rabbitBody(), N), head: addDynamic(R, rabbitHead(), N),
-    ear: addDynamic(R, rabbitEar(), N * 2), front: addDynamic(R, rabbitLeg(false), N * 2), back: addDynamic(R, rabbitLeg(true), N * 2),
-  };
+  renderer=R;
+  const makeParts=(detail,n)=>({
+    body: addDynamic(R, rabbitBody(detail), n), head: addDynamic(R, rabbitHead(detail), n),
+    ear: addDynamic(R, rabbitEar(detail), n*2), front: addDynamic(R, rabbitLeg(false,detail), n*2),
+    back: addDynamic(R, rabbitLeg(true,detail), n*2),
+  });
+  nearParts=makeParts(true,DETAIL_LIMIT); farParts=makeParts(false,N);
   addEventListener('keydown', (e) => { if (paused() || e.target.matches?.('button,input')) return; keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
@@ -108,7 +113,7 @@ export function updatePlayer(dt) {
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
   // 걷는 동안 깡충 위상
-  P.hop += dt * (P.speed > 0.2 ? 2.2 + P.speed * 0.55 : 0);
+  P.hop += dt * (P.speed > 0.2 ? 1.48 + P.speed * 0.23 : 0);
 }
 
 // 부위 인스턴스 기록 (사전 할당 배열에 직접). seed = 외형 번호(털·목도리·크기)
@@ -124,8 +129,12 @@ export const LOOK = (() => {
   if (!(v >= 0 && v < 192)) { v = (Math.random() * 192) | 0; try { localStorage.setItem('rabbit-heaven-look', v); } catch {} }
   return v;
 })();
-// 애니메이션 부위만 음수 표식: 정수부 외형, 소수부 로컬 Z 회전(-4~4 rad).
-const tilt = (look, angle) => angle ? -(1024 + look + .5 + angle/8) : look;
+// 32바이트 인스턴스 유지. 음수 구간의 유효 23비트에 외형 6, 좌우 9, 앞뒤 8비트를 저장한다.
+function tilt(look, roll, pitch) {
+  const z = Math.max(0,Math.min(511,Math.round(roll*80)+256));
+  const x = Math.max(0,Math.min(255,Math.round(pitch*100)+128));
+  return -(1024 + ((look&63)*131072 + z*256 + x)/8192);
+}
 // 몸짓은 렌더링 좌표만 바꾼다. 충돌, 이동, 대결 거리는 바뀌지 않는다.
 export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor) {
   let pawL=0, pawR=0, bow=0, squash=0, bob=0, sway=0, ears=0;
@@ -141,41 +150,69 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
       case 12: sway=.15*beat; ry+=.58*beat; ears=.45*beat; pawL=1.6*fade+beat; pawR=1.6*fade-beat; squash=.09*Math.sin(6*t)*fade; break;
     }
   }
-  const s = Math.sin(ry), c = Math.cos(ry);
-  sR = s; cR = c;
-  const moving = Math.min(1, speed / 3);
-  const ph = hop * Math.PI * 2;
-  const lift = ground ? Math.max(0, Math.sin(ph)) * 0.32 * moving : 0;
-  const sq = 1 + squash + (ground ? Math.cos(ph) * 0.07 * moving : 0.05);
-  const S = 0.9 + 0.1 * (look >> 6), lk = look;
-  x+=c*sway*S; z-=s*sway*S; xR=x; zR=z;
-  const by = y + lift + bob*S; byR = by;
-  const tp = time + slot * 1.7;
-  put(parts.body.arr, slot, x, by, z, ry, S / Math.sqrt(sq), S * sq, S, lk);
-  const breathe = Math.sin(tp * 2.1) * 0.01;
-  let h = at(0, (1.08 * sq + breathe) * S, (0.26 + .18*bow) * S);
-  put(parts.head.arr, slot, h[0], h[1], h[2], ry + Math.sin(tp * 0.7) * 0.15 * (1 - moving), S, S, S, lk);
-  const earSq = 1 + Math.sin(ph + 1.2) * 0.12 * moving + Math.sin(tp * 3.1) * 0.02;
-  const stride = Math.sin(ph) * 0.14 * moving;
-  for (let e = 0; e < 2; e++) {
-    const side = e ? 1 : -1;
-    h = at(0.09 * side * S, (1.25 * sq + breathe) * S, (0.2 - 0.05 * moving + .18*bow) * S);
-    put(parts.ear.arr, slot * 2 + e, h[0], h[1], h[2], ry + side * 0.12, S, S * earSq, S, tilt(lk, -side*ears));
+  // 내 토끼와 근거리 친구만 잔털을 쓴다. 여럿이 겹쳐도 상세 메시 수는 제한한다.
+  const d2=(CAM.x-x)**2+(CAM.z-z)**2+(CAM.y-y-1)**2;
+  const near=slot===0 || (d2<42 && detailCount<(renderer.quality<.6?1:DETAIL_LIMIT));
+  const parts=near?nearParts:farParts;
+  const tp=time+((actor.id ?? 0)%101)*.37;
+  slot=near?detailCount++:slot-detailCount;
+  sR=Math.sin(ry); cR=Math.cos(ry);
+  const moving=Math.min(1, speed/3), idle=1-moving;
+  const ph=hop*2*Math.PI;
+  const air=ground?moving*Math.max(0,Math.sin(ph)):1;
+  const push=ground?moving*Math.cos(ph):0;
+  const breathe=.012*Math.sin(tp*3.35)*idle;
+  const sq=1+squash+breathe-.084*moving+.047*air;
+  const S=.9+.1*(look>>6);
+  xR=x+cR*sway*S; zR=z-sR*sway*S;
+  byR=y+S*(bob+(ground?air*(.146+.011*speed):0));
+  put(parts.body.arr,slot,xR,byR,zR,ry,S/Math.sqrt(sq),S*sq,S*(1+.092*air),look);
+
+  // 무언가를 듣고 고개를 돌릴 때 양쪽 귀의 뿌리도 함께 회전한다.
+  const listen=idle*Math.max(0,Math.sin(tp*1.13))**4;
+  const turn=idle*.083*Math.sin(tp*.88)+.29*listen*Math.sin(tp*.61);
+  const nod=.037*Math.sin(tp*2.1)*idle+.15*listen+.28*bow-.095*push;
+  const hy=1.026*sq-.048*bow-.033*listen, hz=.354+.097*moving+.103*bow;
+  let h=at(0,hy*S,hz*S);
+  put(parts.head.arr,slot,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,0,nod));
+  const rootZ=-.087*Math.cos(nod)+.155*Math.sin(nod);
+  const rootY=hy+.155*Math.cos(nod)+.087*Math.sin(nod);
+  for(let e=0;e<2;e++) {
+    const side=e?1:-1, idx=slot*2+e;
+    const flick=Math.max(0,Math.cos(tp*1.68+side*1.93))**32;
+    const spread=.176+.048*side+.044*Math.sin(tp*1.46+side)+.26*flick+ears;
+    const fold=-.22+.084*side-.53*moving-.17*air+.105*push+.23*flick+nod;
+    h=at(S*(side*.088*Math.cos(turn)+rootZ*Math.sin(turn)),rootY*S,
+      S*(hz+rootZ*Math.cos(turn)-side*.088*Math.sin(turn)));
+    put(parts.ear.arr,idx,h[0],h[1],h[2],ry+turn+side*(.24+.27*flick+.25*listen),S,S,S,
+      tilt(look,-side*spread,fold));
+
+    // 앞발을 내밀어 착지한 뒤 뒷발을 모아 지면을 밀어낸다.
     const angle=e?pawR:pawL, raise=Math.min(1,angle);
-    h = at((0.12+.1*raise) * side * S, (0.4+.29*raise) * S, (0.2 + stride + .06*raise) * S);
-    put(parts.front.arr, slot * 2 + e, h[0], h[1], h[2], ry, S, S, S, tilt(lk, side*angle));
-    h = at(0.2 * side * S, 0.36 * S, (-0.12 - stride) * S);
-    put(parts.back.arr, slot * 2 + e, h[0], h[1], h[2], ry, S, S, S, lk);
+    const reach=.48*air-.2*push;
+    h=at((.123+.126*raise)*side*S,(.45+.21*raise-.038*air+.025*push*push)*S,(.318+.07*raise-.035*push)*S);
+    put(parts.front.arr,idx,h[0],h[1],h[2],ry+side*.06,S,S,S,tilt(look,side*angle,-reach));
+    h=at(.242*side*S,(.38+.037*air)*S,(-.201-.088*air-.065*push)*S);
+    put(parts.back.arr,idx,h[0],h[1],h[2],ry+side*.072,S,S,S,tilt(look,0,.47*air+.12*push));
   }
 }
-export function setRabbitCount(n) {
-  parts.body.count = n; parts.head.count = n; parts.ear.count = n * 2; parts.front.count = n * 2; parts.back.count = n * 2;
+function countParts(parts,n) {
+  parts.body.count=parts.head.count=n;
+  parts.ear.count=parts.front.count=parts.back.count=n*2;
 }
-export function poseRabbit(time) { poseOne(0, P.x, P.y, P.z, P.ry, P.speed, P.hop, P.ground, LOOK, time, P); }
+export function setRabbitCount(n) {
+  countParts(nearParts,detailCount); countParts(farParts,n-detailCount);
+}
+export function poseRabbit(time) {
+  detailCount=0;
+  poseOne(0,P.x,P.y,P.z,P.ry,P.speed,P.hop,P.ground,LOOK,time,P);
+}
 
 export function updateCamera(dt) {
   if (CAM.free) return;
-  const tx = P.x, ty = P.y + 1.3, tz = P.z;
+  // 가까이 볼 때 얼굴에 시선을 맞추고, 기본 탐험 시야는 유지한다.
+  const close=Math.max(0,(DEFAULT_DIST-CAM.dist)/(DEFAULT_DIST-CLOSE_DIST));
+  const tx = P.x, ty = P.y + 1.3 + close*(.895*(.9+.1*(LOOK>>6))-1.3), tz = P.z;
   const cp = Math.cos(CAM.pitch);
   let x = tx + Math.sin(CAM.yaw) * cp * CAM.dist, z = tz + Math.cos(CAM.yaw) * cp * CAM.dist;
   let y = ty + Math.sin(CAM.pitch) * CAM.dist;
