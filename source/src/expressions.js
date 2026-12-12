@@ -2,17 +2,15 @@ import { icons, titles } from './expression-art.js';
 import { playExpression, EXPRESS_MS, PAUSE_MS, preferences } from './signals.js';
 
 const css = `
-#ex-dock,#ex-menu{position:fixed;font:600 14px system-ui,sans-serif;color:#fff8ea}
-#ex-dock{left:14px;top:55px;display:flex;gap:6px;z-index:3}
+#ex-menu{position:fixed;font:600 14px system-ui,sans-serif;color:#fff8ea}
 #ex-dock[hidden],#ex-menu[hidden]{display:none}
-#ex-dock button,#ex-menu button{font:inherit;display:flex;align-items:center;justify-content:center;gap:5px;color:inherit;cursor:pointer;touch-action:manipulation;border:1px solid #ffffff38;border-radius:30px;padding:7px 11px;background:#1e1b32eb;box-shadow:0 3px 8px #11092138}
-#ex-dock svg{width:27px;height:27px}
-#ex-dock kbd,#ex-menu kbd{font:700 13px system-ui;color:#ffdf96}
+#ex-menu button{font:inherit;display:flex;align-items:center;justify-content:center;gap:5px;color:inherit;cursor:pointer;touch-action:manipulation;border:1px solid #ffffff38;border-radius:30px;padding:7px 11px;background:#1e1b32eb;box-shadow:0 3px 8px #11092138}
+#ex-menu kbd{font:700 13px system-ui;color:#ffdf96}
 #ex-menu{inset:0;display:grid;place-items:center;background:#0d0a1d7a;z-index:7;overflow:auto}
-#ex-menu section{display:grid;justify-items:center;gap:10px;padding:14px 8px;--ring:min(418px,94vw,calc(100dvh - 155px));--accent:#ffda88}
+#ex-menu section{display:grid;justify-items:center;gap:10px;padding:14px 8px;--ring:min(530px,94vw,calc(100dvh - 162px));--accent:#ffda88}
 #ex-menu[data-page="1"] section{--accent:#91efda}
 #ex-menu header{display:flex;gap:6px}
-#ex-menu [aria-pressed=true],#ex-menu button:hover,#ex-dock button:hover{background:var(--accent,#ffda88);color:#262037;border-color:white}
+#ex-menu [aria-pressed=true],#ex-menu button:hover{background:var(--accent,#ffda88);color:#262037;border-color:white}
 #ex-menu button:focus-visible,#ex-dock button:focus-visible{outline:3px solid white;outline-offset:2px}
 #ex-ring{position:relative;width:var(--ring);height:var(--ring);border-radius:50%;background:radial-gradient(circle,#1b1831ed 0 29%,#433766ed 30%,#221d39f7 60%,#171628e6 70%);box-shadow:inset 0 0 0 2px #fff3,0 12px 50px #0a051c66}
 #ex-ring .ex-pick{position:absolute;transform:translate(-50%,-50%);width:29%;aspect-ratio:1;flex-direction:column;background:#ffffff0d;gap:2px;padding:0;border-radius:50%;font-size:clamp(11px,3.7vw,14px);transition:background .15s,scale .15s}
@@ -30,7 +28,6 @@ const css = `
 .ex-bubble svg{width:100%;height:100%}
 @keyframes ex-pop{0%{transform:scale(.5) translateY(20px)}75%{transform:scale(1.1)}}
 @media(prefers-reduced-motion:reduce){.ex-bubble{animation:none}}
-@media(max-width:600px){#ex-dock{left:6px;gap:3px;top:48px}#ex-dock button{font-size:12px;padding:4px 7px}#ex-dock svg{width:23px;height:23px}}
 @media(max-height:480px),(max-width:345px){#ex-menu section{--ring:min(95vw,400px);padding:6px 0;gap:6px}#ex-ring{display:grid;grid-template-columns:repeat(3,1fr);border-radius:24px;height:auto;gap:4px;padding:4px;box-sizing:border-box}#ex-ring .ex-pick{position:relative;inset:auto!important;transform:none;width:100%;aspect-ratio:1.45;border-radius:18px;font-size:11px}#ex-ring svg{height:36px}#ex-center{position:static;grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:10px}#ex-center b{display:none}}
 `;
 

@@ -1,4 +1,5 @@
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
+import { bootUI, initUI, arrival, connection, notify } from './game-ui.js';
 import { initMagic } from './magic.js';
 import { initGPU, device } from './gpu.js';
 import * as HW from './heaven-world.js';
@@ -59,6 +60,7 @@ export const EXILE_VIEWS = [
 ];
 
 async function main() {
+  bootUI();
   let q = Number(new URLSearchParams(location.search).get('q')) || 1;
   status('WebGPU 준비 중…');
   let gpu;
@@ -69,7 +71,7 @@ async function main() {
   HW.bakeHeights();
   status('정원 짓는 중…'); await tick();
   const protos = buildWorld(q);
-  status('GPU에 올리는 중…'); await tick();
+  status('토끼가 모험을 준비하고 있어요…'); await tick();
   const R = createRenderer(q);
   const SH = { name: 'heaven', common: BASE + HEAVEN };
   R.realms.heaven = createRealm(R, HW, protos, SH);
@@ -99,10 +101,9 @@ async function main() {
     createFX(R, K, TIERS[3].petals * 2, SL);
     return (R.realms.exile = K);
   };
-  const LABEL = { heaven: '☁️ 천국도', hell: '🔥 지옥도', exile: '⛓️ 유배지' };
   // 포털 통과: 전환 화면 → (필요하면 지옥 생성) → 상대 포털 앞에 바깥을 보고 등장
   const warp = async (to, first) => {
-    if (warping) return; warping = true;
+    if (warping) return; warping = P.travel = true;
     warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
     warpEl.style.opacity = 1;
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
@@ -112,9 +113,10 @@ async function main() {
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
     cool = 3; side = 0; R.shadowDirty = true;
-    $('realm').textContent = LABEL[to];
+    arrival(to);
     await new Promise((r) => setTimeout(r, 650));
-    warpEl.style.opacity = 0; warping = false;
+    warpEl.style.opacity = 0; warping = P.travel = false;
+    $('load').style.display = 'none';
   };
   window.__warp = warp;
   const portalCheck = (dt) => {
@@ -141,34 +143,36 @@ async function main() {
     canvas.width = w; canvas.height = h; resize(R, w, h);
   };
   fit(); addEventListener('resize', fit);
-  $('load').style.display = 'none';
   // 내 닉네임: 접속 번호 (처음 한 번 공용 카운터에서 받아 저장)
   createLabels(MAXR + 1);
-  const updateExpressions = initExpressions(P, () => P.lock || P.lock2 || P.out || CAM.free || warping, sendExpression);
+  const blocked = () => P.lock || P.lock2 || P.out || P.help || P.travel;
+  const updateExpressions = initExpressions(P, () => blocked() || CAM.free, sendExpression);
   initOmok();
-  initGugu(() => P.lock || P.out); // 오목 중에는 열지 않음
+  initGugu(() => blocked() || CAM.free || P.choosing); // 오목 중에는 열지 않음
   initMagic(); // 유배지 히든 마방진
+  let fly = -1, bench = null, hud = false;
+  const returnToPlayer = () => { fly = -1; CAM.free = false; };
+  const updateUI = initUI(returnToPlayer);
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET; window.__REMOTE = REMOTE;
 
   // 비행 경로 (F): 뷰포인트를 부드럽게 잇는다
-  let fly = -1, bench = null, hud = false;
   addEventListener('keydown', (e) => {
+    if (blocked() || P.choosing || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const n = Number(e.key);
     if (n >= 1 && n <= VIEWS.length) setView(n - 1);
-    if (e.code === 'Digit0') CAM.free = false;
+    if (e.code === 'Digit0') returnToPlayer();
     if (e.code === 'KeyH') { hud = !hud; $('hud').style.display = hud ? 'block' : 'none'; }
     if (e.code === 'KeyF') { fly = fly < 0 ? 0 : -1; CAM.free = fly >= 0; }
     if (e.code === 'KeyB') { fly = 0; CAM.free = true; bench = { t0: performance.now(), cpu: new Float32Array(20000), nc: 0, n0: R.stats.gpuN }; hud = true; $('hud').style.display = 'block'; }
-    if (e.code === 'Escape') $('help').classList.toggle('hide');
     if (e.code === 'KeyT') { // 품질: 자동 → 가벼움 → 보통 → 높음 → 최고 → 자동
       const nx = Q.pinned ? (Q.tier < 3 ? Q.tier + 1 : -1) : 0;
       pinTier(nx); if (nx >= 0) { Q.tier = nx; Q.scale = TIERS[nx].scale; } applyTier(); fit();
-      toast('품질: ' + (nx < 0 ? '자동' : TIERS[nx].name));
+      notify('품질: ' + (nx < 0 ? '자동' : TIERS[nx].name));
     }
   });
   window.setView = (i) => {
-    CAM.free = true; const [p, t] = (CUR.W.NAME === 'hell' ? HELL_VIEWS : CUR.W.NAME === 'exile' ? EXILE_VIEWS : VIEWS)[i];
+    fly = -1; CAM.free = true; const [p, t] = (CUR.W.NAME === 'hell' ? HELL_VIEWS : CUR.W.NAME === 'exile' ? EXILE_VIEWS : VIEWS)[i];
     CAM.x = p[0]; CAM.y = p[1]; CAM.z = p[2]; CAM.tx = t[0]; CAM.ty = t[1]; CAM.tz = t[2];
   };
   const setView = window.setView;
@@ -190,14 +194,14 @@ async function main() {
     const time = now / 1000;
     const c0 = performance.now();
     if (fly >= 0) { fly += dt; flyAt(fly); }
-    updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); poseRabbit(time);
+    updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateUI(); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
     let nr = 1;
     for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time, r); }
     setRabbitCount(nr);
-    if (now - netT > 500) { netT = now; $('net').textContent = NET.state === '온라인' ? (NET.room ? `🐰 ${NET.room}번 방 · 친구 ${NET.count}` : '🐰 빈자리 찾는 중…') : NET.state; }
+    if (now - netT > 500) { netT = now; connection(NET); }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
     for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
@@ -231,6 +235,5 @@ async function main() {
   };
   requestAnimationFrame(frame);
 }
-const toast = (t) => { const h = $('hud'); h.style.display = 'block'; h.textContent = t; };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 main().catch((e) => { console.error(e); status('오류: ' + e.message); });

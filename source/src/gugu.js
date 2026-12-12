@@ -1,4 +1,6 @@
 // 두 번째 게임: 19단 구구단 — 목숨 3개, 100초. 맞힐수록 단이 커진다 (2~9단에서 시작해 19단까지)
+import { icons } from './expression-art.js';
+import { mathIcon } from './game-ui.js';
 import { P } from './player.js';
 import { fate } from './fate.js';
 // 대결 모드: 같은 시드로 같은 문제, 끝나면 점수를 콜백으로 (승패·세계 이동은 battle 쪽에서)
@@ -10,123 +12,145 @@ const LIVES = 3, TIME = 100, KEY = 'rabbit-heaven-gugu-best';
 let G = null, el = {}, iv = 0;
 const best = () => Number(localStorage.getItem(KEY)) || 0;
 
-const CSS = `#gg{position:fixed;inset:0;display:none;place-items:center;background:#0006;z-index:8}
-#gg .card{background:#1b1822f2;border-radius:16px;padding:18px 22px;box-shadow:0 10px 40px #0008;text-align:center;width:min(360px,92vw)}
-#gg h3{margin:0 0 6px;font-size:17px;font-weight:600}
-#gg .top{display:flex;justify-content:space-between;font-size:14px;margin:4px 0 10px}
-#gg .bar{height:6px;border-radius:9px;background:#ffffff1a;overflow:hidden;margin-bottom:12px}
-#gg .bar i{display:block;height:100%;background:linear-gradient(90deg,#f6c560,#ff7a59);transition:width .1s linear}
-#gg .q{font-size:38px;font-weight:700;letter-spacing:.02em;margin:6px 0 10px}
-#gg input{width:150px;font:600 26px system-ui;text-align:center;padding:6px;border-radius:10px;border:2px solid #ffffff33;background:#0005;color:inherit;outline:none}
-#gg input:focus{border-color:#f6c560}
-#gg .fb{height:22px;margin:8px 0 4px;font-size:14px}
-#gg .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px auto 0;width:210px}
-#gg button{border:0;border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer;background:#ffffff22;color:inherit}
-#gg .pad button{padding:9px 0;font-size:17px}
-#gg button.y{background:#f6c560;color:#2a1d05;font-weight:600}
-#gg p{margin:6px 0 12px;opacity:.85;line-height:1.6}
-#gg-btn{position:fixed;left:14px;bottom:52px;background:#14121acc;padding:6px 13px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px);cursor:pointer;border:0;color:inherit;font-family:inherit}
-#gg-btn:hover{background:#2a2433ee}`;
-
-function ui() {
-  const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-  el.btn = document.createElement('button'); el.btn.id = 'gg-btn'; el.btn.innerHTML = '🧮 19단 게임 <b style="color:#ffd98a">M</b>';
-  el.btn.onclick = (e) => { e.currentTarget.blur(); open(); };
-  document.body.appendChild(el.btn);
-  el.wrap = document.createElement('div'); el.wrap.id = 'gg'; el.wrap.innerHTML = '<div class="card"></div>';
-  document.body.appendChild(el.wrap); el.card = el.wrap.firstChild;
+const CSS = `
+#gg .card{width:min(740px,95vw);font-size:clamp(16px,2.55vmin,23px);padding:clamp(17px,4vmin,44px)}
+#gg .badge,#out .badge{display:flex;align-items:center;justify-content:center;height:clamp(84px,17vmin,170px);margin-bottom:.55em;background:radial-gradient(ellipse closest-side,#ffde8352,transparent)}
+#gg .badge svg,#out .badge svg{height:100%;animation:bob 1.4s ease-in-out infinite alternate}
+#gg .badge:before,#gg .badge:after{content:'✦';color:var(--gold);font-size:1.5em;rotate:12deg;text-shadow:-30px -24px #ffefff,20px 35px #8ff6db}
+#gg .badge:after{rotate:160deg}
+#gg h2{font-size:clamp(28px,5.3vmin,58px);font-weight:950;letter-spacing:-.045em;line-height:1.22;margin:.15em 0 .5em}
+#gg p{margin:.8em auto 1.2em;line-height:1.6;color:#e1dcff}#gg p b{color:var(--mint)}
+#gg .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.5em;margin:1em auto;max-width:26em}
+#gg .stats span{padding:.6em .15em;background:#170f336e;border-radius:18px;font-size:.87em;font-weight:650;color:#dedafd}
+#gg .stats b{display:block;font-size:1.55em;color:var(--gold);font-weight:900}
+#gg-go{min-width:45%;margin-right:.4em}
+#gg .card.play{width:min(1080px,94vw);padding:clamp(20px,4vmin,46px)}
+#gg header,#gg .top{display:flex;align-items:center;justify-content:space-between;font-weight:800}
+#gg header{color:#e0dcff;font-size:1.04em}#gg header button{font-size:.78em;padding:.45em 1.1em;border-radius:30px}
+#gg .top{font-size:1.3em;margin:.6em 0 .3em;display:grid;grid-template-columns:1fr 1fr 1fr}
+#gg-l{display:flex;color:#ff7897;gap:.18em}#gg-l svg{width:1.22em;stroke:#ffbbcf;stroke-width:1.6;fill:currentColor}#gg-l .lost{color:#2a234e;stroke:#9083b7}
+#gg-s{color:var(--gold);font-size:1.25em;font-weight:950}#gg-t{justify-self:end;color:var(--mint)}
+#gg .bar{height:.55em;border-radius:12px;background:#191431;overflow:hidden}
+#gg-bar{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#62dfe5,var(--mint),var(--gold));transform-origin:left;transition:transform .11s linear}
+#gg .urgent #gg-bar{background:#ff7793}#gg .urgent #gg-t{color:#ff9eb3}
+#gg main{display:grid;grid-template-columns:1.4fr 1fr;align-items:center;gap:3%;margin:clamp(20px,4vmin,42px) 0 6px}
+#gg main section{background:#16103266;box-shadow:inset 0 3px 14px #17103055;border:1px solid #ecdfff33;border-radius:26px;height:100%;display:grid;justify-items:center;align-content:center;gap:clamp(8px,2.1vmin,28px)}
+#gg-num{color:#c8bffc;font-weight:750;font-size:.95em}#gg-q{font:900 min(5.6vw,10dvh,76px)/1.1 system-ui;letter-spacing:-.04em;white-space:nowrap}
+#gg-in{width:4.6em;max-width:80%;font:900 min(4.7vw,8.6dvh,62px) system-ui;text-align:center;padding:.08em .2em;border-radius:.42em;border:3px solid #baa7f7;color:#292042;background:#fff9e7;box-shadow:0 4px #ad90ed;caret-color:#7553cc}
+#gg-in:focus{outline:0;border-color:var(--gold);box-shadow:0 4px #d69b4e,0 0 24px #ffcd6733}
+#gg-fb{font-size:clamp(15px,2.7vmin,27px);height:1.6em;color:#dbd4f7;font-weight:700}#gg-fb b{display:block;color:var(--mint);animation:pop .24s ease-out}#gg-fb b.miss{color:#ffa5b8}
+#gg .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(10px,1.9vmin,20px)}
+#gg .pad button{padding:0;font-size:clamp(24px,4.4vmin,50px);font-weight:880;height:clamp(54px,10.8dvh,108px);border-radius:clamp(14px,2.7vmin,26px)}
+#gg .pad button.y{font-size:clamp(18px,3.25vmin,35px)}
+@media(max-width:700px) and (min-height:541px){
+ #gg .card.play{width:min(490px,96vw);padding:14px 14px 20px}#gg main{grid-template-columns:1fr;gap:14px;margin:12px auto 0}#gg main section{padding:10px 0;gap:7px;border-radius:18px}
+ #gg-q{font-size:min(11vw,7.7dvh)}#gg-in{font-size:min(9vw,6.6dvh)}#gg .pad button{height:clamp(40px,8.4dvh,80px)}#gg .top{margin:.4em 0 .25em;font-size:1.05em}#gg .pad{gap:10px}#gg-num{font-size:14px}
 }
-function show(on) { el.wrap.style.display = on ? 'grid' : 'none'; P.lock2 = !!on || !!P.out; }
-
-// ── 화면 ──
-function intro() {
-  show(true); clearInterval(iv); G = null;
-  el.card.innerHTML = `<h3>🧮 19단 구구단</h3><p>2단부터 19단까지 곱셈 문제가 나와요.<br>❤️ 목숨 3개 · ⏱ 100초<br>맞힐수록 점점 큰 단이 나와요!<br>100초를 버티면 한 단계 위로 ⬆️, 목숨을 다 쓰면 한 단계 아래로 ⬇️<br><small>☁️천국 ↔ 🔥지옥 ↔ ⛓️유배지 → 🚫게임 아웃</small><br>최고 기록: <b>${best()}점</b></p>
-    <button class="y" id="gg-go">시작</button> <button id="gg-x">닫기</button>`;
-  el.card.querySelector('#gg-go').onclick = start; el.card.querySelector('#gg-x').onclick = close;
-  el.card.querySelector('#gg-go').focus();
+@media(max-height:540px){
+ #gg .badge{display:none}#gg h2{font-size:26px;margin:0}#gg p{margin:.6em 0}#gg .stats{margin:.6em auto}#gg .stats span{padding:4px 0}
+ #gg .card.play{padding:10px 14px 14px;width:min(900px,97vw)}#gg header{font-size:15px}#gg .top{font-size:16px;margin:0 0 3px}#gg .bar{height:6px}
+ #gg main{margin:10px 0 2px;gap:2%}#gg main section{gap:7px}#gg .pad{gap:9px}#gg .pad button{height:clamp(34px,calc(25dvh - 37px),75px);font-size:22px}#gg .pad button.y{font-size:16px}
+}
+@media(max-width:450px) and (max-height:540px){#gg-num{display:none}#gg-fb{font-size:12px}#gg .pad button.y{font-size:13px}#gg .card.play{padding:9px}#gg .pad{gap:7px}}
+`;
+function show(on) { el.wrap.style.display=on?'grid':'none'; P.lock2=on||!!P.out; }
+function stats(rows) {
+  return `<div class="stats">${rows.map(([name,val])=>`<span>${name}<b>${val}</b></span>`).join('')}</div>`;
+}
+function summary(icon,title,rows,text,action) {
+  el.card.className='card';
+  el.card.innerHTML=`<div class="badge">${icon}</div><h2>${title}</h2>${stats(rows)}<p>${text}</p>
+    ${action?`<button class="y" id="gg-go">${action}</button>`:''}<button id="gg-x">닫기</button>`;
+  const go=el.card.querySelector('#gg-go'), exit=el.card.querySelector('#gg-x');
+  if(go) go.onclick=start;
+  exit.onclick=close; (go||exit).focus({preventScroll:true});
+}
+function open() {
+  show(true);
+  summary(mathIcon,'19단 곱셈 도전',[['제한 시간','100초'],['목숨','3개'],['최고 기록',best()+'점']],
+    '2단부터 19단까지, 맞힐수록 큰 수가 나와요.<br><b>100초를 버티면 한 단계 위로!</b><br>목숨을 다 쓰면 한 단계 내려가요.<br><small>유배지에서 지면 처음부터 다시 시작해요.</small>','도전 시작');
 }
 function start() {
-  G = { t0: performance.now(), lives: LIVES, score: 0, ok: 0, streak: 0, a: 0, b: 0, wait: false };
-  el.card.innerHTML = `<h3>${VS ? VS.title : '🧮 19단 구구단'}</h3><div class="top"><span id="gg-l"></span><span id="gg-s"></span><span id="gg-t"></span></div>
-    <div class="bar"><i id="gg-bar"></i></div><div class="q" id="gg-q"></div>
-    <input id="gg-in" inputmode="numeric" autocomplete="off" maxlength="3"><div class="fb" id="gg-fb"></div>
-    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<button data-k="del">⌫</button><button data-k="0">0</button><button data-k="ok" class="y">확인</button></div>
-    <div style="margin-top:12px"><button id="gg-x">그만하기</button></div>`;
-  for (const id of ['l', 's', 't', 'bar', 'q', 'in', 'fb']) el[id] = el.card.querySelector('#gg-' + id);
-  el.in.addEventListener('keydown', (e) => {
-    e.stopPropagation(); // 숫자 키가 명소 보기·이동으로 새지 않게
-    if (e.key === 'Enter') submit();
-    if (e.key === 'Escape') { if (VS) finish('기권했어요.', 'quit'); else close(); }
-  });
-  el.in.addEventListener('input', () => { el.in.value = el.in.value.replace(/\D/g, '').slice(0, 3); });
-  el.card.querySelector('.pad').onclick = (e) => {
-    const k = e.target.dataset && e.target.dataset.k; if (!k) return;
-    if (k === 'ok') submit(); else if (k === 'del') el.in.value = el.in.value.slice(0, -1); else if (el.in.value.length < 3) el.in.value += k;
-    el.in.focus();
+  G={t0:performance.now(), lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};
+  el.card.className='card play';
+  el.card.innerHTML=`<header><span></span><button id="gg-x">${VS?'기권':'그만하기'}</button></header>
+    <div class="top"><span id="gg-l"></span><span id="gg-s"></span><span id="gg-t"></span></div>
+    <div class="bar"><i id="gg-bar"></i></div><main>
+    <section><div id="gg-num"></div><div id="gg-q"></div>
+    <input aria-label="곱셈 정답" id="gg-in" inputmode="none" autocomplete="off" maxlength="3" placeholder="?">
+    <div id="gg-fb" role="status">숫자를 누르고 확인!</div></section>
+    <div class="pad">${[1,2,3,4,5,6,7,8,9,'del',0,'ok'].map(k=>`<button data-k="${k}" ${k==='ok'?'class="y"':k==='del'?'aria-label="한 글자 지우기"':''}>${k==='ok'?'확인':k==='del'?'⌫':k}</button>`).join('')}</div></main>`;
+  el.card.querySelector('header span').textContent=VS?.title||'19단 곱셈 도전';
+  for(const id of ['l','s','t','bar','q','in','num','fb','x']) el[id]=document.getElementById('gg-'+id);
+  el.in.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault(); submit();}};
+  el.in.oninput=()=>{el.in.value=el.in.value.replace(/\D/g,'').slice(0,3);};
+  el.card.querySelector('.pad').onclick=e=>{
+    const k=e.target.dataset.k; if(!k||!G||G.wait) return;
+    if(k==='ok') submit(); else if(k==='del') el.in.value=el.in.value.slice(0,-1); else if(el.in.value.length<3) el.in.value+=k;
+    if(G) el.in.focus({preventScroll:true});
   };
-  el.card.querySelector('#gg-x').onclick = () => finish(VS ? '기권했어요.' : '그만했어요.', VS ? 'quit' : undefined);
-  next(); hud(); iv = setInterval(tick, 100);
+  el.x.onclick=()=>finish('이번 도전 기록',VS?'quit':undefined);
+  next(); hud(); tick(); iv=setInterval(tick,100);
 }
-// 문제: 맞힌 개수에 따라 최대 단이 9 → 19로 커지고, 어려운 단(11~19)이 섞여 나온다
 function next() {
-  const top = Math.min(19, 9 + Math.floor(G.ok / 2));
-  let a, b;
-  do { a = 2 + ((rnd() * (top - 1)) | 0); b = 2 + ((rnd() * (top - 1)) | 0); } while (a === G.a && b === G.b);
-  if (top > 9 && rnd() < 0.6 && a < 11) a = 11 + ((rnd() * (top - 10)) | 0); // 큰 단 비중 높이기
-  G.a = a; G.b = b; G.wait = false;
-  el.q.textContent = `${a} × ${b} = ?`; el.in.value = ''; el.in.focus();
+  const top=Math.min(19,9+Math.floor(G.ok/2));
+  let a,b;
+  do { a=2+((rnd()*(top-1))|0); b=2+((rnd()*(top-1))|0); } while(a===G.a&&b===G.b);
+  if(top>9&&rnd()<.6&&a<11) a=11+((rnd()*(top-10))|0);
+  G.a=a; G.b=b; G.wait=false;
+  el.num.textContent=`${G.ok+(LIVES-G.lives)+1}번째 문제 · ${G.streak}연속 정답`;
+  el.q.textContent=`${a} × ${b} =`;
+  el.in.readOnly=false; el.in.value=''; el.in.focus({preventScroll:true});
 }
 function submit() {
-  if (!G || G.wait || el.in.value === '') return;
-  const v = Number(el.in.value), ans = G.a * G.b;
-  if (v === ans) {
-    G.ok++; G.streak++;
-    const pts = 10 + (G.a > 9 || G.b > 9 ? 5 : 0) + Math.min(G.streak - 1, 5) * 2; // 큰 단 +5, 연속 정답 보너스
-    G.score += pts;
-    el.fb.innerHTML = `<span style="color:#8fe38f">⭕ 정답! +${pts}${G.streak > 1 ? ` (${G.streak}연속)` : ''}</span>`;
-    hud(); next();
+  if(!G||G.wait||el.in.value==='') return;
+  if(left()<=0) return tick();
+  const ans=G.a*G.b;
+  if(Number(el.in.value)===ans) {
+    G.ok++; G.streak++; G.peak=Math.max(G.streak,G.peak);
+    const pts=10+(G.a>9||G.b>9?5:0)+Math.min(G.streak-1,5)*2;
+    G.score+=pts;
+    el.fb.innerHTML=`<b>✦ 정답! +${pts}점</b>`; hud(); next();
   } else {
-    G.lives--; G.streak = 0; G.wait = true;
-    el.fb.innerHTML = `<span style="color:#ff8a7a">❌ ${G.a} × ${G.b} = <b>${ans}</b></span>`;
-    hud();
-    if (G.lives <= 0) { setTimeout(() => finish('목숨을 다 썼어요!', false), 900); return; }
-    setTimeout(() => { if (G) next(); }, 900);
+    G.lives--; G.streak=0; G.wait=true; el.in.readOnly=true;
+    el.fb.innerHTML=`<b class="miss">정답은 ${ans}이에요!</b>`; hud();
+    const round=G;
+    if(!G.lives) el.x.disabled=true;
+    setTimeout(()=>{ if(G===round) G.lives?next():finish('목숨을 다 썼어요',false); },900);
   }
 }
-function left() { return Math.max(0, TIME - (performance.now() - G.t0) / 1000); }
+function left(){ return Math.max(0,TIME-(performance.now()-G.t0)/1000); }
 function hud() {
-  el.l.textContent = '❤️'.repeat(G.lives) + '🤍'.repeat(LIVES - G.lives);
-  el.s.textContent = `${G.score}점`;
+  el.l.setAttribute('aria-label',`목숨 ${G.lives}개`);
+  el.l.innerHTML=Array.from({length:LIVES},(_,i)=>`<svg aria-hidden="true" viewBox="0 0 32 32" class="${i<G.lives?'':'lost'}"><path d="M16 29C11 25 2 18 2 11C2 3 11 1 16 8C21 1 30 3 30 11C30 18 21 25 16 29Z"/></svg>`).join('');
+  el.s.textContent=G.score+'점';
 }
 function tick() {
-  if (!G) return;
-  const s = left();
-  el.t.textContent = `⏱ ${Math.ceil(s)}초`; el.bar.style.width = (s / TIME) * 100 + '%';
-  if (s <= 0) finish('시간이 다 됐어요!', true);
+  if(!G||!G.lives) return;
+  const s=left();
+  el.t.textContent=`${Math.ceil(s)}초`; el.bar.style.transform=`scaleX(${s/TIME})`;
+  el.card.classList.toggle('urgent',s<=10);
+  if(s<=0) finish('100초 도전 성공!',true);
 }
-// 혼자 할 때: 100초를 목숨 남기고 버티면 승리 → 천국, 목숨을 다 쓰면 패배 → 지옥
-function finish(why, win) {
-  if (!G) return; clearInterval(iv);
-  const g = G; G = null;
-  if (VS) { const v = VS; VS = null; rnd = Math.random; show(false); v.onEnd(win === 'quit' ? -1 : g.score); return; }
-  if (typeof win === 'boolean') why += '<br><small>' + fate(win) + '</small>';
-  const rec = g.score > best(); if (rec) try { localStorage.setItem(KEY, g.score); } catch {}
-  el.card.innerHTML = `<h3>${why}</h3><p style="font-size:15px">점수 <b style="font-size:26px;color:#ffd98a">${g.score}</b>점<br>맞힌 문제 ${g.ok}개${rec ? '<br>🏆 새 최고 기록!' : `<br>최고 기록 ${best()}점`}</p>
-    <button class="y" id="gg-go">다시 하기</button> <button id="gg-x">닫기</button>`;
-  el.card.querySelector('#gg-go').onclick = start; el.card.querySelector('#gg-x').onclick = close;
-  el.card.querySelector('#gg-go').focus();
+function finish(why,win) {
+  if(!G) return;
+  clearInterval(iv); const g=G; G=null;
+  if(VS){ const v=VS; VS=null; rnd=Math.random; show(false); v.onEnd(win==='quit'?-1:g.score); return; }
+  const message=typeof win==='boolean'?fate(win):'';
+  const rec=g.score>best(); if(rec) try{ localStorage.setItem(KEY,g.score); } catch{}
+  summary(icons[win===false?6:8],why,[['점수',g.score+'점'],['정답',g.ok+'개'],['최장 연속',g.peak+'개']],
+    `<b>${rec?'✦ 새 최고 기록!':'최고 기록 '+best()+'점'}</b><br>${message}`,P.travel?'':'다시 하기');
 }
-function close() { clearInterval(iv); G = null; show(false); }
-
+function close(){ clearInterval(iv); G=null; show(false); }
 export function initGugu(busy) {
-  busyFn = busy || busyFn;
-  ui();
-  addEventListener('keydown', (e) => {
-    if (e.code === 'KeyM' && !e.repeat && el.wrap.style.display !== 'grid' && !VS) open();
-    else if (e.code === 'Escape' && el.wrap.style.display === 'grid' && !VS) close();
+  const st=document.createElement('style'); st.textContent=CSS; document.head.append(st);
+  document.body.insertAdjacentHTML('beforeend',`<button id="gg-btn">${mathIcon}<kbd>M</kbd> 19단 게임</button><div id="gg"><div class="card"></div></div>`);
+  el.wrap=document.getElementById('gg'); el.card=el.wrap.firstChild;
+  const launch=()=>{ if(!busy()&&!VS) open(); };
+  document.getElementById('gg-btn').onclick=launch;
+  addEventListener('keydown',e=>{
+    if(e.code==='KeyM'&&!e.repeat&&!e.metaKey&&!e.altKey&&!e.ctrlKey) launch();
+    if(e.code==='Escape'&&el.wrap.style.display==='grid'&&G?.lives!==0) VS?finish('기권','quit'):close();
   });
-  window.__gugu = { open, get: () => G };
+  window.__gugu={open:launch,get:()=>G};
 }
-let busyFn = () => false;
-function open() { if (busyFn()) return; intro(); }

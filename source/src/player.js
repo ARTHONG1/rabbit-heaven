@@ -7,7 +7,11 @@ import { MAXR } from './net.js';
 
 const keys = new Set();
 export const P = { ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
-export const CAM = { yaw: 0, pitch: 0.32, dist: 7.5, x: 0, y: 5, z: 80, tx: 0, ty: 1, tz: 68, fov: 0.95, free: false };
+export const touch = { x:0, z:0, jump:false };
+export const DEFAULT_DIST = 5.5;
+export const zoom = factor => { CAM.dist=Math.min(22,Math.max(3,CAM.dist*factor)); };
+const paused = () => P.choosing || P.lock || P.lock2 || P.travel || P.help || P.out;
+export const CAM = { yaw: 0, pitch: 0.32, dist: DEFAULT_DIST, x: 0, y: 5, z: 80, tx: 0, ty: 1, tz: 68, fov: 0.95, free: false };
 let parts;
 const N = 1 + MAXR; // 나 + 다른 접속자
 
@@ -18,18 +22,18 @@ export function initPlayer(R, canvas) {
     body: addDynamic(R, rabbitBody(), N), head: addDynamic(R, rabbitHead(), N),
     ear: addDynamic(R, rabbitEar(), N * 2), front: addDynamic(R, rabbitLeg(false), N * 2), back: addDynamic(R, rabbitLeg(true), N * 2),
   };
-  addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
+  addEventListener('keydown', (e) => { if (paused() || e.target.matches?.('button,input')) return; keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
-  let drag = false, lx = 0, ly = 0;
-  canvas.addEventListener('pointerdown', (e) => { drag = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
-  canvas.addEventListener('pointerup', () => { drag = false; });
+  let drag = null, lx = 0, ly = 0;
+  canvas.addEventListener('pointerdown', (e) => { if(drag!==null) return; drag = e.pointerId; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('lostpointercapture', () => { drag = null; });
   canvas.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (e.pointerId!==drag) return;
     CAM.yaw -= (e.clientX - lx) * 0.005; CAM.pitch = Math.min(1.25, Math.max(-0.15, CAM.pitch + (e.clientY - ly) * 0.004));
     lx = e.clientX; ly = e.clientY;
   });
-  canvas.addEventListener('wheel', (e) => { CAM.dist = Math.min(22, Math.max(3, CAM.dist * (1 + e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { zoom(1 + e.deltaY * 0.001); e.preventDefault(); }, { passive: false });
 }
 
 export const isDown = (c) => keys.has(c);
@@ -47,13 +51,14 @@ const GY = (x, z) => (CUR.W.floorAt ? CUR.W.floorAt(x, z, P.y) : CUR.W.groundY(x
 function ok(x, z) { if (blocked(x, z) || (CUR.W.rail && CUR.W.rail(x, z, P.y, P.x, P.z))) return false; const g = GY(x, z), b = Math.max(g0, P.y); return g < g0 - 2 || g - b < 0.45 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
 export function updatePlayer(dt) {
   if (CAM.free) return;
-  let ix = 0, iz = 0;
+  const stick=Math.hypot(touch.x,touch.z);
+  let ix=stick>.16?touch.x:0, iz=stick>.16?touch.z:0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) iz -= 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
-  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  if (P.choosing || P.lock || P.lock2) { ix = 0; iz = 0; } // 게임 창이 열려 있으면 멈춤
+  const run = stick>.83 || keys.has('ShiftLeft') || keys.has('ShiftRight');
+  if (paused()) { ix = 0; iz = 0; } // 게임 창이 열려 있으면 멈춤
   const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
   let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
   const ml = Math.hypot(mx, mz);
@@ -81,7 +86,7 @@ export function updatePlayer(dt) {
   P.x = nx; P.z = nz;
   // 점프/중력
   const gy = GY(P.x, P.z);
-  if (P.ground && keys.has('Space') && !P.choosing && !P.lock && !P.lock2) { P.vy = 6.2; P.ground = false; }
+  if (P.ground && (keys.has('Space') || touch.jump) && !paused()) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기

@@ -1,0 +1,110 @@
+// 달빛 여행길: 지도, 프로필, 조작부에 쓰는 작은 그림도 모두 벡터로 그린다.
+import { CAM, P, LOOK, DEFAULT_DIST, zoom, touch } from './player.js';
+import { icons } from './expression-art.js';
+import { uiCSS } from './ui-style.js';
+const $ = id => document.getElementById(id);
+const svg = shapes => `<svg viewBox="0 0 64 64" aria-hidden="true" stroke="#37294a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="none">${shapes}</svg>`;
+const fur = ['#fff4df','#fff','#c5c3cc','#dca370','#958487','#ffd589','#ffceda','#d4c6fc'][LOOK&7];
+const portrait = svg(`<path fill="hsl(${(LOOK>>3&7)*45+7} 80% 64%)" d="M15 46Q2 56 17 56L9 61L26 60L27 55Q60 60 49 43Z"/><path fill="${fur}" d="M18 23C-2 0 22 -9 28 20L36 20C42 -9 66 0 46 23C68 39 50 52 32 51C14 52 -4 39 18 23Z"/><path d="M17 10l5 9m25 -9 -5 9" stroke="#ff969f" stroke-width="4"/><path d="M22 32v3m20 -3v3m-15 4q2 4 5 0q3 4 5 0"/><path d="M15 39h4m26 0h4" stroke="#fc8999" stroke-width="4"/>`);
+const worlds = {
+  exile:['유배지','게임에서 이기거나 비밀 석판을 찾아보세요!',svg('<path fill="#afa5fe" d="M7 56V20L32 5l25 15v36z"/><path fill="#443780" d="M16 56V33a16 16 0 0132 0v23Z"/><path stroke="#e9dcff" stroke-width="5" d="M24 26v28m15-28v28M16 39h32"/><path d="M4 56h56" stroke-width="6"/>')],
+  hell:['지옥도','한 번 더 이기면 천국도에 도착해요!',svg('<path fill="#ff7446" d="M29 3C52 10 39 31 53 21C76 65 7 74 7 36Q7 27 17 17Q16 31 24 30Q35 19 29 3Z"/><path fill="#ffe378" d="M35 30C14 48 25 58 33 58C45 58 45 46 35 30Z"/>')],
+  heaven:['천국도','천국도에 도착했어요! 구름 위를 탐험해 보세요.',svg('<ellipse cx="32" cy="12" rx="21" ry="7" stroke="#ffdc67" stroke-width="6"/><path d="M15 55C0 55 -2 33 15 32C20 14 46 16 49 35C65 34 64 55 50 55Z" fill="#eeffff"/><path stroke="#8cd4ff" d="M13 47q5 3 10 1m16 0h7"/>')],
+};
+export const mathIcon = svg('<g transform="rotate(-11 32 32)"><rect x="10" y="4" width="44" height="56" rx="9" fill="#87ebce"/><rect x="16" y="10" width="32" height="14" rx="4" fill="#fff8d6"/><path d="M18 35h10m-5-5v10m14-5h9m-27 18 8-8m-8 0 8 8m10-6h9m-9 5h9" stroke-width="3.5"/></g>');
+const line = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const full = 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5', small = 'M9 4v5H4m11-5v5h5m0 6h-5v5m-6 0v-5H4';
+const tool = (id, title, d) => `<button id="${id}" title="${title}" aria-label="${title}">${line(d)}</button>`;
+export function bootUI() {
+  const style = document.createElement('style'); style.textContent=uiCSS; document.head.append(style);
+  $('load').firstElementChild.insertAdjacentHTML('afterbegin',portrait);
+}
+export function notify(t) {
+  const note=$('toast'); clearTimeout(note._h); note.textContent=t; note.style.opacity=1;
+  note._h=setTimeout(()=>note.style.opacity=0,2600);
+}
+const guide = `<dialog id="help" aria-label="모험 안내서"><form method="dialog">
+  <h2>달토끼 모험 안내서</h2><p>유배지에서 출발해 지옥도를 거쳐 천국도까지!<br>이기면 한 단계 올라가고, 지면 내려가요.<br>유배지에서 지면 처음부터 다시 시작해요.</p>
+  <p class="touch-guide">왼쪽 원을 밀어 이동하고 끝까지 밀면 달려요.<br>배경을 드래그하면 시점이 바뀌어요.</p>
+  <dl>${[['WASD · 방향키','이동'],['Shift · Space','달리기 · 깡충'],['드래그 · 휠','시점 · 거리'],['E','옆 토끼에게 대결 신청'],['M','혼자 19단 도전'],['Q','비밀 석판 살펴보기'],['Z · X','이모티콘 · 동작'],['1~6 · F','명소 보기 · 비행'],['0','내 토끼로 돌아오기'],['T · H','화질 변경 · 성능 표시']].map(([key,label])=>`<div><dt>${key}</dt><dd>${label}</dd></div>`).join('')}</dl>
+  <button class="y" autofocus>돌아가기</button></form></dialog>`;
+export function initUI(returnToPlayer) {
+  document.body.insertAdjacentHTML('beforeend',`<div id="play-ui" hidden>
+    <div id="me" class="glass"><div>${portrait}</div><section><b id="me-n">달토끼</b><div id="net">연결 중</div></section></div>
+    <div id="trail"><div id="realm" class="glass">${Object.entries(worlds).map(([id,[name,,art]])=>`<span id="way-${id}">${art}${name}</span>`).join('<i></i>')}</div><div id="goal"></div></div>
+    <nav id="tools">${tool('hint','모험 안내서','M8 8a4 4 0 1 1 6 3.5Q12 13 12 15m0 4h.01')}${tool('full','전체 화면',full)}</nav>
+    <div id="camera" class="glass">${tool('closer','가까이','M5 12h14M12 5v14')}${tool('center','시점 초기화','M20 12a8 8 0 1 1-16 0a8 8 0 1 1 16 0M12 2v5m0 10v5M2 12h5m10 0h5')}${tool('farther','멀리','M5 12h14')}</div>
+    <div id="actions"><div id="context"></div><div id="dock"></div></div>
+    <button id="return">내 토끼로 돌아가기 <kbd>0</kbd></button>
+    <div id="keys" class="glass"><span><kbd>WASD</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span><span><kbd>Space</kbd> 깡충</span></div>
+    <div id="stick" aria-label="드래그하여 이동"><i></i></div><button id="jump">${icons[10]}깡충</button>
+  </div>${guide}`);
+  $('context').append($('ok-near'),$('ms-near'));
+  $('dock').append($('gg-btn'),$('ex-dock'));
+  const ui=$('play-ui'), help=$('help');
+  function openHelp() { P.help=true; help.showModal(); }
+  $('hint').onclick=openHelp;
+  help.onclose=()=>{ P.help=false; $('hint').blur(); };
+  help.onclick=e=>{ if(e.target===help) help.close(); };
+  $('return').onclick=returnToPlayer;
+  $('center').onclick=()=>{ CAM.dist=DEFAULT_DIST; CAM.yaw=P.ry+Math.PI; CAM.pitch=.32; };
+  $('closer').onclick=()=>zoom(.8); $('farther').onclick=()=>zoom(1.25);
+  ui.addEventListener('click',e=>e.target.closest('button')?.blur());
+  const fs=$('full');
+  fs.onclick=async()=>{
+    try {
+      if(document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { notify('이 브라우저에서는 창을 직접 최대화해 주세요.'); }
+  };
+  document.addEventListener('fullscreenchange',()=>{
+    const on=!!document.fullscreenElement; fs.title=on?'전체 화면 종료':'전체 화면';
+    fs.setAttribute('aria-label',fs.title); fs.innerHTML=line(on?small:full);
+  });
+  const panels=['ok','gg','ms','out'];
+  for (const [i,name] of ['친구와 대결','19단 도전'].entries()) {
+    const el=$(panels[i]); el.setAttribute('role','dialog'); el.setAttribute('aria-modal','true'); el.setAttribute('aria-label',name);
+  }
+  addEventListener('keydown',e=>{
+    if(P.out||P.lock||P.lock2) {
+      if(e.code==='Tab') {
+        const pane=panels.map($).find(p=>p?.style.display==='grid');
+        if(!pane||pane.id==='ms') return;
+        const list=[...pane.querySelectorAll('input,button,[tabindex="0"]')].filter(b=>!b.disabled&&b.offsetWidth&&b.tabIndex>=0);
+        const i=list.indexOf(document.activeElement); e.preventDefault();
+        list[(i+(e.shiftKey?-1:1)+list.length)%list.length]?.focus();
+      }
+      return;
+    }
+    if(P.help||P.travel||P.choosing||e.repeat||e.metaKey||e.altKey||e.ctrlKey) return;
+    if(e.code==='Escape'&&!document.fullscreenElement) { e.stopImmediatePropagation(); CAM.free?returnToPlayer():openHelp(); }
+  },true);
+  const stick=$('stick'), knob=stick.firstChild;
+  function reset(){ touch.x=touch.z=0; touch.jump=false; knob.style.transform=''; }
+  function move(e){
+    if(!stick.hasPointerCapture(e.pointerId)) return;
+    const r=stick.getBoundingClientRect(), x=e.clientX-r.left-r.width/2, y=e.clientY-r.top-r.height/2;
+    const radius=r.width*.34, m=Math.max(radius,Math.hypot(x,y)); touch.x=x/m; touch.z=-y/m;
+    knob.style.transform=`translate(${touch.x*radius}px,${-touch.z*radius}px)`;
+  }
+  stick.onpointerdown=e=>{stick.setPointerCapture(e.pointerId); move(e);}; stick.onpointermove=move;
+  stick.onlostpointercapture=()=>{ touch.x=touch.z=0; knob.style.transform=''; };
+  $('jump').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId); touch.jump=true;};
+  $('jump').onlostpointercapture=()=>touch.jump=false;
+  addEventListener('blur',reset);
+  let last='';
+  return ()=>{
+    const mode=P.out||P.lock||P.lock2||P.choosing||P.travel?'hidden':CAM.free?'view':'play';
+    if(last!==mode){ last=mode; ui.hidden=mode==='hidden'; ui.classList.toggle('view',mode==='view'); if(mode!=='play') reset(); }
+  };
+}
+export function arrival(id) {
+  document.body.dataset.realm=id;
+  for(const key in worlds) $('way-'+key).setAttribute('aria-current',key===id?'step':'false');
+  $('goal').textContent=worlds[id][1];
+}
+export function connection(net) {
+  const online=net.state==='온라인', el=$('net');
+  const text=online?(net.room?`${net.room}번 방 · 친구 ${net.count}명`:'빈자리 찾는 중…'):net.state;
+  if(el.textContent!==text){ el.classList.toggle('online',!!(online&&net.room)); el.textContent=text; }
+}
