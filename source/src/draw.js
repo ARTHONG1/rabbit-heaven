@@ -65,7 +65,9 @@ export function resize(R, w, h) {
 }
 
 // 사전 할당 행렬/평면
-const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16), ivp = new Float32Array(16);
+const proj = new Float32Array(16), view = new Float32Array(16);
+export const vp = new Float32Array(16); // 이름표 투영에도 사용
+const ivp = new Float32Array(16);
 const lview = new Float32Array(16), lproj = new Float32Array(16), lvp = new Float32Array(16);
 const FU = new Float32Array(68), planes = new Float32Array(20);
 const SH_HALF = 132, SH_CX = -6, SH_CZ = -40; // 고정 태양: 섬 전체를 한 번 굽는 그림자

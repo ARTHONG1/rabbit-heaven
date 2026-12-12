@@ -17,6 +17,10 @@ canvas:active{cursor:grabbing}
 #realm{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:#14121acc;padding:5px 13px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px)}
 #net{position:fixed;right:14px;top:12px;background:#14121acc;padding:5px 11px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px)}
 #help.hide{opacity:0;pointer-events:none}
+#me{position:fixed;left:14px;bottom:14px;background:#14121acc;padding:5px 6px 5px 13px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px);display:flex;align-items:center;gap:6px}
+#me b{color:#ffd98a;font-weight:600}
+#me button{border:0;background:#ffffff1a;color:inherit;border-radius:999px;padding:3px 8px;font:inherit;cursor:pointer}
+#me button:hover{background:#ffffff33}
 #help b{color:#f6d58e}
 </style>
 </head>
@@ -26,6 +30,7 @@ canvas:active{cursor:grabbing}
 <div id="hud"></div>
 <div id="net"></div>
 <div id="realm">☁️ 천국도</div>
+<div id="me">나는 <b id="me-n"></b><button id="me-r" title="다른 닉네임 뽑기">🎲</button></div>
 <div id="help"><b>WASD</b> 이동 · <b>Shift</b> 달리기 · <b>Space</b> 깡충 · <b>포털</b> 통과하면 천국↔지옥 · <b>드래그</b> 시점 · <b>휠</b> 거리<br><b>1–6</b> 명소 보기 · <b>0</b> 토끼로 · <b>F</b> 둘러보기 · <b>H</b> 성능 · <b>T</b> 품질 · <b>Esc</b> 도움말 숨김</div>
 <!--SCRIPT-->
 </body>

@@ -1,6 +1,7 @@
 // 다른 접속자 토끼 동기화: 공개 MQTT(WebSocket) 중계, 가입·서버 불필요
 // - 위치는 80m 칸 단위 주제로 보내고, 내 주변 3×3 칸만 구독 (100명 이상이어도 가까운 토끼만 수신)
-// - 메시지 32바이트: id u32, x y z ry speed f32, look u32, flags u32
+// - 메시지 32바이트: id u32, x y z ry speed f32, look u32, nick u32(닉네임 코드 1–1024)
+import { NICK } from './names.js';
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const BASE = 'arthong1/rabbit-heaven/v1';
 const CELL = 80;
@@ -8,7 +9,7 @@ export const MAXR = 48;               // 동시에 그리는 다른 토끼 수
 
 // 원격 토끼 풀 (사전 할당)
 export const REMOTE = [];
-for (let i = 0; i < MAXR; i++) REMOTE.push({ id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, hop: 0, seen: 0, alive: false, fresh: true });
+for (let i = 0; i < MAXR; i++) REMOTE.push({ id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, nick: 0, hop: 0, seen: 0, alive: false, fresh: true });
 export const NET = { state: '연결 중', count: 0, id: (Math.random() * 0xffffffff) >>> 0 };
 
 const te = new TextEncoder();
@@ -73,7 +74,7 @@ function onPacket(t, body) {
     let r = null, free = null, old = null;
     for (const q of REMOTE) { if (q.alive && q.id === id) { r = q; break; } if (!q.alive && !free) free = q; if (!old || q.seen < old.seen) old = q; }
     if (!r) { r = free || old; r.id = id; r.alive = true; r.fresh = true; }
-    r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; r.look = dv.getUint32(24, true) & 1023; r.seen = performance.now();
+    r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; r.look = dv.getUint32(24, true) & 1023; r.nick = dv.getUint32(28, true) & 2047; r.seen = performance.now();
     if (r.fresh) { r.x = x; r.y = y; r.z = z; r.ry = ry; r.speed = sp; r.fresh = false; }
   }
 }
@@ -104,7 +105,7 @@ export function netUpdate(dt, now, P, look) {
     const moved = Math.abs(P.x - lx) + Math.abs(P.z - lz) + Math.abs(P.ry - lry) > 0.05 || P.speed > 0.1 || !P.ground;
     if (now - pubT > (moved ? 125 : 2000)) {
       pubT = now; lx = P.x; lz = P.z; lry = P.ry;
-      outU[0] = NET.id; outF[1] = P.x; outF[2] = P.y; outF[3] = P.z; outF[4] = P.ry; outF[5] = P.speed; outU[6] = look; outU[7] = 0;
+      outU[0] = NET.id; outF[1] = P.x; outF[2] = P.y; outF[3] = P.z; outF[4] = P.ry; outF[5] = P.speed; outU[6] = look; outU[7] = NICK.code;
       send(pkt(0x30, str(cellTopic(cx, cz)), outB));
     }
     if (now - pingT > 20000) { pingT = now; send(new Uint8Array([0xc0, 0])); }

@@ -8,7 +8,8 @@ import * as LW from './hell-world.js';
 import { buildHell } from './build-hell.js';
 import { buildWorld } from './build-world.js';
 import { createRenderer, createRealm, useRealm } from './renderer.js';
-import { resize, drawFrame } from './draw.js';
+import { resize, drawFrame, vp } from './draw.js';
+import { NICK, nickText, reroll, createLabels, placeLabel, hideLabelsFrom } from './names.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
@@ -111,6 +112,10 @@ async function main() {
   };
   fit(); addEventListener('resize', fit);
   $('load').style.display = 'none';
+  // 내 닉네임: 처음 들어오면 랜덤, 주사위로 다시 뽑기 (브라우저에 저장)
+  createLabels(MAXR + 1);
+  $('me-n').textContent = nickText(NICK.code);
+  $('me-r').onclick = (e) => { $('me-n').textContent = reroll(); e.currentTarget.blur(); }; // blur: Space가 버튼을 다시 누르지 않게
   window.__R = R; window.__P = P; window.__CAM = CAM;
 
   // 비행 경로 (F): 뷰포인트를 부드럽게 잇는다
@@ -160,6 +165,12 @@ async function main() {
     if (now - netT > 500) { netT = now; $('net').textContent = NET.state === '온라인' ? `🐰 주변 친구 ${NET.count}` : NET.state; }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
     for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
+    // 이름표: 이번 프레임 카메라 행렬로 투영
+    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z);
+    let ln = 1;
+    for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
+      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z); }
+    hideLabelsFrom(ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();
     if (!bench) fit();
