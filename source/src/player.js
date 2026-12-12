@@ -7,7 +7,13 @@ import { MAXR } from './net.js';
 
 const keys = new Set();
 export const P = { ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
-export const touch = { x:0, z:0, jump:false };
+export const touch = { x:0, z:0, jump:false, tap:false };
+const fingers = new Map();
+export function clearInput() {
+  keys.clear(); fingers.clear();
+  touch.x=touch.z=P.speed=0;
+  touch.jump=touch.tap=false;
+}
 export const DEFAULT_DIST = 5.5;
 const CLOSE_DIST=2.72;
 export const zoom = factor => { CAM.dist=Math.min(22,Math.max(CLOSE_DIST,CAM.dist*factor)); };
@@ -29,14 +35,28 @@ export function initPlayer(R, canvas) {
   nearParts=makeParts(true,DETAIL_LIMIT); farParts=makeParts(false,N);
   addEventListener('keydown', (e) => { if (paused() || e.target.matches?.('button,input')) return; keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
   addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => keys.clear());
-  let drag = null, lx = 0, ly = 0;
-  canvas.addEventListener('pointerdown', (e) => { if(drag!==null) return; drag = e.pointerId; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
-  canvas.addEventListener('lostpointercapture', () => { drag = null; });
-  canvas.addEventListener('pointermove', (e) => {
-    if (CAM.free || e.pointerId!==drag) return;
-    CAM.yaw -= (e.clientX - lx) * 0.005; CAM.pitch = Math.min(1.25, Math.max(-0.15, CAM.pitch + (e.clientY - ly) * 0.004));
-    lx = e.clientX; ly = e.clientY;
+  // 캔버스에서 시작한 손가락만 추적해 조이스틱·점프와 독립적으로 조작한다.
+  canvas.addEventListener('pointerdown', e => {
+    if (CAM.free || paused() || fingers.size>=2) return;
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, {x:e.clientX,y:e.clientY});
+  });
+  for (const name of ['pointerup','pointercancel','lostpointercapture']) {
+    canvas.addEventListener(name, e => fingers.delete(e.pointerId));
+  }
+  canvas.addEventListener('pointermove', e => {
+    const p=fingers.get(e.pointerId);
+    if (!p || CAM.free || paused()) return;
+    if (fingers.size===2) {
+      const [a,b]=fingers.values(), other=p===a?b:a;
+      const prev=Math.hypot(p.x-other.x,p.y-other.y), next=Math.hypot(e.clientX-other.x,e.clientY-other.y);
+      if (prev>12 && next>12) zoom(prev/next);
+    } else {
+      const sensitivity=e.pointerType==='touch' ? Math.min(.011,4/innerWidth) : .005;
+      CAM.yaw -= (e.clientX-p.x)*sensitivity;
+      CAM.pitch = Math.min(1.25,Math.max(-.15,CAM.pitch+(e.clientY-p.y)*sensitivity*.8));
+    }
+    p.x=e.clientX; p.y=e.clientY;
   });
   canvas.addEventListener('wheel', (e) => { if (!CAM.free) zoom(1 + e.deltaY * 0.001); e.preventDefault(); }, { passive: false });
 }
@@ -91,7 +111,9 @@ export function updatePlayer(dt) {
   P.x = nx; P.z = nz;
   // 점프/중력
   const gy = GY(P.x, P.z);
-  if (P.ground && (keys.has('Space') || touch.jump) && !paused()) { P.vy = 6.2; P.ground = false; }
+  // 아주 짧은 탭도 다음 프레임에 한 번은 받는다.
+  const jump = touch.tap || touch.jump || keys.has('Space'); touch.tap=false;
+  if (P.ground && jump && !paused()) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
@@ -125,7 +147,8 @@ let sR = 0, cR = 1, byR = 0, xR = 0, zR = 0;
 function at(lx, ly, lz) { AT[0] = xR + lx * cR + lz * sR; AT[1] = byR + ly; AT[2] = zR - lx * sR + lz * cR; return AT; }
 // 접속자마다 다른 외형: 0–7 털색, 8단계 목도리 색, 3단계 크기 (localStorage에 저장)
 export const LOOK = (() => {
-  const sv = localStorage.getItem('rabbit-heaven-look'); let v = sv === null ? -1 : Number(sv);
+  let sv=null; try { sv=localStorage.getItem('rabbit-heaven-look'); } catch {}
+  let v = sv === null ? -1 : Number(sv);
   if (!(v >= 0 && v < 192)) { v = (Math.random() * 192) | 0; try { localStorage.setItem('rabbit-heaven-look', v); } catch {} }
   return v;
 })();

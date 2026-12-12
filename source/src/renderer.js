@@ -5,8 +5,8 @@ import { OBJECT } from './shaders/object.js';
 import { SKY, GRASS } from './shaders/sky-grass.js';
 import { WATER, POST } from './shaders/water-post.js';
 
-export const HDR = 'rgba16float', DEPTH = 'depth32float', SAMPLES = 4, SHADOW = 4096;
-const U = GPUBufferUsage, T = GPUTextureUsage;
+export const HDR = 'rgba16float', DEPTH = 'depth32float', SAMPLES = 4, SHADOW = matchMedia('(pointer:coarse)').matches ? 2048 : 4096;
+const { GPUBufferUsage: U, GPUTextureUsage: T } = globalThis;
 
 // 두 세계가 함께 쓰는 자원 (그림자 텍스처, 프레임 유니폼, 레이아웃, 후처리)
 export function createRenderer(quality) {
@@ -70,6 +70,7 @@ export function createRenderer(quality) {
 
 // 세계 하나의 자원: 지형·높이/풀 텍스처·물·인스턴스·파이프라인. S = { name, common, alb }
 export function createRealm(R, W, protos, S) {
+  if (R.gl) return R.createRealm(W, protos, S);
   const K = { name: S.name, W, protos: [] };
   // ── 지형 메시 (높이 격자와 동일) ──
   const { n, half, res } = W.HF;
@@ -151,6 +152,7 @@ export function createRealm(R, W, protos, S) {
 
 // 활성 세계 전환: 그리기 경로가 보는 포인터만 바꾼다
 export function useRealm(R, K) {
+  if (R.gl) { R.realm=K; return; }
   for (const k of ['terrain', 'hmap', 'gmap', 'water', 'protos', 'grass', 'pTerrain', 'pObject', 'pGrass', 'pSky', 'pWater', 'fxBuf', 'fxN', 'pFX', 'petalBuf']) R[k] = K[k];
   R.realm = K; R.shadowDirty = true;
   if (R.sceneV) R.waterBG = device.createBindGroup({ layout: R.waterBGL, entries: [

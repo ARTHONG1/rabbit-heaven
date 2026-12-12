@@ -5,11 +5,12 @@ import { drawBelow } from './overlook.js';
 import { drawFX } from './fx-setup.js';
 import { perspectiveRZ, ortho, lookAt, mul, invert } from './math.js';
 
-const T = GPUTextureUsage, U = GPUBufferUsage;
+const { GPUTextureUsage: T, GPUBufferUsage: U } = globalThis;
 const BLOOM_LV = 5;
 
 // 동적 메시(토끼 부위): main에서 arr을 채우고 count를 지정
 export function addDynamic(R, mesh, maxInst) {
+  if (R.gl) return R.addDynamic(mesh, maxInst);
   const g = uploadMesh(mesh);
   const d = { ...g, arr: new Float32Array(maxInst * 8), count: 0,
     ib2: device.createBuffer({ size: maxInst * 32, usage: U.VERTEX | U.COPY_DST }) };

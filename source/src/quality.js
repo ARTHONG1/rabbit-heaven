@@ -12,11 +12,13 @@ export const Q = { tier: 2, scale: 1, pinned: false, budget: 14, hist: new Float
 
 // 저장된 고정 단계 (없으면 -1)
 export function savedTier() {
-  const v = Number(localStorage.getItem(KEY));
-  return Number.isInteger(v) && v >= 0 && v <= 3 && localStorage.getItem(KEY) !== null ? v : -1;
+  try {
+    const saved = localStorage.getItem(KEY), v = Number(saved);
+    return saved !== null && Number.isInteger(v) && v >= 0 && v <= 3 ? v : -1;
+  } catch { return -1; }
 }
 export function pinTier(t) {
-  if (t < 0) localStorage.removeItem(KEY); else localStorage.setItem(KEY, String(t));
+  try { if (t < 0) localStorage.removeItem(KEY); else localStorage.setItem(KEY, String(t)); } catch {}
   Q.pinned = t >= 0;
 }
 

@@ -54,8 +54,54 @@ body .nm.me{background:#211a3cf0;font-size:14px;border:1px solid #ffdf8499;font-
 @media(max-width:540px),(max-height:470px){#dock{gap:7px}#dock button{padding:5px 10px;gap:4px}#dock button svg{width:29px;height:29px}#dock kbd{display:none}#context{margin-bottom:10px;gap:5px}#play-ui #context button{font-size:13px;padding:6px 9px}#camera{bottom:40%}#camera button{width:34px;height:34px}}
 @media(max-width:470px){#trail{left:var(--edge);translate:none;top:68px}#realm [aria-current=step]{margin:0;font-size:13px}#dock button{flex-direction:column;min-width:clamp(85px,28vw,112px);gap:0}#goal{display:none}}
 #help .touch-guide{display:none;color:var(--mint)}
-@media(any-pointer:coarse){#help .touch-guide{display:block}#keys{display:none}#stick{display:grid}#jump{display:flex}#camera{flex-direction:column;bottom:38%}#dock kbd{display:none}}
-@media(any-pointer:coarse) and (max-width:610px) and (min-height:471px){#stick,#jump{bottom:calc(80px + var(--edge))}#camera{top:78px;bottom:auto}#context{position:absolute;bottom:calc(100% + 90px);width:100%}}
-@media(any-pointer:coarse) and (max-height:470px){#camera{top:60px;bottom:auto}#camera button{height:32px}#stick{width:74px}#jump{padding:4px 10px}#jump svg{width:2.65em}#dock button{padding:5px 7px;font-size:13px}#dock button svg{width:26px;height:26px}}
 @media(max-height:465px){#play-ui{--edge:8px}#camera{bottom:32%}#goal{display:none}#camera button{height:32px}#me{font-size:12px}}
+#tools [hidden]{display:none}
+@media(any-pointer:coarse){
+ :root{--top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px);--left:env(safe-area-inset-left,0px);--right:env(safe-area-inset-right,0px)}
+ #play-ui{inset:var(--top) var(--right) var(--bottom) var(--left);--edge:clamp(10px,3vmin,18px)}
+ body :is(#gg,#ms,#ok,#out,#ex-menu){padding:var(--top) var(--right) var(--bottom) var(--left);box-sizing:border-box;place-items:safe center}
+ body :is(#gg,#ms,#ok,#out) .card,body #ms .tablet{max-width:calc(97vw - var(--left) - var(--right))}
+ #help{max-height:calc(94dvh - var(--top) - var(--bottom));overflow:auto}
+ #help .touch-guide{display:block;line-height:1.7}#help dl,#keys,#play-ui kbd,#ex-menu kbd{display:none}
+ #play-ui button:hover{translate:none}#play-ui button:active{translate:0 2px}
+ #tools button,#camera button{width:44px;height:44px}
+ #camera{flex-direction:column;bottom:auto;top:calc(var(--edge) + 58px)}
+ #vista:not([hidden]){min-height:44px}
+ #stick{display:grid;box-sizing:border-box;width:clamp(104px,27vmin,138px);background:radial-gradient(#8276ac75,#171434a3);box-shadow:inset 0 0 0 5px #fff1,0 3px 8px #160a294d;color:#fffd}
+ #stick svg{position:absolute;width:93%;stroke-width:1.1;pointer-events:none}
+ #stick i{width:44%;height:44%;background:linear-gradient(#fffef9,#dfd9ff);box-shadow:inset 0 -4px #b2a8d9,0 3px 6px #1d173980}
+ #stick.run{border-color:var(--mint)}#stick.run i{background:linear-gradient(#f0fff8,#66edcc);box-shadow:inset 0 -4px #43bcab,0 0 15px #51ffda77}
+ #jump{display:flex;min-width:78px;min-height:78px;border-radius:50%;padding:6px}
+ #jump svg{width:38px}#dock button{min-height:46px}
+ #context{gap:6px}#play-ui #context button{font-size:13px;min-height:44px;padding:6px 10px;white-space:normal}
+ body #ex-center button{font-size:14px;min-height:40px}
+ body #ex-menu header button{min-height:42px}
+ body .nm.me{font-size:12px;padding:2px 8px}
+}
+@media(any-pointer:coarse) and (max-width:760px){
+ #dock button{font-size:14px;padding:5px 8px;gap:3px}#dock button svg{width:26px;height:26px}
+ #trail{left:55%}#realm{justify-content:center}
+}
+@media(any-pointer:coarse) and (max-width:560px){
+ #trail{display:flex;align-items:center;gap:7px;left:var(--edge);translate:none;top:calc(var(--edge) + 54px)}#vista:not([hidden]){margin:0}
+ #stick,#jump{bottom:calc(78px + var(--edge))}#jump{margin-bottom:8px}
+ #actions{width:100%}#dock{gap:8px}#dock button{flex-direction:column;min-width:0;width:28%;max-width:116px;gap:0;min-height:58px}
+ #context{position:absolute;bottom:calc(100% + 136px);width:100%;margin:0}
+}
+@media(any-pointer:coarse) and (max-height:470px){
+ #stick{width:clamp(88px,28vmin,114px)}#jump{min-width:72px;min-height:72px}#jump svg{width:32px}
+ #dock{gap:7px}#dock button{font-size:13px;padding:5px 7px;gap:4px}#dock button svg{width:26px;height:26px}
+ #camera{top:60px}#camera button{width:42px;height:42px}
+ #realm span:not([aria-current=step]),#realm i{display:none}#realm{padding:0;border:0}
+ #trail{display:flex;gap:8px;align-items:center;left:53%}#vista:not([hidden]){margin:0}
+ #play-ui #context button{font-size:12px}#context{margin-bottom:9px}
+ body #ex-ring .ex-pick{aspect-ratio:auto;height:clamp(50px,20dvh,82px)}body #ex-ring svg{height:clamp(26px,10dvh,42px)}
+}
+@media(any-pointer:coarse) and (max-height:350px){#camera{flex-direction:row}#camera :is(#closer,#farther){display:none}}
+@media(any-pointer:coarse) and (max-width:560px) and (max-height:470px){
+ #trail{left:var(--edge);top:60px}#dock button{flex-direction:row;min-height:44px;width:auto}#dock button svg{display:none}
+ #stick,#jump{bottom:var(--edge);margin:0}#stick{width:76px}#jump{min-width:64px;min-height:64px}
+ #context{bottom:calc(100% + 8px)}#camera{flex-direction:row}#camera :is(#closer,#farther){display:none}
+}
+@media(any-pointer:coarse) and (max-width:395px) and (max-height:470px){#stick,#jump{bottom:66px}#context{bottom:148px}}
 `;

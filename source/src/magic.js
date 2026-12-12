@@ -171,7 +171,7 @@ function ui() {
   el.near = document.createElement('button');
   el.near.id = 'ms-near';
   el.near.style.display = 'none';
-  el.near.textContent = 'Q · 비밀 석판';
+  el.near.textContent = matchMedia('(any-pointer:coarse)').matches ? '비밀 석판' : 'Q · 비밀 석판';
   el.near.setAttribute('aria-keyshortcuts', 'Q');
   el.near.onclick = open;
   el.wrap = document.createElement('div');

@@ -3,7 +3,7 @@ import { icons, titles } from './expression-art.js';
 const COUNTER = 'https://abacus.jasoncameron.dev/hit/arthong1-rabbit-heaven/visitors';
 const KEY = 'rabbit-heaven-no';
 export const nickText = (code) => (code > 0 ? code + '번 토끼' : '');
-export const NICK = { code: (() => { const v = Number(localStorage.getItem(KEY)); return v >= 1 && v < 1e7 ? v | 0 : 0; })() };
+export const NICK = { code: (() => { try { const v = Number(localStorage.getItem(KEY)); return v >= 1 && v < 1e7 ? v | 0 : 0; } catch { return 0; } })() };
 // 번호가 없으면 받아 온다. 실패하면 이번 접속만 임시 번호(저장 안 함, 다음 접속에 다시 시도)
 export async function ensureNick() {
   if (NICK.code) return NICK.code;

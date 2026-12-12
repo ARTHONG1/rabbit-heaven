@@ -1,5 +1,5 @@
 // 달빛 여행길: 지도, 프로필, 조작부에 쓰는 작은 그림도 모두 벡터로 그린다.
-import { CAM, P, LOOK, DEFAULT_DIST, zoom, touch } from './player.js';
+import { CAM, P, LOOK, DEFAULT_DIST, zoom, touch, clearInput } from './player.js';
 import { icons } from './expression-art.js';
 import { vistas } from './overlook.js';
 import { uiCSS } from './ui-style.js';
@@ -27,7 +27,7 @@ export function notify(t) {
 }
 const guide = `<dialog id="help" aria-label="모험 안내서"><form method="dialog">
   <h2>달토끼 모험 안내서</h2><p>유배지에서 출발해 지옥도를 거쳐 천국도까지!<br>이기면 한 단계 올라가고, 지면 내려가요.<br>유배지에서 지면 처음부터 다시 시작해요.</p>
-  <p class="touch-guide">왼쪽 원을 밀어 이동하고 끝까지 밀면 달려요.<br>배경을 드래그하면 시점이 바뀌어요.</p>
+  <p class="touch-guide">왼쪽 원을 살짝 밀면 걷고, 끝까지 밀면 달려요.<br>달리면서 오른쪽 깡충을 눌러 뛰어보세요!<br>배경을 쓸어 둘러보고 두 손가락으로 확대해요.<br>가운데 조준점 버튼으로 시점을 되돌려요.<br>아래 버튼에서 게임과 토끼 표현을 골라요.</p>
   <dl>${[['WASD · 방향키','이동'],['Shift · Space','달리기 · 깡충'],['드래그 · 휠','시점 · 거리'],['E','게임하기'],['Esc','닫기 · 모험 안내서'],['Q','비밀 석판 살펴보기'],['Z · X','이모티콘 · 동작'],['V','아래 세계 내려다보기'],['1~6 · F','명소 보기 · 비행'],['0','내 토끼로 돌아오기'],['T · H','화질 변경 · 성능 표시']].map(([key,label])=>`<div><dt>${key}</dt><dd>${label}</dd></div>`).join('')}</dl>
   <button class="y" autofocus>돌아가기</button></form></dialog>`;
 export function initUI(returnToPlayer, openGames, toggleVista) {
@@ -39,7 +39,7 @@ export function initUI(returnToPlayer, openGames, toggleVista) {
     <div id="actions"><div id="context"></div><div id="dock"><button id="games-btn" aria-haspopup="dialog" aria-keyshortcuts="E">${padIcon}<kbd>E</kbd> 게임하기</button></div></div>
     <button id="return">내 토끼로 돌아가기 <kbd>0</kbd></button>
     <div id="keys" class="glass"><span><kbd>WASD</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span><span><kbd>Space</kbd> 깡충</span></div>
-    <div id="stick" aria-label="드래그하여 이동"><i></i></div><button id="jump">${icons[10]}깡충</button>
+    <div id="stick" aria-label="드래그하여 이동">${line('M10 4l2-2 2 2M10 20l2 2 2-2M4 10l-2 2 2 2M20 10l2 2-2 2')}<i></i></div><button id="jump">${icons[10]}깡충</button>
   </div>${guide}`);
   $('context').append($('ok-near'),$('ms-near'));
   $('games-btn').onclick=openGames;
@@ -55,6 +55,7 @@ export function initUI(returnToPlayer, openGames, toggleVista) {
   $('closer').onclick=()=>zoom(.8); $('farther').onclick=()=>zoom(1.25);
   ui.addEventListener('click',e=>e.target.closest('button')?.blur());
   const fs=$('full');
+  if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen) fs.hidden=true;
   fs.onclick=async()=>{
     try {
       if(document.fullscreenElement) await document.exitFullscreen();
@@ -83,22 +84,44 @@ export function initUI(returnToPlayer, openGames, toggleVista) {
     if(P.help||P.travel||P.choosing||e.repeat||e.metaKey||e.altKey||e.ctrlKey) return;
     if(e.code==='Escape'&&!document.fullscreenElement) { e.stopImmediatePropagation(); CAM.free?returnToPlayer():openHelp(); }
   },true);
-  const stick=$('stick'), knob=stick.firstChild;
-  function reset(){ touch.x=touch.z=0; touch.jump=false; knob.style.transform=''; }
+  const stick=$('stick'), knob=stick.querySelector('i'), jump=$('jump');
+  let stickId=null, jumpId=null;
+  function stopStick(){
+    stickId=null; touch.x=touch.z=0; knob.style.transform=''; stick.classList.remove('run');
+  }
+  function reset(){ clearInput(); stopStick(); jumpId=null; }
   function move(e){
-    if(!stick.hasPointerCapture(e.pointerId)) return;
+    if(stickId!==e.pointerId) return;
     const r=stick.getBoundingClientRect(), x=e.clientX-r.left-r.width/2, y=e.clientY-r.top-r.height/2;
     const radius=r.width*.34, m=Math.max(radius,Math.hypot(x,y)); touch.x=x/m; touch.z=-y/m;
+    stick.classList.toggle('run',Math.hypot(touch.x,touch.z)>.83);
     knob.style.transform=`translate(${touch.x*radius}px,${-touch.z*radius}px)`;
   }
-  stick.onpointerdown=e=>{stick.setPointerCapture(e.pointerId); move(e);}; stick.onpointermove=move;
-  stick.onlostpointercapture=()=>{ touch.x=touch.z=0; knob.style.transform=''; };
-  $('jump').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId); touch.jump=true;};
-  $('jump').onlostpointercapture=()=>touch.jump=false;
+  stick.onpointerdown=e=>{
+    if (stickId!==null) return;
+    stick.setPointerCapture(e.pointerId); stickId=e.pointerId; move(e);
+  };
+  stick.onpointermove=move;
+  jump.onpointerdown=e=>{
+    if (jumpId!==null) return;
+    jump.setPointerCapture(e.pointerId); jumpId=e.pointerId; touch.jump=touch.tap=true;
+  };
+  for(const type of ['pointerup','pointercancel','lostpointercapture']) {
+    stick.addEventListener(type,e=>{ if(stickId===e.pointerId) stopStick(); });
+    jump.addEventListener(type,e=>{
+      if(jumpId!==e.pointerId) return;
+      jumpId=null; touch.jump=false;
+      if(type==='pointercancel') touch.tap=false;
+    });
+  }
   addEventListener('blur',reset);
+  addEventListener('pagehide',reset);
+  addEventListener('orientationchange',reset);
+  screen.orientation?.addEventListener('change',reset);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) reset(); });
   let last='';
   return ()=>{
-    const mode=P.out||P.lock||P.lock2||P.choosing||P.travel?'hidden':CAM.free?'view':'play';
+    const mode=P.out||P.lock||P.lock2||P.choosing||P.travel||P.help?'hidden':CAM.free?'view':'play';
     if(last!==mode){ last=mode; ui.hidden=mode==='hidden'; ui.classList.toggle('view',mode==='view'); if(mode!=='play') reset(); }
   };
 }

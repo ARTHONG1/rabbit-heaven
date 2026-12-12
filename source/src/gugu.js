@@ -10,7 +10,7 @@ export function guguBattle(seed, title, onEnd) { VS = { onEnd, title }; rnd = se
 
 const LIVES = 3, TIME = 100, KEY = 'rabbit-heaven-gugu-best';
 let G = null, el = {}, iv = 0;
-const best = () => Number(localStorage.getItem(KEY)) || 0;
+const best = () => { try { return Number(localStorage.getItem(KEY)) || 0; } catch { return 0; } };
 
 const CSS = `
 #gg .card{width:min(740px,95vw);font-size:clamp(16px,2.55vmin,23px);padding:clamp(17px,4vmin,44px)}
@@ -49,7 +49,7 @@ const CSS = `
 @media(max-height:540px){
  #gg .badge{display:none}#gg h2{font-size:26px;margin:0}#gg p{margin:.6em 0}#gg .stats{margin:.6em auto}#gg .stats span{padding:4px 0}
  #gg .card.play{padding:10px 14px 14px;width:min(900px,97vw)}#gg header{font-size:15px}#gg .top{font-size:16px;margin:0 0 3px}#gg .bar{height:6px}
- #gg main{margin:10px 0 2px;gap:2%}#gg main section{gap:7px}#gg .pad{gap:9px}#gg .pad button{height:clamp(34px,calc(25dvh - 37px),75px);font-size:22px}#gg .pad button.y{font-size:16px}
+ #gg main{margin:10px 0 2px;gap:2%}#gg main section{gap:7px}#gg .pad{gap:9px}#gg .pad button{height:clamp(34px,calc(25dvh - 37px - (var(--top,0px) + var(--bottom,0px)) / 4),75px);font-size:22px}#gg .pad button.y{font-size:16px}
 }
 @media(max-width:450px) and (max-height:540px){#gg-num{display:none}#gg-fb{font-size:12px}#gg .pad button.y{font-size:13px}#gg .card.play{padding:9px}#gg .pad{gap:7px}}
 `;
@@ -82,7 +82,13 @@ function start() {
     <div class="pad">${[1,2,3,4,5,6,7,8,9,'del',0,'ok'].map(k=>`<button data-k="${k}" ${k==='ok'?'class="y"':k==='del'?'aria-label="한 글자 지우기"':''}>${k==='ok'?'확인':k==='del'?'⌫':k}</button>`).join('')}</div></main>`;
   el.card.querySelector('header span').textContent=VS?.title||'19단 곱셈 도전';
   for(const id of ['l','s','t','bar','q','in','num','fb','x']) el[id]=document.getElementById('gg-'+id);
-  el.in.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault(); submit();}};
+  el.in.onkeydown=e=>{
+    if(e.key==='Enter'){e.preventDefault(); submit();}
+    else if(el.in.readOnly && G && !G.wait && !e.ctrlKey && !e.metaKey) {
+      if(e.key==='Backspace') el.in.value=el.in.value.slice(0,-1);
+      else if(/^\d$/.test(e.key) && el.in.value.length<3) el.in.value+=e.key;
+    }
+  };
   el.in.oninput=()=>{el.in.value=el.in.value.replace(/\D/g,'').slice(0,3);};
   el.card.querySelector('.pad').onclick=e=>{
     const k=e.target.dataset.k; if(!k||!G||G.wait) return;
@@ -100,7 +106,7 @@ function next() {
   G.a=a; G.b=b; G.wait=false;
   el.num.textContent=`${G.ok+(LIVES-G.lives)+1}번째 문제 · ${G.streak}연속 정답`;
   el.q.textContent=`${a} × ${b} =`;
-  el.in.readOnly=false; el.in.value=''; el.in.focus({preventScroll:true});
+  el.in.readOnly=matchMedia('(pointer:coarse)').matches; el.in.value=''; el.in.focus({preventScroll:true});
 }
 function submit() {
   if(!G||G.wait||el.in.value==='') return;

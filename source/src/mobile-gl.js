@@ -1,0 +1,383 @@
+// 모바일: 기본 프레임 버퍼에 직접 그린다. 정점/인스턴스 형식은 기존 빌더와 공유.
+import { lookAt, mul, perspectiveRZ } from './math.js';
+import { vistas } from './overlook.js';
+
+const common = `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec4 eye, sun; // xyz, 시간 / xyz, 세기
+uniform int realm;
+vec3 horizon(){
+  return realm==0 ? vec3(1.,.84,.74) : realm==1 ? vec3(.88,.31,.18) : vec3(.29,.44,.55);
+}
+`;
+
+const vertex = common + `
+layout(location=0) in vec3 pos;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 data;
+layout(location=3) in vec4 place;
+layout(location=4) in vec4 scaleSeed;
+uniform mat4 vp;
+uniform bool ground;
+out vec3 world, norm, albedo;
+out vec2 local;
+flat out int mat;
+const vec3 coats[8] = vec3[8](vec3(.8,.69,.55),vec3(.94,.92,.89),vec3(.36,.35,.345),
+  vec3(.44,.206,.092),vec3(.084,.063,.055),vec3(.74,.404,.153),vec3(.74,.504,.425),vec3(.31,.319,.39));
+mat2 rotation(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
+void main(){
+  vec3 p=pos, n=normal, c=data.rgb;
+  local=p.xy;
+  if(ground){
+    n=normalize(n);
+    mat=-1;
+    if(realm==0){
+      c=mix(vec3(.23,.58,.17),vec3(.58,.72,.23),data.w);
+      c=mix(c,vec3(.92,.82,.59),data.z);
+      c=mix(c,vec3(.78,.51,.27),data.x);
+      c=mix(vec3(.44,.38,.49),c,smoothstep(.48,.78,n.y));
+      c=mix(c,vec3(.95,.88,.78),data.y);
+    }else if(realm==1){
+      c=mix(vec3(.115,.055,.079),vec3(.48,.22,.135),data.x);
+      c=mix(c,vec3(.24,.18,.24),data.y);
+      local.x=data.z+data.w*(1.-n.y);
+    }else{
+      c=mix(vec3(.12,.15,.20),vec3(.35,.395,.43),data.x);
+      c=mix(c,vec3(.89,.60,.13),data.y);
+      c=mix(c,vec3(.14,.16,.19),data.z);
+    }
+  }else{
+    mat=int(data.w+.5);
+    float seed=scaleSeed.w;
+    int bits=int(max(0.,-seed-1024.)*8192.);
+    int look=seed<=-1024. ? bits>>17 : int(seed);
+    if(mat==6 || (mat>=14 && mat<=16)){
+      vec3 base=coats[look&7]*(1.+vec3(.08,-.03,-.13)*c.b);
+      c=c.r*mix(base,mat==15 ? vec3(.92,.34,.28) : vec3(.94,.87,.76),c.g);
+    }else if(mat==10){
+      float h=float((look>>3)&7)*.125+.02;
+      c=c.r*(.08+.75*clamp(abs(fract(h+vec3(0.,.667,.333))*6.-3.)-1.,0.,1.));
+    }else if(mat==17){
+      float blink=smoothstep(.002,.023,abs(fract((eye.w+float(look)*.671)*.197)-.5));
+      p.y=mix(.045,p.y,blink);
+      c=vec3(.022,.01,.006);
+    }else if(mat<10){ c*=.89+.22*fract(seed*7.31); }
+    p*=scaleSeed.xyz; n/=scaleSeed.xyz;
+    // player.js의 tilt: 로컬 X, Z 관절 뒤에 월드 Y 회전.
+    if(seed<=-1024.){
+      mat2 pitch=rotation(float((bits&255)-128)*.01);
+      mat2 roll=rotation(float(((bits>>8)&511)-256)/80.);
+      p.yz=pitch*p.yz; n.yz=pitch*n.yz;
+      p.xy=roll*p.xy; n.xy=roll*n.xy;
+    }
+    mat2 yaw=rotation(-place.w);
+    p.xz=yaw*p.xz; n.xz=yaw*n.xz;
+    p+=place.xyz;
+    if(mat==3 || mat==8) p.x+=.008*pos.y*pos.y*sin(eye.w*1.5+p.z*.31);
+  }
+  albedo=c; world=p; norm=normalize(n);
+  gl_Position=vp*vec4(p,1.);
+  gl_Position.z=2.*gl_Position.z-gl_Position.w; // 역 Z [0,1] → [-1,1]
+}`;
+
+const fragment = common + `
+in vec3 world, norm, albedo;
+in vec2 local;
+flat in int mat;
+uniform vec3 player;
+uniform bool preview;
+out vec4 color;
+void main(){
+  if(mat==13){
+    vec2 uv=vec2(world.x+world.z,world.y)*3.;
+    vec2 gap=abs(fract(uv.x+vec2(uv.y,-uv.y))-.5);
+    if(min(gap.x,gap.y)>.09) discard;
+  }
+  vec3 n=normalize(norm), v=eye.xyz-world;
+  float dist=length(v); v/=max(.001,dist);
+  float up=.5+.5*n.y, diffuse=max(0.,dot(n,sun.xyz));
+  vec3 light;
+  if(realm==0){
+    light=mix(vec3(.39,.28,.33),vec3(.65,.75,.95),up)+vec3(1.,.81,.51)*diffuse*sun.w*.29;
+  }else if(realm==1){
+    light=vec3(.38,.32,.50)+vec3(1.,.48,.24)*(diffuse+.95*(1.-up));
+  }else{
+    light=vec3(.19,.32,.5)*(.46+.65*up)+vec3(.33,.46,.56)*diffuse;
+    // 운동장 여섯 투광등 중 가장 가까운 등까지의 거리.
+    vec2 q=world.xz;
+    q=abs(mat2(.87758,.47943,-.47943,.87758)*q);
+    float proj=max(q.y,dot(q,vec2(.866025,.5)));
+    light+=vec3(1.,.54,.21)*160./(116.+dot(q,q)+1156.-68.*proj);
+  }
+  vec3 c=albedo*light;
+  float rim=1.-max(0.,dot(n,v));
+  if(mat==-1){
+    vec2 xz=world.xz;
+    float grain=sin(xz.x*1.87+sin(xz.y*2.1))*cos(xz.y*1.63+xz.x);
+    c*=1.+.07*grain+.09*sin(xz.x*.57+xz.y*.38);
+    if(realm==1) c+=vec3(1.7,.22,.022)*(local.x+.24*(1.-smoothstep(.0,.055,abs(grain))))*(.8+.2*sin(eye.w+world.x));
+    if(realm==2){
+      vec2 joint=abs(fract(xz*.25)-.5);
+      c*=.81+.19*smoothstep(.002,.013,min(joint.x,joint.y));
+      c+=vec3(.10,.18,.22)*rim*rim*(.6+.4*grain);
+    }
+    if(!preview){
+      vec3 delta=world-player; delta.y*=.45;
+      c*=.45+.55*smoothstep(.01,.64,dot(delta,delta));
+    }
+  }else if(mat==5) c=albedo*(2.9+.35*sin(eye.w*2.+world.x));
+  else if(mat==12){
+    vec2 q=local-vec2(0.,3.2);
+    float wave=.5+.5*sin(10.*length(q)-3.*eye.w+sin(q.x*3.+eye.w)*cos(q.y*4.));
+    c=mix(realm==0 ? vec3(.84,.028,.01) : vec3(.09,.42,1.),vec3(2.,1.2,.35),wave*wave);
+  }else if(mat==17){
+    c+=vec3(1.7)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),145.);
+  }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
+    c=albedo*(.5+.42*up+.31*diffuse)+vec3(.16,.14,.12)*rim*rim*rim;
+  }else if(mat==7 || mat==11){
+    c+=vec3(.44)*pow(max(0.,dot(reflect(-sun.xyz,n),v)),24.);
+    if(mat==11 && realm==2) c+=vec3(.095,.23,.22);
+  }else if(mat==20){
+    float wave=sin(world.x*2.+eye.w)*sin(world.z*3.2-eye.w);
+    c=mix(vec3(.032,.44,.54),vec3(.65,.93,1.),clamp(rim*rim+.09*wave,0.,1.));
+  }
+  c=max(c,vec3(0.));
+  c=sqrt(c/(.82+.52*c));
+  float fog=preview ? .09 : .86*smoothstep(7.,realm==0 ? 185. : 143.,dist);
+  color=vec4(mix(c,horizon(),fog),1.);
+}`;
+
+const skyVertex = common + `
+uniform mat4 view;
+uniform vec2 span;
+out vec3 ray;
+void main(){
+  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.;
+  ray=vec3(p*span,-1.)*mat3(view);
+  gl_Position=vec4(p,-1.,1.);
+}`;
+const skyFragment = common + `
+in vec3 ray;
+uniform vec4 opening;
+uniform float sea;
+out vec4 color;
+void main(){
+  vec3 d=normalize(ray);
+  vec3 zenith=realm==0 ? vec3(.18,.55,.98) : realm==1 ? vec3(.14,.034,.17) : vec3(.022,.055,.14);
+  vec3 c=mix(horizon(),zenith,sqrt(max(0.,d.y)));
+  float a=1.;
+  if(d.y<-.002 && eye.y>sea){
+    vec2 p=eye.xz+d.xz*((sea-eye.y)/d.y);
+    vec2 t=p*.21+eye.w*vec2(.061,.029);
+    float wave=.5+.27*sin(t.x+sin(t.y))+.23*sin(t.y*1.8+cos(t.x*1.4));
+    vec3 water=realm==0 ? mix(vec3(.76,.73,.97),vec3(1.,.98,.96),wave) :
+      realm==1 ? mix(vec3(.58,.07,.054),vec3(1.,.71,.09),wave*wave) : mix(vec3(.03,.12,.2),vec3(.11,.32,.4),wave);
+    c=mix(c,water,smoothstep(.002,.16,-d.y));
+    if(opening.z>0.){
+      float r=length((p-opening.xy)/opening.zw)+.13*(wave-.5);
+      a=smoothstep(.69,1.07,r);
+      c=mix(realm==0 ? vec3(1.,.88,1.) : vec3(1.,.76,.2),c,smoothstep(.9,1.07,r));
+    }
+  }else{
+    float s=max(0.,dot(d,sun.xyz));
+    c+=(realm==0 ? vec3(1.,.79,.44) : realm==1 ? vec3(1.,.34,.12) : vec3(.57,.77,1.))
+      *(.38*pow(s,16.)+.49*pow(s,220.)+smoothstep(.9986,.9991,s));
+  }
+  color=vec4(c,a);
+}`;
+
+function program(gl, vs, fs, uniforms) {
+  const id = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source); gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(id, shader); gl.deleteShader(shader);
+  }
+  gl.linkProgram(id);
+  if (!gl.getProgramParameter(id, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(id));
+  const p = { id };
+  for (const name of ('eye sun realm ' + uniforms).split(' ')) p[name] = gl.getUniformLocation(id, name);
+  return p;
+}
+
+// 원래 격자·대각선을 유지하고, 구름 아래 생략된 칸의 미사용 정점은 업로드하지 않는다.
+function terrain(W) {
+  const { n, res, half } = W.HF, h = W.HGRID;
+  const ids = new Int32Array(n*n).fill(-1);
+  const v = new Float32Array(n*n*10), i = new Uint32Array((n-1)*(n-1)*6);
+  let nv = 0, ni = 0;
+  function index(k) {
+    if (ids[k] !== -1) return ids[k];
+    const col = k%n, row = Math.floor(k/n), x = col*res-half, z = row*res-half;
+    const dx = h[col ? k-1 : k] - h[col<n-1 ? k+1 : k];
+    const dz = h[row ? k-n : k] - h[row<n-1 ? k+n : k];
+    v.set([x,h[k],z,dx,2*res,dz], nv*10);
+    if (Math.abs(x)<165 && Math.abs(z)<165) v.set(W.surfaceMask(x,z), nv*10+6);
+    return ids[k] = nv++;
+  }
+  for (let z=0; z<n-1; z++) for (let x=0; x<n-1; x++) {
+    const k = z*n+x;
+    if (Math.max(h[k],h[k+1],h[k+n],h[k+n+1]) < W.CLOUD_Y-3) continue;
+    const a=index(k), b=index(k+1), c=index(k+n), d=index(k+n+1);
+    i[ni++]=a; i[ni++]=c; i[ni++]=b; i[ni++]=b; i[ni++]=c; i[ni++]=d;
+  }
+  return { v:v.subarray(0,nv*10), i:i.subarray(0,ni) };
+}
+
+const omitted = new Set(['wire','cage','bars','cctv','drum','pallet','chain','rack','drain']);
+
+export function createGL(canvas) {
+  const gl = canvas.getContext('webgl2', { alpha:false, antialias:false, depth:true });
+  if (!gl) throw new Error('WebGL2 unavailable');
+  const R = { gl, realms:{}, dyn:[], stats:{ gpu:0, gpuN:0, tris:0, below:0, gpuHist:new Float32Array(600) } };
+  const scene = program(gl, vertex, fragment, 'vp ground player preview');
+  const sky = program(gl, skyVertex, skyFragment, 'view span opening sea');
+  const proj = new Float32Array(16), view = new Float32Array(16), lowerVP = new Float32Array(16);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.GEQUAL); gl.clearDepth(0);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+  function upload(mesh, capacity=0) {
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const small = mesh.v.length/10 < 65536;
+    const type = small ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, small ? new Uint16Array(mesh.i) : new Uint32Array(mesh.i), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.v instanceof Float32Array ? mesh.v : new Float32Array(mesh.v), gl.STATIC_DRAW);
+    for (let a=0; a<3; a++) {
+      gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,a===2 ? 4 : 3,gl.FLOAT,false,40,a*12);
+    }
+    const part = { vao, type, n:mesh.i.length };
+    if (capacity) {
+      part.arr = new Float32Array(capacity*8); part.count = 0;
+      part.instances = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, part.instances);
+      gl.bufferData(gl.ARRAY_BUFFER, part.arr.byteLength, gl.DYNAMIC_DRAW);
+      for (let a=3; a<=4; a++) {
+        gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,4,gl.FLOAT,false,32,(a-3)*16);
+        gl.vertexAttribDivisor(a,1);
+      }
+    }
+    gl.bindVertexArray(null);
+    return part;
+  }
+
+  R.createRealm = (W, protos, S) => {
+    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2}[S.name], terrain:upload(terrain(W)), protos:[] };
+    for (const {name,mesh,inst} of protos) {
+      if (!inst.length) continue;
+      const p = upload(mesh,inst.length/8);
+      let r2=0;
+      const v=mesh.v;
+      for (let j=0; j<v.length; j+=10) r2=Math.max(r2,v[j]**2+v[j+1]**2+v[j+2]**2);
+      p.name=name; p.src=inst; p.radius=Math.sqrt(r2);
+      K.protos.push(p);
+    }
+    if (W.POND) {
+      const {x,z,rx,rz}=W.POND, v=[], i=[];
+      for (let j=0; j<48; j++) {
+        const angle=j*Math.PI/24;
+        v.push(1.14*rx*Math.cos(angle),0,1.14*rz*Math.sin(angle),0,1,0,0,0,0,20);
+        if (j>1) i.push(0,j,j-1);
+      }
+      const p=upload({v,i},1); p.name='water'; p.radius=1.14*Math.max(rx,rz);
+      p.src=new Float32Array([x,W.WATER_Y,z,0,1,1,1,0]); K.protos.push(p);
+    }
+    return K;
+  };
+  R.addDynamic = (mesh, maxInst) => {
+    const d=upload(mesh,maxInst); R.dyn.push(d); return d;
+  };
+
+  function drawPart(p) {
+    if (!p.count) return 0;
+    gl.bindVertexArray(p.vao); gl.bindBuffer(gl.ARRAY_BUFFER,p.instances);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,p.arr,0,p.count*8);
+    gl.drawElementsInstanced(gl.TRIANGLES,p.n,p.type,0,p.count);
+    return p.n*p.count;
+  }
+
+  function render(K, m, x,y,z, sun,player,time, preview, opening) {
+    function bind(p) {
+      gl.useProgram(p.id); gl.uniform4f(p.eye,x,y,z,time); gl.uniform4fv(p.sun,sun); gl.uniform1i(p.realm,K.id);
+    }
+    bind(scene);
+    gl.uniformMatrix4fv(scene.vp,false,m); gl.uniform1i(scene.preview,preview);
+    gl.uniform3f(scene.player,player[0],player[1],player[2]);
+    gl.uniform1i(scene.ground,1);
+    const t=K.terrain;
+    gl.bindVertexArray(t.vao); gl.drawElements(gl.TRIANGLES,t.n,t.type,0);
+    let indices=t.n;
+    gl.uniform1i(scene.ground,0);
+    const sx=Math.hypot(1,proj[0]), sy=Math.hypot(1,proj[5]);
+    for (const p of K.protos) {
+      if (preview && omitted.has(p.name)) continue;
+      const s=p.src;
+      let j=0;
+      for (let k=0; k<s.length; k+=8) {
+        const dx=s[k]-x, dy=s[k+1]-y, dz=s[k+2]-z;
+        const r=p.radius*Math.max(s[k+4],s[k+5],s[k+6]);
+        const depth=-(dx*view[2]+dy*view[6]+dz*view[10]);
+        if (depth < -r || (!preview && depth>45+r*70*(R.quality ?? .55)) ||
+          Math.abs(dx*view[0]+dz*view[8])*proj[0]>depth+r*sx ||
+          Math.abs(dx*view[1]+dy*view[5]+dz*view[9])*proj[5]>depth+r*sy) continue;
+        for (let a=0; a<8; a++) p.arr[j++]=s[k+a];
+      }
+      p.count=j/8; indices+=drawPart(p);
+    }
+    if (!preview) for (const d of R.dyn) indices+=drawPart(d);
+    gl.bindVertexArray(null);
+    bind(sky);
+    gl.uniformMatrix4fv(sky.view,false,view); gl.uniform2f(sky.span,1/proj[0],1/proj[5]);
+    gl.uniform1f(sky.sea,K.W.CLOUD_Y);
+    if (opening) {
+      gl.uniform4f(sky.opening,opening.x,opening.z,opening.rx,opening.rz); gl.enable(gl.BLEND);
+    } else gl.uniform4f(sky.opening,0,0,0,0);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    if (opening) gl.disable(gl.BLEND);
+    return indices/3;
+  }
+
+  // 전망 틈의 화면 경계 밖에서는 아래 세계를 그리지 않는다.
+  function scissor(v, m, sea) {
+    let l=1, r=-1, b=1, t=-1, front=0, outside=15;
+    for (let k=0; k<4; k++) {
+      const x=v.x+((k&1)?1:-1)*v.rx*1.2, z=v.z+((k&2)?1:-1)*v.rz*1.2;
+      const w=m[3]*x+m[7]*sea+m[11]*z+m[15];
+      const X=m[0]*x+m[4]*sea+m[8]*z+m[12], Y=m[1]*x+m[5]*sea+m[9]*z+m[13];
+      outside &= (X < -w ? 1:0) | (X > w ? 2:0) | (Y < -w ? 4:0) | (Y > w ? 8:0);
+      if (w<=0) continue;
+      front++;
+      const u=X/w, a=Y/w;
+      l=Math.min(l,u); r=Math.max(r,u); b=Math.min(b,a); t=Math.max(t,a);
+    }
+    if (!front || outside) return false;
+    if (front<4) return true;
+    if (r<=l || t<=b) return false;
+    const x=Math.floor((l+1)*R.w/2), y=Math.floor((b+1)*R.h/2);
+    gl.scissor(x,y,Math.ceil((r+1)*R.w/2)-x,Math.ceil((t+1)*R.h/2)-y);
+    gl.enable(gl.SCISSOR_TEST);
+    return true;
+  }
+
+  R.draw = (cam,sun,player,time,vp) => {
+    const {x,y,z,tx,ty,tz}=cam, K=R.realm, v=vistas[K.name];
+    perspectiveRZ(proj,cam.fov,R.w/R.h,.08);
+    lookAt(view,x,y,z,tx,ty,tz); mul(vp,proj,view);
+    gl.viewport(0,0,R.w,R.h); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    R.stats.below=0;
+    const below=v && R.realms[v.below];
+    const visible=below && y>K.W.CLOUD_Y && scissor(v,vp,K.W.CLOUD_Y);
+    if (visible) {
+      const bx=(x-v.target[0])/v.scale, by=(y-v.target[1])/v.scale, bz=(z-v.target[2])/v.scale+v.centerZ;
+      lookAt(view,bx,by,bz,bx+tx-x,by+ty-y,bz+tz-z); mul(lowerVP,proj,view);
+      R.stats.below=render(below,lowerVP,bx,by,bz,sun,player,time,true,null);
+      // 아래 색은 보존하고 깊이만 초기화. 위 하늘의 투명한 틈으로만 보인다.
+      gl.disable(gl.SCISSOR_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
+      lookAt(view,x,y,z,tx,ty,tz);
+    }
+    R.stats.tris=render(K,vp,x,y,z,sun,player,time,false,visible && v)+R.stats.below;
+  };
+  return R;
+}

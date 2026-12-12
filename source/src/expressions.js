@@ -44,6 +44,8 @@ export function initExpressions(player, blocked, publish) {
   const dock=$('ex-dock'), menu=$('ex-menu'), ring=$('ex-ring'), note=$('ex-note');
   const mute=menu.querySelector('input');
   const prompt=menu.querySelector('#ex-center span');
+  const touch=matchMedia('(any-pointer:coarse)').matches;
+  if(touch) menu.querySelector('#ex-center button').textContent='닫기';
   let remaining=-1;
   const tabsUI = menu.querySelectorAll('[data-mode]');
   const picks=[];
@@ -114,7 +116,7 @@ export function initExpressions(player, blocked, publish) {
     if (page!==-1) {
       const seconds=Math.max(0,Math.ceil((player.exAt+PAUSE_MS-now)/1000));
       if (seconds!==remaining) {
-        remaining=seconds; prompt.textContent=seconds?`${seconds}초 뒤에 가능`:'클릭 또는 1~6';
+        remaining=seconds; prompt.textContent=seconds?`${seconds}초 뒤에 가능`:touch?'하나를 눌러요':'클릭 또는 1~6';
       }
     }
     if(off || now-player.exAt>=EXPRESS_MS) player.ex=0;
