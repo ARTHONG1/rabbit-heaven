@@ -89,9 +89,25 @@ export function mirror() {
 // 포털: 받침 + 세운 원환면(반지름 3) + 안쪽 원판(재질 12, 다른 세계 하늘이 소용돌이)
 export function portal(ringCol, stone) {
   const m = new Mesh();
-  m.merge(cyl(4.2, 4.5, 0.12, 24, stone, 2), xf(0, -0.04, 0));
+  // 3단 원형 계단 받침
+  m.merge(cyl(5.4, 5.6, 0.16, 32, stone, 2), xf(0, -0.08, 0));
+  m.merge(cyl(4.5, 4.7, 0.16, 32, stone, 2), xf(0, 0.08, 0));
+  m.merge(cyl(3.6, 3.8, 0.12, 32, stone, 2), xf(0, 0.22, 0));
+  // 이중 고리 + 빛나는 안쪽 띠, 바깥 12개 룬 돌기(시계 눈금)
   m.merge(torus(3, 0.32, 48, 10, ringCol, 7), xf(0, 3.2, 0, 0, 1, 1, 1, Math.PI / 2));
-  m.merge(cyl(2.75, 2.75, 0.04, 40, [1, 1, 1], 12), xf(0, 3.2, -0.02, 0, 1, 1, 1, Math.PI / 2));
-  for (const s of [-1, 1]) { m.merge(cyl(0.45, 0.35, 1.2, 8, stone, 2), xf(s * 3.3, 0, 0)); m.merge(sphere(0.38, 10, ringCol, 5), xf(s * 3.3, 1.5, 0)); }
+  m.merge(torus(2.82, 0.07, 48, 6, ringCol, 5), xf(0, 3.2, 0, 0, 1, 1, 1, Math.PI / 2));
+  m.merge(torus(3.55, 0.1, 48, 6, ringCol, 7), xf(0, 3.2, 0, 0, 1, 1, 1, Math.PI / 2));
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2, r = 3.42;
+    m.merge(box(0.22, 0.5, 0.22, ringCol, k % 3 ? 7 : 5), xf(Math.cos(a) * r, 3.2 + Math.sin(a) * r, 0, 0, 1, 1, 1, 0));
+  }
+  // 소용돌이 면 (앞뒤로 두 장, 셰이더가 깊이감을 그림)
+  m.merge(cyl(2.75, 2.75, 0.04, 48, [1, 1, 1], 12), xf(0, 3.2, -0.02, 0, 1, 1, 1, Math.PI / 2));
+  // 양옆 오벨리스크 + 떠 있는 불빛 수정
+  for (const s of [-1, 1]) {
+    m.merge(cyl(0.5, 0.36, 2.6, 4, stone, 2), xf(s * 4.1, 0.2, 0, Math.PI / 4));
+    m.merge(cyl(0.36, 0.02, 0.7, 4, stone, 2), xf(s * 4.1, 2.8, 0, Math.PI / 4));
+    m.merge(sphere(0.3, 10, ringCol, 5), xf(s * 4.1, 4.0, 0));
+  }
   return m;
 }

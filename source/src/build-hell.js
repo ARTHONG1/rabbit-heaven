@@ -23,7 +23,7 @@ export function buildHell(quality = 1) {
   // ── 천국으로 가는 포털 (원뿔 바닥 가운데) ──
   const PO = W.PORTAL;
   add('portal', () => HM.portal([1.0, 0.85, 0.45], [0.95, 0.92, 0.88]), PO.x, H(PO.x, PO.z), PO.z, PO.ry, 1, 1, 0.5);
-  obstacle(PO.x - 3.3, PO.z, 0.6); obstacle(PO.x + 3.3, PO.z, 0.6);
+  obstacle(PO.x - 4.1, PO.z, 0.6); obstacle(PO.x + 4.1, PO.z, 0.6);
   // 원뿔 고리마다 붉은 등 (고리 k에 3+k개 — 등차)
   for (let k = 1; k < C.n; k += 2) {
     const r = C.r0 + C.dr * k - 1.2, cnt = 3 + k * 2;

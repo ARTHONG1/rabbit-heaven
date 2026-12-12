@@ -110,14 +110,25 @@ fn furCol(look: u32) -> vec3f {
     case 11u: { // 흑요석: 매끈한 검은 유리
       rough = 0.12; alb *= tint;
     }
-    case 12u: { // 포털: 다른 세계의 하늘이 소용돌이
+    case 12u: { // 포털: 다른 세계로 이어진 소용돌이 터널 (가까이 가면 더 강해짐)
       let q = lp.xy - vec2f(0.0, 3.2);
       let r = length(q) / 2.75;
-      let a = atan2(q.y, q.x) + F.cam.w * 0.8 - r * 5.0;
-      let sw = fbm2(vec2f(a * 1.6, r * 4.0 - F.cam.w * 0.6), 4);
-      var other = mix(vec3f(0.35, 0.6, 1.4), vec3f(1.8, 1.4, 0.9), sw); // 천국 쪽 (지옥에서 봄)
-      if (REALM < 0.5) { other = mix(vec3f(0.5, 0.05, 0.03), vec3f(3.0, 0.9, 0.2), sw); } // 지옥 쪽
-      emit = other * (0.6 + 0.6 * smoothstep(0.6, 0.0, r)) * (0.5 + 0.5 * sw);
+      let t = F.cam.w;
+      let near = smoothstep(14.0, 3.0, distance(F.player.xyz, i.wp));
+      // 터널 깊이: 1/r 로 안쪽이 끝없이 빨려 들어가는 느낌
+      let depth = 0.35 / max(r, 0.04) - t * (1.2 + near * 1.5);
+      let a = atan2(q.y, q.x) + t * 0.8 - r * 5.0;
+      let sw = fbm2(vec2f(a * 1.6, depth * 0.9), 4);
+      let rings = 0.5 + 0.5 * sin(depth * 6.2832);
+      var lo = vec3f(0.35, 0.6, 1.4); var hi = vec3f(1.9, 1.5, 0.95); // 천국 쪽 (지옥에서 봄)
+      if (REALM < 0.5) { lo = vec3f(0.5, 0.05, 0.03); hi = vec3f(3.2, 1.0, 0.25); } // 지옥 쪽
+      var other = mix(lo, hi, sw) * (0.55 + 0.45 * rings);
+      // 별빛/불씨 반짝임, 가장자리 에너지 띠, 중심 빛
+      let sp = vnoise(vec2f(a * 9.0, depth * 7.0));
+      other += hi * smoothstep(0.82, 0.95, sp) * 1.5;
+      let rim = smoothstep(0.78, 1.0, r) * (0.8 + 0.4 * sin(a * 6.0 - t * 4.0));
+      emit = other * (0.55 + 0.7 * smoothstep(0.6, 0.0, r)) * (0.55 + 0.45 * sw) * (1.0 + near * 0.8)
+           + hi * rim * (1.2 + near * 1.6);
       alb = vec3f(0.0); rough = 1.0;
     }
     default: { alb *= tint; }

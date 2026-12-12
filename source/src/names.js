@@ -1,18 +1,17 @@
-// 랜덤 닉네임: "형용사 + 이름" 32×32 = 1024가지. 코드(1–1024)만 보내므로 패킷 크기 그대로
-const ADJ = ['용감한', '깡충깡충', '반짝이는', '씩씩한', '졸린', '신난', '수줍은', '똑똑한',
-  '날쌘', '포근한', '명랑한', '엉뚱한', '느긋한', '행복한', '꼬마', '상냥한',
-  '재빠른', '궁금한', '다정한', '튼튼한', '말랑한', '빛나는', '배고픈', '노래하는',
-  '춤추는', '꿈꾸는', '웃는', '부지런한', '차분한', '든든한', '설레는', '동글동글'];
-const NOUN = ['당근', '별똥별', '구름', '보름달', '삼각형', '동그라미', '육각형', '분수',
-  '소수', '무지개', '솜사탕', '도토리', '꿀떡', '풍선', '나침반', '각도기',
-  '정육면체', '피라미드', '눈송이', '해바라기', '조약돌', '반딧불', '찐빵', '연필',
-  '자석', '돋보기', '종이배', '바람개비', '나선', '대칭', '거울', '물방울'];
-
-export const nickText = (code) => { const c = (code - 1) | 0; return c >= 0 && c < 1024 ? ADJ[c >> 5] + ' ' + NOUN[c & 31] : ''; };
-const KEY = 'rabbit-heaven-nick';
-const roll = () => 1 + ((Math.random() * 1024) | 0);
-export const NICK = { code: (() => { const v = Number(localStorage.getItem(KEY)); if (v >= 1 && v <= 1024) return v; const r = roll(); try { localStorage.setItem(KEY, r); } catch {} return r; })() };
-export function reroll() { NICK.code = roll(); try { localStorage.setItem(KEY, NICK.code); } catch {} return nickText(NICK.code); }
+// 닉네임 = 접속 번호: 처음 들어온 브라우저마다 공용 카운터를 1 올려 받은 번호 ("12번 토끼"), 브라우저에 저장
+const COUNTER = 'https://abacus.jasoncameron.dev/hit/arthong1-rabbit-heaven/visitors';
+const KEY = 'rabbit-heaven-no';
+export const nickText = (code) => (code > 0 ? code + '번 토끼' : '');
+export const NICK = { code: (() => { const v = Number(localStorage.getItem(KEY)); return v >= 1 && v < 1e7 ? v | 0 : 0; })() };
+// 번호가 없으면 받아 온다. 실패하면 이번 접속만 임시 번호(저장 안 함, 다음 접속에 다시 시도)
+export async function ensureNick() {
+  if (NICK.code) return NICK.code;
+  try {
+    const r = await fetch(COUNTER, { cache: 'no-store' }); const v = Number((await r.json()).value);
+    if (v >= 1 && v < 1e7) { NICK.code = v | 0; try { localStorage.setItem(KEY, NICK.code); } catch {} return NICK.code; }
+  } catch {}
+  NICK.code = 900000 + ((Math.random() * 99999) | 0); NICK.temp = true; return NICK.code;
+}
 
 // 머리 위 이름표: 미리 만든 div 풀을 카메라 행렬로 화면에 투영 (가까운 토끼만, 30m)
 const POOL = [];

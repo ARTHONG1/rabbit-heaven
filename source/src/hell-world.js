@@ -9,7 +9,7 @@ export const PLAZA = { x: -62, z: -30, r: 17, y: 5 };      // 주상절리 육�
 export const MIRROR = { x: 62, z: -56, r: 8, y: 3 };       // 업경대: 용암 못 위 흑요석 거울
 export const TOWER = { x: 4, z: -112, y: 9 };               // 불의 탑 + 정십이면체
 export const GATE = { x: -34, z: -76, ry: 0.9 };            // 시왕의 문
-export const BRIDGE = { x: 44, z0: 13, z1: -33, sag: 3.6, w: 2.6 }; // 현수선 사슬 다리
+export const BRIDGE = { x: 44, z0: -3, z1: -30.5, sag: 2.2, w: 2.6 }; // 현수선 사슬 다리
 export const PORTAL = { x: CONE.x, z: CONE.z, ry: Math.PI };
 export const SPAWN = { x: CONE.x, z: CONE.z - 5, ry: Math.PI };
 

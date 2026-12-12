@@ -40,7 +40,8 @@ function blocked(x, z) {
 }
 
 let g0 = 0;
-function ok(x, z) { if (blocked(x, z)) return false; const g = CUR.W.groundY(x, z); return g < g0 - 2 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
+// 이동 가능: 낭떠러지로는 내려가고, 0.45m 이하 턱은 넘고, 공중에선 토끼 높이 기준(점프로 넘기)
+function ok(x, z) { if (blocked(x, z)) return false; const g = CUR.W.groundY(x, z), b = Math.max(g0, P.y); return g < g0 - 2 || g - b < 0.45 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
 export function updatePlayer(dt) {
   if (CAM.free) return;
   let ix = 0, iz = 0;
@@ -49,6 +50,7 @@ export function updatePlayer(dt) {
   if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  if (P.lock) { ix = 0; iz = 0; } // 오목 창이 열려 있으면 멈춤
   const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
   let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
   const ml = Math.hypot(mx, mz);
@@ -76,7 +78,7 @@ export function updatePlayer(dt) {
   P.x = nx; P.z = nz;
   // 점프/중력
   const gy = CUR.W.groundY(P.x, P.z);
-  if (P.ground && keys.has('Space')) { P.vy = 6.2; P.ground = false; }
+  if (P.ground && keys.has('Space') && !P.lock) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기

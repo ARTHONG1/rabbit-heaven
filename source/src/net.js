@@ -1,6 +1,6 @@
 // 다른 접속자 토끼 동기화: 공개 MQTT(WebSocket) 중계, 가입·서버 불필요
 // - 위치는 80m 칸 단위 주제로 보내고, 내 주변 3×3 칸만 구독 (100명 이상이어도 가까운 토끼만 수신)
-// - 메시지 32바이트: id u32, x y z ry speed f32, look u32, nick u32(닉네임 코드 1–1024)
+// - 메시지 32바이트: id u32, x y z ry speed f32, look u32, nick u32(접속 번호)
 import { NICK } from './names.js';
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const BASE = 'arthong1/rabbit-heaven/v1';
@@ -26,6 +26,12 @@ let ws = null, bi = 0, pid = 1, subs = new Set(), rx = new Uint8Array(0), retry 
 const out = new ArrayBuffer(32), outF = new Float32Array(out), outU = new Uint32Array(out), outB = new Uint8Array(out);
 const byeB = new Uint8Array(4); new DataView(byeB.buffer).setUint32(0, NET.id, true);
 const byeTopic = str(BASE + '/bye');
+// 개인 수신함: 오목 신청·수락·수 등 짧은 JSON (내 id로 된 주제)
+const INB = te.encode(BASE + '/u/' + NET.id);
+let onMsg = null;
+export function onDirect(fn) { onMsg = fn; }
+export function sendDirect(id, obj) { obj.from = NET.id; send(pkt(0x30, str(BASE + '/u/' + id), te.encode(JSON.stringify(obj)))); }
+export const netOnline = () => !!(ws && ws.readyState === 1 && NET.state === '온라인');
 
 function connect() {
   const url = BROKERS[bi % BROKERS.length];
@@ -60,10 +66,18 @@ function onPacket(t, body) {
   if (type === 2) { // CONNACK
     if (body[1] !== 0) { ws.close(); return; }
     NET.state = '온라인'; retry = 1000;
-    send(pkt(0x82, u16(pid++), byeTopic, new Uint8Array([0])));
+    send(pkt(0x82, u16(pid++), byeTopic, new Uint8Array([0]), str(BASE + '/u/' + NET.id), new Uint8Array([1])));
     lastCells = ''; pubT = 0;
   } else if (type === 3) { // PUBLISH (QoS0)
     const tl = (body[0] << 8) | body[1];
+    let k = 0; if (tl === INB.length) for (; k < tl && body[2 + k] === INB[k]; k++);
+    const hasId = (t & 6) !== 0; // QoS1이면 패킷 id 2바이트
+    if (tl && k === tl) {
+      const pb = body.subarray(2 + tl + (hasId ? 2 : 0));
+      if (hasId) send(pkt(0x40, body.subarray(2 + tl, 4 + tl))); // PUBACK
+      try { const m = JSON.parse(new TextDecoder().decode(pb)); if (m && onMsg && m.from !== NET.id) onMsg(m); } catch {}
+      return;
+    }
     const p = body.subarray(2 + tl);
     const dv = new DataView(p.buffer, p.byteOffset, p.length);
     if (p.length === 4) { const id = dv.getUint32(0, true); for (const r of REMOTE) if (r.alive && r.id === id) r.alive = false; return; }
@@ -74,7 +88,7 @@ function onPacket(t, body) {
     let r = null, free = null, old = null;
     for (const q of REMOTE) { if (q.alive && q.id === id) { r = q; break; } if (!q.alive && !free) free = q; if (!old || q.seen < old.seen) old = q; }
     if (!r) { r = free || old; r.id = id; r.alive = true; r.fresh = true; }
-    r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; r.look = dv.getUint32(24, true) & 1023; r.nick = dv.getUint32(28, true) & 2047; r.seen = performance.now();
+    r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; r.look = dv.getUint32(24, true) & 1023; r.nick = dv.getUint32(28, true) % 10000000; r.seen = performance.now();
     if (r.fresh) { r.x = x; r.y = y; r.z = z; r.ry = ry; r.speed = sp; r.fresh = false; }
   }
 }

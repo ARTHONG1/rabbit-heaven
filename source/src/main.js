@@ -9,7 +9,8 @@ import { buildHell } from './build-hell.js';
 import { buildWorld } from './build-world.js';
 import { createRenderer, createRealm, useRealm } from './renderer.js';
 import { resize, drawFrame, vp } from './draw.js';
-import { NICK, nickText, reroll, createLabels, placeLabel, hideLabelsFrom } from './names.js';
+import { NICK, nickText, ensureNick, createLabels, placeLabel, hideLabelsFrom } from './names.js';
+import { initOmok, omokUpdate } from './omok.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
@@ -112,11 +113,11 @@ async function main() {
   };
   fit(); addEventListener('resize', fit);
   $('load').style.display = 'none';
-  // 내 닉네임: 처음 들어오면 랜덤, 주사위로 다시 뽑기 (브라우저에 저장)
+  // 내 닉네임: 접속 번호 (처음 한 번 공용 카운터에서 받아 저장)
   createLabels(MAXR + 1);
-  $('me-n').textContent = nickText(NICK.code);
-  $('me-r').onclick = (e) => { $('me-n').textContent = reroll(); e.currentTarget.blur(); }; // blur: Space가 버튼을 다시 누르지 않게
-  window.__R = R; window.__P = P; window.__CAM = CAM;
+  initOmok();
+  ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
+  window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET;
 
   // 비행 경로 (F): 뷰포인트를 부드럽게 잇는다
   let fly = -1, bench = null, hud = false;
@@ -158,6 +159,7 @@ async function main() {
     if (fly >= 0) { fly += dt; flyAt(fly); }
     updatePlayer(dt); portalCheck(dt); updateCamera(dt); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);
+    omokUpdate(now);
     let nr = 1;
     for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time); }

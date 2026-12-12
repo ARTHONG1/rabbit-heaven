@@ -65,8 +65,8 @@ export function buildWorld(quality = 1) {
   // ── 지옥으로 가는 포털 (달궁 섬 가장자리) ──
   const PO = W.PORTAL;
   add('portal', () => portal([1.0, 0.3, 0.1], [0.2, 0.17, 0.17]), PO.x, H(PO.x, PO.z), PO.z, PO.ry, 1, 1, 0.5);
-  obstacle(PO.x + Math.sin(PO.ry + Math.PI / 2) * 3.3, PO.z + Math.cos(PO.ry + Math.PI / 2) * 3.3, 0.6);
-  obstacle(PO.x - Math.sin(PO.ry + Math.PI / 2) * 3.3, PO.z - Math.cos(PO.ry + Math.PI / 2) * 3.3, 0.6);
+  obstacle(PO.x + Math.sin(PO.ry + Math.PI / 2) * 3.3, PO.z + Math.cos(PO.ry + Math.PI / 2) * 4.1, 0.6);
+  obstacle(PO.x - Math.sin(PO.ry + Math.PI / 2) * 3.3, PO.z - Math.cos(PO.ry + Math.PI / 2) * 4.1, 0.6);
 
   // ── 나선 꽃밭: 해바라기 배열 (황금각) ──
   const golden = Math.PI * (3 - Math.sqrt(5));
