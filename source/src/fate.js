@@ -20,7 +20,7 @@ export function gameOut() {
   if (document.getElementById('out')) return;
   P.lock = true; P.lock2 = true; P.out = true;
   netStop();
-  for (const id of ['ok', 'gg', 'ok-near', 'gg-btn']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; }
+  for (const id of ['ok', 'gg', 'ok-near', 'gg-btn', 'ms', 'ms-near']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; }
   const d = document.createElement('div'); d.id = 'out';
   d.style.cssText = 'position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:radial-gradient(circle,#1a1d22ee 0%,#000000f6 75%);color:#eee;text-align:center;font-family:system-ui,sans-serif';
   d.innerHTML = `<div><div style="font-size:72px;font-weight:900;letter-spacing:6px;color:#ff4a3a;text-shadow:0 0 30px #ff2a1a88">GAME OUT</div>

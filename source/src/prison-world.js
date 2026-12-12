@@ -11,6 +11,7 @@ export const CORE = 5;                                    // 가운데 감시탑
 export const COURT = { x: 0, z: -28, w: 15, d: 26 };      // 농구장
 export const FLOODS = [0, 1, 2, 3, 4, 5].map((i) => [Math.sin(i * Math.PI / 3 + 0.5) * 34, Math.cos(i * Math.PI / 3 + 0.5) * 34]);
 export const TOWERS = [0, 1, 2, 3].map((i) => [Math.sin(i * Math.PI / 2 + Math.PI / 4) * (RING + 7), Math.cos(i * Math.PI / 2 + Math.PI / 4) * (RING + 7)]);
+export const TABLET = { x: Math.sin(2.55) * 49, z: Math.cos(2.55) * 49 }; // 히든 마방진 석판 (울타리 구석, 드럼통 뒤)
 export const PORTAL = { x: 9999, z: 9999, ry: 0 };            // 유배지에는 나가는 포털이 없다 (이겨야만 탈출)
 export const ARRIVE = { x: 0, z: 24, ry: Math.PI };           // 도착: 감시탑을 바라봄
 export const SPAWN = ARRIVE;

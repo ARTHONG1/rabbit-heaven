@@ -1,4 +1,5 @@
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
+import { initMagic } from './magic.js';
 import { initGPU, device } from './gpu.js';
 import * as HW from './heaven-world.js';
 import { CUR } from './realm.js';
@@ -144,6 +145,7 @@ async function main() {
   createLabels(MAXR + 1);
   initOmok();
   initGugu(() => P.lock || P.out); // 오목 중에는 열지 않음
+  initMagic(); // 유배지 히든 마방진
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET;
 

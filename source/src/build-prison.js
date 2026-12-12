@@ -42,6 +42,10 @@ export function buildPrison(quality = 1) {
     }
   }
 
+  // 히든 마방진 석판: 울타리 구석에 비스듬히 선 돌판, 보랏빛 3×3 홈이 은은하게 빛남
+  const T = W.TABLET;
+  add('tablet', tabletMesh, T.x, Y, T.z, Math.atan2(-T.x, -T.z), 1, 1, 0.5);
+  W.OBSTACLES.push([T.x, T.z, 0.7]);
   // ── 운동장: 농구 골대, 벤치, 투광등, 드럼통 ──
   const C = W.COURT;
   for (const s of [-1, 1]) add('hoop', hoopMesh, C.x, Y, C.z + s * (C.d / 2 - 0.6), s > 0 ? Math.PI : 0, 1, 1, R());
@@ -161,5 +165,12 @@ function floodLight() {
   m.merge(cyl(0.12, 0.09, 8, 6, STEEL, 7), xf(0, 0, 0));
   m.merge(box(1.6, 0.1, 0.1, STEEL, 7), xf(0, 7.9, 0));
   for (const s of [-1, 1]) m.merge(box(0.5, 0.4, 0.15, LAMP, 5), xf(s * 0.55, 7.6, 0.12));
+  return m;
+}
+function tabletMesh() {
+  const m = new Mesh();
+  m.merge(box(1.6, 0.25, 0.9, [0.2, 0.2, 0.22], 2), xf(0, 0, 0));
+  m.merge(box(1.3, 1.6, 0.25, [0.28, 0.27, 0.3], 2), xf(0, 0.2, 0, 0, 1, 1, 1, -0.15));
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m.merge(box(0.28, 0.28, 0.05, [0.7, 0.45, 1.0], 5), xf(-0.36 + c * 0.36, 0.55 + r * 0.36, 0.08 + r * 0.05, 0, 1, 1, 1, -0.15));
   return m;
 }
