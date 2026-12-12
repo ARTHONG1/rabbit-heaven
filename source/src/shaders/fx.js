@@ -63,8 +63,22 @@ struct VO {
     wp = c + (rt * rq.x + up * rq.y) * s * 1.6;
     o.tint = select(vec3f(1.0, 0.70, 0.80), vec3f(2.4, 2.0, 1.3), isMote);
     if (REALM > 0.5) { o.tint = select(vec3f(0.22, 0.20, 0.20), vec3f(3.0, 0.9, 0.2), isMote || h1 > 0.5); } // 재·불티
-    if (REALM > 1.5) { o.tint = vec3f(0.35, 0.4, 0.48); } // 유배지: 차가운 빗방울·먼지
     o.kind = select(2.0, 3.0, isMote);
+    if (REALM > 1.5) { // 유배지: 카메라 주변 22m 상자 안에서 비스듬히 빠르게 떨어지는 빗줄기
+      let B = 22.0;
+      var rp = vec3f(h1 * B, fract(h3 - t * (1.3 + 0.4 * h2)) * 14.0, h2 * B);
+      rp.x = F.cam.x + (fract((rp.x - F.cam.x) / B) - 0.5) * B;
+      rp.z = F.cam.z + (fract((rp.z - F.cam.z) / B) - 0.5) * B;
+      rp.y += F.cam.y - 6.0;
+      let slant = vec3f(0.12, -1.0, 0.05);
+      let fw = normalize(rp - F.cam.xyz);
+      let rt2 = normalize(cross(fw, slant));
+      wp = rp + rt2 * (q.x - 0.5) * 0.025 + slant * (q.y - 0.5) * 0.75;
+      // 투광등 근처 빗줄기는 주황빛으로 반짝임
+      let r = length(rp.xz);
+      o.tint = mix(vec3f(0.35, 0.4, 0.5), vec3f(1.6, 0.8, 0.3), smoothstep(16.0, 34.0, r) * smoothstep(48.0, 36.0, r)) * (0.5 + h2);
+      o.kind = 4.0;
+    }
   }
   o.wp = wp;
   o.pos = F.vp * vec4f(wp, 1.0);
@@ -92,6 +106,11 @@ struct VO {
     if (REALM > 0.5) { c = vec3f(2.2, 0.6, 0.12) * a * (0.6 + 0.4 * fbm2(vec2f(i.uv.x * 4.0, i.uv.y * 6.0 - t * 2.5), 3)); } // 불기둥
     if (REALM > 1.5) { c = vec3f(0.9, 0.92, 1.0) * a * 0.45 * (0.7 + 0.3 * sin(t * 3.0 + i.uv.y * 20.0)); } // 탐조등 빛
     return vec4f(c, 0.0);
+  }
+  if (i.kind > 3.5) { // 빗줄기: 위아래 끝이 흐려지는 가는 선 (가산)
+    let a = smoothstep(0.0, 0.3, i.uv.y) * smoothstep(1.0, 0.6, i.uv.y) * (1.0 - abs(i.uv.x - 0.5) * 2.0);
+    let fade = smoothstep(22.0, 4.0, distance(i.wp, F.cam.xyz));
+    return vec4f(i.tint * a * 0.22 * fade, 0.0);
   }
   let d = (i.uv - 0.5) * 2.0;
   let r2 = dot(d, d);

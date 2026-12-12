@@ -71,6 +71,20 @@ fn furCol(look: u32) -> vec3f {
       let moss = smoothstep(0.5, 0.9, n.y + 0.4 * fbm2(i.wp.xz * 1.7, 3));
       alb = mix(alb, vec3f(0.98, 0.86, 0.62), moss * 0.25); // 금빛 먼지
       rough = 0.45;
+      if (REALM > 1.5) { // 유배지 콘크리트: 거푸집 줄, 볼트 구멍, 빗물 자국, 밑동 때, 관공서 투톤 페인트
+        let wy = i.wp.y;
+        let u = i.wp.x + i.wp.z;
+        let board = smoothstep(0.03, 0.0, abs(fract(wy / 1.2) - 0.5) - 0.47);
+        let tie = smoothstep(0.05, 0.03, length(vec2f(fract(u / 1.2) - 0.5, fract(wy / 1.2 + 0.5) - 0.5)));
+        let streak = smoothstep(0.4, 0.8, vnoise(vec2f(u * 3.0, wy * 0.15 + i.seed * 5.0))) * (1.0 - abs(n.y));
+        let grime = smoothstep(1.6, 0.0, wy - 2.0);
+        var base = vec3f(0.44, 0.43, 0.41) * (0.85 + 0.3 * st);
+        let paint = step(wy, 3.2) * step(0.5, 1.0 - abs(n.y));
+        base = mix(base, vec3f(0.22, 0.29, 0.25) * (0.9 + 0.2 * st), paint * smoothstep(0.3, 0.5, vnoise(vec2f(u, wy) * 4.0) + 0.3));
+        base = mix(base, vec3f(0.62, 0.55, 0.2), smoothstep(0.06, 0.0, abs(wy - 3.25)) * (1.0 - abs(n.y)));
+        alb = i.c / 0.45 * base * (1.0 - 0.35 * board - 0.6 * tie) * (1.0 - 0.45 * streak) * (1.0 - 0.4 * grime);
+        rough = 0.9 - 0.4 * grime;
+      }
     }
     case 3u: { // 잎
       alb *= tint * (0.75 + 0.5 * vnoise(i.wp.xz * 2.0 + i.wp.y));
@@ -94,6 +108,12 @@ fn furCol(look: u32) -> vec3f {
     case 7u: { // 황동
       rough = 0.28;
       alb *= 0.85 + 0.2 * fbm2(lp.xz * 4.0 + lp.y, 3);
+      if (REALM > 1.5) { // 유배지: 칠이 벗겨진 쇠 — 녹이 아래·이음새부터 번짐
+        let rn = fbm2(vec2f(i.wp.x + i.wp.z, i.wp.y) * 2.3 + i.seed * 3.0, 4);
+        let rust = smoothstep(0.55, 0.75, rn + smoothstep(3.0, 0.0, i.wp.y - 2.0) * 0.2);
+        alb = mix(alb, vec3f(0.3, 0.14, 0.07) * (0.7 + 0.6 * vnoise(i.wp.xz * 20.0 + i.wp.y * 9.0)), rust);
+        rough = mix(0.45, 0.95, rust);
+      }
     }
     case 8u: { // 꽃잎
       sss = 1.0; rough = 0.5; alb *= tint;
@@ -109,6 +129,10 @@ fn furCol(look: u32) -> vec3f {
     }
     case 11u: { // 흑요석: 매끈한 검은 유리
       rough = 0.12; alb *= tint;
+      if (REALM > 1.5) { // 감시탑 유리: 안쪽 형광등이 비침 + 칸막이
+        let pane = step(0.06, abs(fract((i.wp.x - i.wp.z) * 0.6) - 0.5));
+        emit = vec3f(0.55, 0.75, 0.7) * 0.35 * pane * (0.8 + 0.2 * vnoise(i.wp.xz * 0.7 + i.wp.y));
+      }
     }
     case 12u: { // 포털: 다른 세계로 이어진 소용돌이 터널 (가까이 가면 더 강해짐)
       let q = lp.xy - vec2f(0.0, 3.2);
@@ -131,6 +155,12 @@ fn furCol(look: u32) -> vec3f {
            + hi * rim * (1.2 + near * 1.6);
       alb = vec3f(0.0); rough = 1.0;
     }
+    case 13u: { // 철망: 마름모 격자만 남기고 구멍은 버림
+      let u = vec2f(i.wp.x + i.wp.z, i.wp.y) * 6.0;
+      let d = abs(fract(vec2f(u.x + u.y, u.x - u.y) * 0.5) - 0.5);
+      if (min(d.x, d.y) > 0.09) { discard; }
+      rough = 0.4;
+    }
     default: { alb *= tint; }
   }
   var c = shade(alb, n, i.wp, rough, ao, sss);
@@ -138,7 +168,7 @@ fn furCol(look: u32) -> vec3f {
     // 금속 반사: 하늘 반사
     let v = normalize(i.wp - F.cam.xyz);
     let r = reflect(v, n);
-    c = c * 0.5 + alb * skyColor(r) * 0.6;
+    c = c * select(0.5, 0.85, REALM > 1.5) + alb * skyColor(r) * select(0.6, 0.25, REALM > 1.5);
   }
   c += emit;
   c = applyFog(c, i.wp);

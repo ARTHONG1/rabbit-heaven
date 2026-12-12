@@ -50,11 +50,11 @@ export const HELL_VIEWS = [
 // 유배지 뷰포인트
 export const EXILE_VIEWS = [
   [[0, 6, 40], [0, 8, 0]],                 // 1 운동장에서 가운데 감시탑
-  [[-30, 4, -20], [-46, 4, -30]],          // 2 감방 창살
+  [[-28, 5, -14], [-46, 5, -28]],          // 2 감방동
   [[0, 40, 75], [0, 0, 0]],                // 3 둥근 쇠창살 울타리 전체
   [[40, 4, 22], [52, 7, 28]],              // 4 쇠창살 울타리
   [[0, 3, -12], [0, 3, -28]],              // 5 농구장
-  [[0, 90, 110], [0, 0, 0]],               // 6 바다 위 감옥섬
+  [[20, 55, 95], [0, 0, 0]],                // 6 바다 위 감옥섬
 ];
 
 async function main() {
@@ -93,9 +93,9 @@ async function main() {
     if (R.realms.exile) return R.realms.exile;
     PW.bakeHeights();
     const SL = { name: 'exile', common: BASE + PRISON, alb: PRISON_ALB };
-    const K = createRealm(R, PW, buildPrison(q), SL);
+    const K = createRealm(R, PW, buildPrison(Q.tier === 0 ? Math.min(q, 0.6) : q), SL); // 가벼움: 감방 1층, 소품 적게
     K.grass = [];
-    createFX(R, K, TIERS[3].petals, SL);
+    createFX(R, K, TIERS[3].petals * 2, SL);
     return (R.realms.exile = K);
   };
   const LABEL = { heaven: '☁️ 천국도', hell: '🔥 지옥도', exile: '⛓️ 유배지' };
@@ -106,7 +106,7 @@ async function main() {
     warpEl.style.opacity = 1;
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
     const K = to === 'hell' ? ensureHell() : to === 'exile' ? ensureExile() : R.realms.heaven;
-    CUR.W = K.W; useRealm(R, K); netRealm(to);
+    CUR.W = K.W; useRealm(R, K); netRealm(to); applyTier();
     const T = K.W.ARRIVE ? { ...K.W.ARRIVE, ry: K.W.ARRIVE.ry } : K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = K.W.ARRIVE ? 0 : 9;
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
@@ -129,7 +129,7 @@ async function main() {
     side = s;
   };
   Q.tier = guessTier(gpu.info); Q.scale = TIERS[Q.tier].scale;
-  const applyTier = () => { const T = TIERS[Q.tier]; R.petalN = T.petals; R.quality = T.far; R.grassLayers = Q.tier === 0 ? 1 : 2; };
+  const applyTier = () => { const T = TIERS[Q.tier]; R.petalN = CUR.W.NAME === 'exile' ? T.petals * 2 : T.petals; R.quality = T.far; R.grassLayers = Q.tier === 0 ? 1 : 2; };
   applyTier();
   setupTiming(R, device, gpu.feats.includes('timestamp-query'));
   initPlayer(R, canvas);
