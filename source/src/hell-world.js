@@ -11,7 +11,8 @@ export const TOWER = { x: 4, z: -112, y: 9 };               // 불의 탑 + 정�
 export const GATE = { x: -34, z: -76, ry: 0.9 };            // 시왕의 문
 export const BRIDGE = { x: 44, z0: -3, z1: -30.5, sag: 2.2, w: 2.6 }; // 현수선 사슬 다리
 export const PORTAL = { x: CONE.x, z: CONE.z, ry: Math.PI };
-export const SPAWN = { x: CONE.x, z: CONE.z - 5, ry: Math.PI };
+export const SPAWN = { x: CONE.x, z: CONE.z - 9, ry: Math.PI }; // 포털로 처음 들어온 자리와 같음
+export const FALL_Y = LAVA_Y - 0.3; // 용암에 닿자마자 시작 자리로
 
 export const ISLANDS = [
   [0, 40, 54, 48], [-62, -30, 30, 28], [62, -54, 30, 30], [4, -112, 34, 30], [-40, -96, 18, 16], [76, 54, 18, 16],

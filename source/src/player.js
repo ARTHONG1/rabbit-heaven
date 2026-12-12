@@ -84,10 +84,12 @@ export function updatePlayer(dt) {
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
   else P.ground = false;
   // 구름바다(천국)·용암(지옥)으로 떨어지면 세계의 복귀 지점으로
-  if (P.y < CUR.W.FLOOR_Y - 4) {
+  if (P.y < (CUR.W.FALL_Y ?? CUR.W.FLOOR_Y - 4)) {
     const S = CUR.W.SPAWN;
     P.fade = 1; P.x = S.x; P.z = S.z; P.vy = 0; P.speed = 0; P.ry = S.ry;
     P.y = CUR.W.groundY(P.x, P.z) + 3; P.ground = false;
+    CAM.yaw = S.ry + Math.PI; P.falls = (P.falls || 0) + 1; // 떨어진 횟수(알림·테스트용)
+    const t = document.getElementById('toast'); if (t) { t.textContent = CUR.W.NAME === 'hell' ? '🔥 용암에 빠졌어요! 지옥도 시작 자리로 돌아와요' : '☁️ 구름 아래로 떨어졌어요! 시작 자리로 돌아와요'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2200); }
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
   // 걷는 동안 깡충 위상
