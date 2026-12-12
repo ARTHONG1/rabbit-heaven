@@ -147,7 +147,7 @@ async function main() {
   initGugu(() => P.lock || P.out); // 오목 중에는 열지 않음
   initMagic(); // 유배지 히든 마방진
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
-  window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET;
+  window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET; window.__REMOTE = REMOTE;
 
   // 비행 경로 (F): 뷰포인트를 부드럽게 잇는다
   let fly = -1, bench = null, hud = false;
@@ -195,7 +195,7 @@ async function main() {
     for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time); }
     setRabbitCount(nr);
-    if (now - netT > 500) { netT = now; $('net').textContent = NET.state === '온라인' ? `🐰 주변 친구 ${NET.count}` : NET.state; }
+    if (now - netT > 500) { netT = now; $('net').textContent = NET.state === '온라인' ? (NET.room ? `🐰 ${NET.room}번 방 · 친구 ${NET.count}` : '🐰 빈자리 찾는 중…') : NET.state; }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
     for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영

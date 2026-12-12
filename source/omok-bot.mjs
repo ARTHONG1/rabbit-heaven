@@ -19,7 +19,7 @@ ws.onmessage = (e) => {
     const iv = setInterval(() => {
       const a = new ArrayBuffer(32), f = new Float32Array(a), u = new Uint32Array(a);
       u[0] = id; f[1] = X; f[2] = Y; f[3] = Z; f[4] = 0; f[5] = 0; u[6] = 21; u[7] = NICKNO;
-      ws.send(pkt(0x30, str(`${BASE}${process.env.REALM ? "/" + process.env.REALM : ""}/c/${Math.floor(X / CELL)}_${Math.floor(Z / CELL)}`), new Uint8Array(a)));
+      ws.send(pkt(0x30, str('arthong1/rh2/' + ({ heaven: 'h', hell: 'l' }[process.env.REALM] || 'x') + (process.env.ROOM || 1)), new Uint8Array(a)));
       if (game) dm(game.op, { t: 'hb', g: game.g, m: game.m });
       if (game && game.kind === 'gugu' && process.env.SCORE) dm(game.op, { t: 'sc', g: game.g, v: Number(process.env.SCORE) });
       if ((Date.now() - t0) / 1000 > SEC) { clearInterval(iv); ws.close(); console.log('omok bot done'); }
