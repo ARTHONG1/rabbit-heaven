@@ -48,12 +48,12 @@ export const HELL_VIEWS = [
 ];
 // 유배지 뷰포인트
 export const EXILE_VIEWS = [
-  [[0, 8, 30], [0, 4, -36]],               // 1 운동장에서 감방동
-  [[-20, 5, -14], [-38, 4, 0]],            // 2 서쪽 감방 창살
-  [[30, 22, 40], [-10, 2, -10]],           // 3 감시탑 높이에서 내려다봄
-  [[0, 4, 30], [0, 5, 46]],                // 4 닫힌 정문
-  [[8, 3, 0], [8, 3, 14]],                 // 5 농구장
-  [[0, 70, 90], [0, 0, 0]],                // 6 바다 위 감옥섬
+  [[0, 6, 40], [0, 8, 0]],                 // 1 운동장에서 가운데 감시탑
+  [[-30, 4, -20], [-46, 4, -30]],          // 2 감방 창살
+  [[0, 40, 75], [0, 0, 0]],                // 3 둥근 쇠창살 울타리 전체
+  [[40, 4, 22], [52, 7, 28]],              // 4 쇠창살 울타리
+  [[0, 3, -12], [0, 3, -28]],              // 5 농구장
+  [[0, 90, 110], [0, 0, 0]],               // 6 바다 위 감옥섬
 ];
 
 async function main() {
@@ -99,11 +99,11 @@ async function main() {
   };
   const LABEL = { heaven: '☁️ 천국도', hell: '🔥 지옥도', exile: '⛓️ 유배지' };
   // 포털 통과: 전환 화면 → (필요하면 지옥 생성) → 상대 포털 앞에 바깥을 보고 등장
-  const warp = async (to) => {
+  const warp = async (to, first) => {
     if (warping) return; warping = true;
     warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
     warpEl.style.opacity = 1;
-    await new Promise((r) => setTimeout(r, 480));
+    await new Promise((r) => setTimeout(r, first ? 0 : 480));
     const K = to === 'hell' ? ensureHell() : to === 'exile' ? ensureExile() : R.realms.heaven;
     CUR.W = K.W; useRealm(R, K); netRealm(to);
     const T = K.W.ARRIVE ? { ...K.W.ARRIVE, ry: K.W.ARRIVE.ry } : K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = K.W.ARRIVE ? 0 : 9;
@@ -121,7 +121,10 @@ async function main() {
     const T = CUR.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry);
     const dx = P.x - T.x, dz = P.z - T.z, along = dx * nx + dz * nz, lat = Math.abs(-dx * nz + dz * nx);
     const s = lat < 2.6 && Math.abs(along) < 3 ? Math.sign(along) : 0; // 고리 앞(+)·뒤(-)
-    if (s && side && s !== side) warp(CUR.W.NAME === 'hell' ? 'heaven' : 'hell');
+    if (s && side && s !== side) { // 천국→지옥은 열려 있고, 지옥→천국은 게임에서 이겨야만
+      if (CUR.W.NAME === 'heaven') warp('hell');
+      else { const t = $('toast'); if (t) { t.textContent = '🔒 포털이 잠겨 있어요! 게임에서 이겨야 천국도로 올라갈 수 있어요'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2600); } }
+    }
     side = s;
   };
   Q.tier = guessTier(gpu.info); Q.scale = TIERS[Q.tier].scale;
@@ -149,7 +152,6 @@ async function main() {
   addEventListener('keydown', (e) => {
     const n = Number(e.key);
     if (n >= 1 && n <= VIEWS.length) setView(n - 1);
-    if (e.code === 'KeyG' && CUR.W.NAME !== 'exile') warp(CUR.W.NAME === 'hell' ? 'heaven' : 'hell');
     if (e.code === 'Digit0') CAM.free = false;
     if (e.code === 'KeyH') { hud = !hud; $('hud').style.display = hud ? 'block' : 'none'; }
     if (e.code === 'KeyF') { fly = fly < 0 ? 0 : -1; CAM.free = fly >= 0; }
@@ -176,6 +178,8 @@ async function main() {
   };
 
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
+  // 모든 토끼는 유배지에서 시작한다 (이겨서 지옥도 → 천국도로 올라가기)
+  await warp('exile', true);
   startNet();
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;

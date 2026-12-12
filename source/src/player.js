@@ -85,6 +85,13 @@ export function updatePlayer(dt) {
   else P.ground = false;
   // 구름바다(천국)·용암(지옥)으로 떨어지면 세계의 복귀 지점으로
   if (P.y < (CUR.W.FALL_Y ?? CUR.W.FLOOR_Y - 4)) {
+    // 천국도에서 떨어지면 지옥도로, 지옥도에서 떨어지면 유배지로 (유배지는 쇠창살 안이라 떨어질 곳이 없다)
+    const DOWN = { heaven: 'hell', hell: 'exile' }[CUR.W.NAME];
+    if (DOWN && window.__warp && !P.out) {
+      P.vy = 0; P.y = CUR.W.FLOOR_Y; P.falls = (P.falls || 0) + 1;
+      const t = document.getElementById('toast'); if (t) { t.textContent = DOWN === 'hell' ? '🔥 천국도에서 떨어졌어요! 지옥도로 추락…' : '⛓️ 지옥도에서 떨어졌어요! 유배지로 끌려가요…'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2600); }
+      window.__warp(DOWN); return;
+    }
     const S = CUR.W.SPAWN;
     P.fade = 1; P.x = S.x; P.z = S.z; P.vy = 0; P.speed = 0; P.ry = S.ry;
     P.y = CUR.W.groundY(P.x, P.z) + 3; P.ground = false;

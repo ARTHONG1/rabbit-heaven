@@ -72,12 +72,8 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   c += albedo * mix(vec3f(0.035, 0.04, 0.05), vec3f(0.07, 0.09, 0.14), n.y * 0.5 + 0.5) * ao;
   // 투광등 5개가 만드는 나트륨등 웅덩이 (밝은 곳과 어두운 곳의 대비)
   var pool = 0.0;
-  pool += 1.0 / (1.0 + dot(wp.xz - vec2f(-24.0, -20.0), wp.xz - vec2f(-24.0, -20.0)) * 0.006);
-  pool += 1.0 / (1.0 + dot(wp.xz - vec2f(24.0, -20.0), wp.xz - vec2f(24.0, -20.0)) * 0.006);
-  pool += 1.0 / (1.0 + dot(wp.xz - vec2f(-24.0, 34.0), wp.xz - vec2f(-24.0, 34.0)) * 0.006);
-  pool += 1.0 / (1.0 + dot(wp.xz - vec2f(24.0, 34.0), wp.xz - vec2f(24.0, 34.0)) * 0.006);
-  pool += 1.0 / (1.0 + dot(wp.xz - vec2f(0.0, -22.0), wp.xz - vec2f(0.0, -22.0)) * 0.006);
-  let inside = smoothstep(50.0, 44.0, max(abs(wp.x), abs(wp.z)));
+  for (var k = 0; k < 6; k++) { let a = 0.5 + f32(k) * 1.0471976; let q = wp.xz - vec2f(sin(a), cos(a)) * 34.0; pool += 1.0 / (1.0 + dot(q, q) * 0.006); }
+  let inside = smoothstep(58.0, 52.0, length(wp.xz));
   c += albedo * vec3f(1.0, 0.55, 0.2) * (0.05 + 0.55 * min(pool, 1.4)) * inside * (0.35 + 0.65 * max(n.y, 0.0)) * ao;
   // 탐조등 원이 운동장을 훑고 지나감
   let t = F.cam.w * 0.3;

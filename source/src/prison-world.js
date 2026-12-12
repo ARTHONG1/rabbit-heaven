@@ -1,30 +1,29 @@
-// 유배지: 밤바다 위 바위섬의 감옥. 높은 콘크리트 담, 철조망, 감시탑, 쇠창살 감방 (천국·지옥과 같은 API)
+// 유배지: 밤바다 위 바위섬의 둥근 감옥. 넓은 원형 운동장을 높은 쇠창살 울타리가 빙 둘러싸고,
+// 가운데에는 사방을 감시하는 원형 감시탑(판옵티콘)이 있다. (천국·지옥과 같은 API)
 import { fbm, smooth, clamp, mix } from './math.js';
 
 export const NAME = 'exile', WORLD = 180;
 export const SEA_Y = -14, FLOOR_Y = SEA_Y, CLOUD_Y = SEA_Y, UNDER_Y = -30, GRASS_MIN = 1e9;
-export const WALL = 46;                                   // 바깥 담 (정사각형 반폭)
+export const RING = 54;                                   // 쇠창살 울타리 반지름 (원 둘레 ≈ 339m)
+export const WALL = RING;                                 // (옛 이름 호환)
 export const YARD_Y = 2;                                  // 운동장 높이
-export const CELLS_N = { x0: -38, x1: 38, z0: -44, z1: -28 }; // 북쪽 감방동 (창살이 z1 쪽 운동장을 봄)
-export const CELLS_W = { x0: -44, x1: -30, z0: -20, z1: 22 }; // 서쪽 감방동 (창살이 x1 쪽)
-export const HALL = { x0: 28, x1: 44, z0: -20, z1: 8 };       // 동쪽 식당·관리동
-export const COURT = { x: 8, z: 8, w: 15, d: 26 };            // 농구장 (운동장 가운데)
-export const GATE = { x: 0, z: WALL };                         // 남쪽 정문 (닫힘)
-export const TOWERS = [[-WALL + 2, -WALL + 2], [WALL - 2, -WALL + 2], [-WALL + 2, WALL - 2], [WALL - 2, WALL - 2]];
-export const PORTAL = { x: 9999, z: 9999, ry: 0 };            // 유배지에는 나가는 포털이 없다
-export const ARRIVE = { x: 0, z: 22, ry: Math.PI };           // 도착: 운동장 남쪽, 감방동을 봄
+export const CORE = 5;                                    // 가운데 감시탑 반지름
+export const COURT = { x: 0, z: -28, w: 15, d: 26 };      // 농구장
+export const FLOODS = [0, 1, 2, 3, 4, 5].map((i) => [Math.sin(i * Math.PI / 3 + 0.5) * 34, Math.cos(i * Math.PI / 3 + 0.5) * 34]);
+export const TOWERS = [0, 1, 2, 3].map((i) => [Math.sin(i * Math.PI / 2 + Math.PI / 4) * (RING + 7), Math.cos(i * Math.PI / 2 + Math.PI / 4) * (RING + 7)]);
+export const PORTAL = { x: 9999, z: 9999, ry: 0 };            // 유배지에는 나가는 포털이 없다 (이겨야만 탈출)
+export const ARRIVE = { x: 0, z: 24, ry: Math.PI };           // 도착: 감시탑을 바라봄
 export const SPAWN = ARRIVE;
-export const ISLANDS = [[0, 0, 62, 62]];
+export const ISLANDS = [[0, 0, 74, 74]];
 
-const inRect = (x, z, r, pad = 0) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
 export function land(x, z) {
-  const d = Math.max(Math.abs(x), Math.abs(z)) / 62 + 0.12 * (fbm(x / 17, z / 17, 3) - 0.5);
+  const d = Math.hypot(x, z) / 74 + 0.1 * (fbm(x / 17, z / 17, 3) - 0.5);
   return smooth(1.0, 0.9, d);
 }
 export function heightExact(x, z) {
-  const m = Math.max(Math.abs(x), Math.abs(z));
-  const rock = YARD_Y + 1.5 * fbm(x / 9, z / 9, 3) - 0.5 + 3 * smooth(WALL + 4, 60, m) * fbm(x / 20 + 3, z / 20, 3);
-  const h = mix(rock, YARD_Y, smooth(WALL + 5, WALL + 1, m));
+  const r = Math.hypot(x, z);
+  const rock = YARD_Y + 1.5 * fbm(x / 9, z / 9, 3) - 0.5 + 3 * smooth(RING + 4, 70, r) * fbm(x / 20 + 3, z / 20, 3);
+  const h = mix(rock, YARD_Y, smooth(RING + 5, RING + 1, r));
   const L = land(x, z);
   return L >= 0.999 ? h : mix(UNDER_Y + 5 * fbm(x / 9, z / 9, 2), h, smooth(0.0, 0.35, L));
 }
@@ -44,29 +43,27 @@ export function height(x, z) {
 export const groundY = height;
 export const onBridge = () => -1;
 export const pathDist = () => 99;
-// 표면 마스크: [운동장 콘크리트, 농구장 선, 감방동 바닥, 0]
+// 표면 마스크: [운동장 콘크리트, 흰 선(농구장·감시탑 둘레 원), 감시탑 바닥, 0]
 export function surfaceMask(x, z) {
-  const m = Math.max(Math.abs(x), Math.abs(z));
-  const yard = smooth(WALL + 1.5, WALL, m);
+  const r = Math.hypot(x, z);
+  const yard = smooth(RING + 3, RING + 1, r);
   const cx = Math.abs(x - COURT.x), cz = Math.abs(z - COURT.z), hw = COURT.w / 2, hd = COURT.d / 2;
   const edge = Math.min(Math.abs(cx - hw), cx < hw + 0.1 ? Math.abs(cz - hd) : 9, cx < hw ? Math.abs(cz) : 9, Math.abs(Math.hypot(cx, cz) - 3));
   const court = cx < hw + 0.2 && cz < hd + 0.2 ? smooth(0.12, 0.04, edge) : 0;
-  const floor = inRect(x, z, CELLS_N, 0.5) || inRect(x, z, CELLS_W, 0.5) || inRect(x, z, HALL, 0.5) ? 1 : 0;
-  return [yard, court, floor, 0];
+  const ring = smooth(0.14, 0.05, Math.abs(r - (CORE + 4))) + smooth(0.14, 0.05, Math.abs(r - (RING - 3))); // 접근 금지선 두 줄
+  return [yard, Math.max(court, ring), r < CORE + 0.6 ? 1 : 0, 0];
 }
-// 담 밖과 건물 안으로는 못 간다 (감방은 창살 밖에서 들여다보기만)
+// 둥근 쇠창살 밖과 가운데 감시탑 안으로는 못 간다
 export function blocked(x, z) {
-  if (Math.abs(x) > WALL - 1.2 || Math.abs(z) > WALL - 1.2) return true;
-  if (inRect(x, z, CELLS_N, 0.6) || inRect(x, z, CELLS_W, 0.6) || inRect(x, z, HALL, 0.6)) return true;
-  for (const [tx, tz] of TOWERS) if (Math.abs(x - tx) < 3.6 && Math.abs(z - tz) < 3.6) return true;
-  return false;
+  const r = Math.hypot(x, z);
+  return r > RING - 1.2 || r < CORE + 0.8;
 }
 export const OBSTACLES = [];
 export const LANDMARKS = {};
 export const WATER_Y = -200;
 
-// 효과: 감시탑 탐조등 빛기둥(kind 1), 정문 위 경고등
+// 효과: 감시탑 탐조등 빛기둥(kind 1) — 바깥 4개 + 가운데 탑
 export function fx(W, inst) {
   for (const [x, z] of TOWERS) inst.push(x, YARD_Y + 11.5, z, 1, 1.6, 14, 0, 0);
-  inst.push(GATE.x, YARD_Y + 8, GATE.z - 1, 1, 1.2, 6, 0, 0);
+  inst.push(0, YARD_Y + 17, 0, 1, 2, 16, 0, 0);
 }
