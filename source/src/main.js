@@ -1,0 +1,124 @@
+// 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
+import { initGPU, device } from './gpu.js';
+import * as W from './world.js';
+import { buildWorld } from './build-world.js';
+import { createRenderer } from './renderer.js';
+import { resize, drawFrame } from './draw.js';
+import { setupTiming } from './timing.js';
+import { createFX } from './fx-setup.js';
+import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
+import { P, CAM, initPlayer, updatePlayer, updateCamera, poseRabbit } from './player.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('c');
+const status = (t) => { $('load-t').textContent = t; };
+const SUN = [0.52, 0.34, -0.78, 3.2];
+{ const l = Math.hypot(SUN[0], SUN[1], SUN[2]); SUN[0] /= l; SUN[1] /= l; SUN[2] /= l; }
+const PLAYER = new Float32Array(4);
+
+// 고정 뷰포인트 [카메라 xyz, 시선 xyz] — 비평/스크린샷용
+export const VIEWS = [
+  [[1.5, 16, 70], [0, 4, 30]],             // 1 굴에서 나와 구름바다와 섬들을 봄
+  [[-40, -6, -6], [-64, 4, -26]],          // 2 무지개 다리 아래, 폭포와 구름
+  [[-50, 2.5, -12], [30, 25, -132]],       // 3 거울 연못에 비친 달궁
+  [[48, 8, -28], [60, 3, -50]],            // 4 꽃잎 나선 정원
+  [[38, 38, -116], [0, 0, 0]],             // 5 달궁에서 내려다봄
+  [[14, 7, 14], [0, 3, 0]],                // 6 대리석 광장과 빛의 분수
+];
+
+async function main() {
+  let q = Number(new URLSearchParams(location.search).get('q')) || 1;
+  status('WebGPU 준비 중…');
+  let gpu;
+  try { gpu = await initGPU(canvas); } catch (e) {
+    status('이 브라우저는 WebGPU를 지원하지 않습니다. 최신 Chrome/Edge에서 열어 주세요.'); return;
+  }
+  await tick(); status('지형 계산 중…'); await tick();
+  W.bakeHeights();
+  status('정원 짓는 중…'); await tick();
+  const protos = buildWorld(q);
+  status('GPU에 올리는 중…'); await tick();
+  const R = createRenderer(protos, q);
+  Q.tier = guessTier(gpu.info); Q.scale = TIERS[Q.tier].scale;
+  createFX(R, TIERS[3].petals);
+  const applyTier = () => { const T = TIERS[Q.tier]; R.petalN = T.petals; R.quality = T.far; R.grassLayers = Q.tier === 0 ? 1 : 2; };
+  applyTier();
+  setupTiming(R, device, gpu.feats.includes('timestamp-query'));
+  initPlayer(R, canvas);
+  const fit = () => {
+    const scale = Math.min(devicePixelRatio, 2) * Q.scale;
+    const w = Math.max(1, Math.floor(innerWidth * scale)), h = Math.max(1, Math.floor(innerHeight * scale));
+    if (w === R.w && h === R.h) return;
+    canvas.width = w; canvas.height = h; resize(R, w, h);
+  };
+  fit(); addEventListener('resize', fit);
+  $('load').style.display = 'none';
+  window.__R = R; window.__P = P; window.__CAM = CAM;
+
+  // 비행 경로 (F): 뷰포인트를 부드럽게 잇는다
+  let fly = -1, bench = null, hud = false;
+  addEventListener('keydown', (e) => {
+    const n = Number(e.key);
+    if (n >= 1 && n <= VIEWS.length) setView(n - 1);
+    if (e.code === 'Digit0') CAM.free = false;
+    if (e.code === 'KeyH') { hud = !hud; $('hud').style.display = hud ? 'block' : 'none'; }
+    if (e.code === 'KeyF') { fly = fly < 0 ? 0 : -1; CAM.free = fly >= 0; }
+    if (e.code === 'KeyB') { fly = 0; CAM.free = true; bench = { t0: performance.now(), cpu: new Float32Array(20000), nc: 0, n0: R.stats.gpuN }; hud = true; $('hud').style.display = 'block'; }
+    if (e.code === 'Escape') $('help').classList.toggle('hide');
+    if (e.code === 'KeyT') { // 품질: 자동 → 가벼움 → 보통 → 높음 → 최고 → 자동
+      const nx = Q.pinned ? (Q.tier < 3 ? Q.tier + 1 : -1) : 0;
+      pinTier(nx); if (nx >= 0) { Q.tier = nx; Q.scale = TIERS[nx].scale; } applyTier(); fit();
+      toast('품질: ' + (nx < 0 ? '자동' : TIERS[nx].name));
+    }
+  });
+  window.setView = (i) => {
+    CAM.free = true; const [p, t] = VIEWS[i];
+    CAM.x = p[0]; CAM.y = p[1]; CAM.z = p[2]; CAM.tx = t[0]; CAM.ty = t[1]; CAM.tz = t[2];
+  };
+  const setView = window.setView;
+  const FLY_T = 8;
+  const flyAt = (t) => {
+    const n = VIEWS.length, f = (t / FLY_T) % n, i = f | 0, u = f - i, s = u * u * (3 - 2 * u);
+    const a = VIEWS[i], b = VIEWS[(i + 1) % n];
+    CAM.x = a[0][0] + (b[0][0] - a[0][0]) * s; CAM.y = a[0][1] + (b[0][1] - a[0][1]) * s; CAM.z = a[0][2] + (b[0][2] - a[0][2]) * s;
+    CAM.tx = a[1][0] + (b[1][0] - a[1][0]) * s; CAM.ty = a[1][1] + (b[1][1] - a[1][1]) * s; CAM.tz = a[1][2] + (b[1][2] - a[1][2]) * s;
+    const gy = W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
+  };
+
+  let last = performance.now(), fps = 60, hudT = 0;
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const time = now / 1000;
+    const c0 = performance.now();
+    if (fly >= 0) { fly += dt; flyAt(fly); }
+    updatePlayer(dt); updateCamera(dt); poseRabbit(time);
+    PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
+    for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
+    const cpu = performance.now() - c0;
+    if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();
+    if (!bench) fit();
+    fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    if (bench) {
+      if (bench.nc < 20000) bench.cpu[bench.nc++] = cpu;
+      if (fly > FLY_T * VIEWS.length) {
+        const g = [...R.stats.gpuHist.slice(0, Math.min(600, R.stats.gpuN))].slice(-(R.stats.gpuN - bench.n0)).sort((a, b) => a - b);
+        const c = Array.from(bench.cpu.subarray(0, bench.nc)).sort((a, b) => a - b);
+        const pct = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))] || 0;
+        const avg = (a) => a.reduce((s, x) => s + x, 0) / Math.max(1, a.length);
+        window.__bench = { frames: c.length, gpuAvg: avg(g), gpuP99: pct(g, 0.99), gpuMax: g[g.length - 1] || 0, cpuAvg: avg(c), cpuP99: pct(c, 0.99), w: R.w, h: R.h };
+        console.log('BENCH', JSON.stringify(window.__bench));
+        bench = null; fly = -1; CAM.free = false;
+      }
+    }
+    if (hud && now - hudT > 250) {
+      hudT = now;
+      $('hud').textContent = `${TIERS[Q.tier].name}${Q.pinned ? '(고정)' : ''} ×${Q.scale.toFixed(2)} · ${fps.toFixed(0)} fps · GPU ${R.stats.gpu.toFixed(2)} ms · CPU ${cpu.toFixed(2)} ms · ${(R.stats.tris / 1e6).toFixed(2)}M tri · ${R.w}×${R.h}\n` +
+        `pos ${P.x.toFixed(1)}, ${P.y.toFixed(1)}, ${P.z.toFixed(1)}` + (window.__bench ? `\nbench ${JSON.stringify(window.__bench)}` : '');
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+const toast = (t) => { const h = $('hud'); h.style.display = 'block'; h.textContent = t; };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+main().catch((e) => { console.error(e); status('오류: ' + e.message); });

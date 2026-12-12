@@ -1,0 +1,5 @@
+shots/
+backup-v1/
+source/node_modules/
+.playwright-cli/
+.DS_Store

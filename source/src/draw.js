@@ -1,0 +1,197 @@
+// 프레임 그리기: 렌더 타깃, 컬링, 그림자 → 장면 → 물 → 블룸 → 톤매핑
+import { device, ctx, buf, ubuf, uploadMesh } from './gpu.js';
+import { HDR, DEPTH, SAMPLES, SHADOW } from './renderer.js';
+import { drawFX } from './fx-setup.js';
+import { perspectiveRZ, ortho, lookAt, mul, invert } from './math.js';
+
+const T = GPUTextureUsage, U = GPUBufferUsage;
+const BLOOM_LV = 5;
+
+// 동적 메시(토끼 부위): main에서 arr을 채우고 count를 지정
+export function addDynamic(R, mesh, maxInst) {
+  const g = uploadMesh(mesh);
+  const d = { ...g, arr: new Float32Array(maxInst * 8), count: 0,
+    ib2: device.createBuffer({ size: maxInst * 32, usage: U.VERTEX | U.COPY_DST }) };
+  (R.dyn || (R.dyn = [])).push(d);
+  return d;
+}
+
+export function resize(R, w, h) {
+  for (const t of R.targets || []) t.destroy();
+  const mk = (ww, hh, fmt, usage, samples = 1) => device.createTexture({ size: [ww, hh], format: fmt, usage, sampleCount: samples });
+  const msCol = mk(w, h, HDR, T.RENDER_ATTACHMENT, SAMPLES);
+  const msDep = mk(w, h, DEPTH, T.RENDER_ATTACHMENT, SAMPLES);
+  const hdr = mk(w, h, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING | T.COPY_SRC);
+  const scene = mk(w, h, HDR, T.TEXTURE_BINDING | T.COPY_DST);
+  const blooms = [];
+  let bw = w, bh = h;
+  for (let i = 0; i < BLOOM_LV; i++) {
+    bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
+    blooms.push({ t: mk(bw, bh, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING), w: bw, h: bh });
+  }
+  R.targets = [msCol, msDep, hdr, scene, ...blooms.map((b) => b.t)];
+  R.w = w; R.h = h;
+  const hdrV = hdr.createView();
+  R.waterBG = device.createBindGroup({ layout: R.waterBGL, entries: [
+    { binding: 0, resource: scene.createView() }, { binding: 1, resource: R.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
+  // 후처리 패스 목록 (유니폼은 패스마다 따로)
+  const post = (srcV, srcW, srcH, dstV, pipe, mode, bloomV = hdrV) => {
+    const u = ubuf(16);
+    const data = new Float32Array([1 / srcW, 1 / srcH, 1, mode]);
+    device.queue.writeBuffer(u, 0, data);
+    const bg = device.createBindGroup({ layout: R.postBGL, entries: [
+      { binding: 0, resource: srcV }, { binding: 1, resource: R.linSmp }, { binding: 2, resource: bloomV }, { binding: 3, resource: { buffer: u } }] });
+    const desc = { colorAttachments: [{ view: dstV, loadOp: pipe === R.pUp ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] };
+    return { pipe, bg, desc, u, data };
+  };
+  const bv = blooms.map((b) => b.t.createView());
+  R.postPasses = [];
+  R.postPasses.push(post(hdrV, w, h, bv[0], R.pDown, 1));
+  for (let i = 1; i < BLOOM_LV; i++) R.postPasses.push(post(bv[i - 1], blooms[i - 1].w, blooms[i - 1].h, bv[i], R.pDown, 0));
+  for (let i = BLOOM_LV - 1; i > 0; i--) R.postPasses.push(post(bv[i], blooms[i].w, blooms[i].h, bv[i - 1], R.pUp, 0));
+  R.tone = post(hdrV, w, h, null, R.pTone, 0, bv[0]);
+  R.copySrc = { texture: hdr }; R.copyDst = { texture: scene }; R.copySize = [w, h];
+  const msV = msCol.createView(), dV = msDep.createView();
+  R.mainDesc = {
+    colorAttachments: [{ view: msV, resolveTarget: hdrV, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+    depthStencilAttachment: { view: dV, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+  };
+  R.waterDesc = {
+    colorAttachments: [{ view: msV, resolveTarget: hdrV, loadOp: 'load', storeOp: 'discard' }],
+    depthStencilAttachment: { view: dV, depthLoadOp: 'load', depthStoreOp: 'discard' },
+  };
+  if (!R.shadowDesc) R.shadowDesc = { colorAttachments: [], depthStencilAttachment: { view: R.shadowTex.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } };
+}
+
+// 사전 할당 행렬/평면
+const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16), ivp = new Float32Array(16);
+const lview = new Float32Array(16), lproj = new Float32Array(16), lvp = new Float32Array(16);
+const FU = new Float32Array(68), planes = new Float32Array(20);
+const SH_HALF = 132, SH_CX = -6, SH_CZ = -40; // 고정 태양: 섬 전체를 한 번 굽는 그림자
+
+function extractPlanes(m) {
+  // 왼/오/아래/위/가까운 평면 (역 Z 무한 원근이므로 먼 평면 없음)
+  const rows = [[3, 0, 1], [3, 0, -1], [3, 1, 1], [3, 1, -1], [3, 2, -1]];
+  for (let p = 0; p < 5; p++) {
+    const [a, b, s] = rows[p];
+    let x = m[a] + s * m[b], y = m[4 + a] + s * m[4 + b], z = m[8 + a] + s * m[8 + b], w = m[12 + a] + s * m[12 + b];
+    if (p === 4) { x = m[3] - m[2]; y = m[7] - m[6]; z = m[11] - m[10]; w = m[15] - m[14]; }
+    const l = Math.hypot(x, y, z);
+    planes[p * 4] = x / l; planes[p * 4 + 1] = y / l; planes[p * 4 + 2] = z / l; planes[p * 4 + 3] = w / l;
+  }
+}
+function inFrustum(x, y, z, r) {
+  for (let p = 0; p < 4; p++) {
+    if (planes[p * 4] * x + planes[p * 4 + 1] * y + planes[p * 4 + 2] * z + planes[p * 4 + 3] < -r) return false;
+  }
+  return true;
+}
+
+// cam: {x,y,z, tx,ty,tz, fov}, sun: [x,y,z,intensity], player: [x,y,z,speed]
+export function drawFrame(R, cam, sun, player, time, exposure) {
+  const w = R.w, h = R.h;
+  perspectiveRZ(proj, cam.fov, w / h, 0.08);
+  lookAt(view, cam.x, cam.y, cam.z, cam.tx, cam.ty, cam.tz);
+  mul(vp, proj, view); invert(ivp, vp);
+  // 그림자: 고정 방향 광원 뷰, 플레이어 중심을 텍셀 단위로 스냅
+  lookAt(lview, sun[0] * 400, sun[1] * 400, sun[2] * 400, 0, 0, 0);
+  const px = player[0], py = player[1], pz = player[2];
+  const cx = lview[0] * SH_CX + lview[8] * SH_CZ + lview[12];
+  const cy = lview[1] * SH_CX + lview[9] * SH_CZ + lview[13];
+  const cz = lview[2] * SH_CX + lview[10] * SH_CZ + lview[14];
+  ortho(lproj, cx - SH_HALF, cx + SH_HALF, cy - SH_HALF, cy + SH_HALF, -cz - 300, -cz + 300);
+  mul(lvp, lproj, lview);
+
+  FU.set(vp, 0); FU.set(ivp, 16); FU.set(lvp, 32);
+  FU[48] = cam.x; FU[49] = cam.y; FU[50] = cam.z; FU[51] = time;
+  FU[52] = sun[0]; FU[53] = sun[1]; FU[54] = sun[2]; FU[55] = sun[3];
+  FU[56] = w; FU[57] = h; FU[58] = 1 / w; FU[59] = 1 / h;
+  FU[60] = px; FU[61] = py; FU[62] = pz; FU[63] = player[3];
+  FU[64] = exposure; FU[65] = 1 / SHADOW; FU[66] = R.quality; FU[67] = 0;
+  device.queue.writeBuffer(R.frameU, 0, FU);
+
+  // 컬링
+  extractPlanes(vp);
+  let tris = 0;
+  for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi];
+    const s = p.src; let nm = 0, ns = 0;
+    for (let k = 0; k < s.length; k += 8) {
+      const x = s[k], y = s[k + 1], z = s[k + 2], sc = Math.max(s[k + 4], s[k + 5]), r = p.rad * sc;
+      const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, d2 = dx * dx + dy * dy + dz * dz;
+      const far = 45 + r * 70 * R.quality;
+      if (d2 < far * far && inFrustum(x, y, z, r)) { for (let j = 0; j < 8; j++) p.mainArr[nm * 8 + j] = s[k + j]; nm++; }
+      if (R.shadowDirty && p.shadow) { for (let j = 0; j < 8; j++) p.shArr[ns * 8 + j] = s[k + j]; ns++; }
+    }
+    p.nMain = nm; tris += nm * p.n / 3;
+    if (nm) device.queue.writeBuffer(p.main, 0, p.mainArr, 0, nm * 8);
+    if (ns) device.queue.writeBuffer(p.sh, 0, p.shArr, 0, ns * 8);
+    if (R.shadowDirty) p.nSh = ns;
+  }
+  for (let di = 0; di < R.dyn.length; di++) { const d = R.dyn[di]; if (d.count) device.queue.writeBuffer(d.ib2, 0, d.arr, 0, d.count * 8); }
+  R.stats.tris = tris;
+
+  const enc = device.createCommandEncoder();
+  const ts = R.query && R.timing;
+  // ── 그림자 ──
+  let pass;
+  if (R.shadowDirty) {
+  R.shadowDirty = false;
+  pass = enc.beginRenderPass(R.shadowDesc);
+  pass.setBindGroup(0, R.frameBGsh);
+  pass.setPipeline(R.pTerrain.sh);
+  pass.setVertexBuffer(0, R.terrain.vb); pass.setIndexBuffer(R.terrain.ib, 'uint32');
+  pass.drawIndexed(R.terrain.n);
+  pass.setPipeline(R.pObject.sh);
+  for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi]; if (!p.nSh) continue;
+    pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p.sh); pass.setIndexBuffer(p.ib, 'uint32');
+    pass.drawIndexed(p.n, p.nSh);
+  }
+  pass.end();
+  }
+
+  // ── 장면 ──
+  R.mainDesc.timestampWrites = ts ? R.tsBegin : undefined;
+  pass = enc.beginRenderPass(R.mainDesc);
+  pass.setBindGroup(0, R.frameBG);
+  pass.setPipeline(R.pTerrain.main);
+  pass.setVertexBuffer(0, R.terrain.vb); pass.setIndexBuffer(R.terrain.ib, 'uint32');
+  pass.drawIndexed(R.terrain.n);
+  pass.setPipeline(R.pObject.main);
+  for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi]; if (!p.nMain) continue;
+    pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p.main); pass.setIndexBuffer(p.ib, 'uint32');
+    pass.drawIndexed(p.n, p.nMain);
+  }
+  for (let di = 0; di < R.dyn.length; di++) { const d = R.dyn[di]; if (!d.count) continue;
+    pass.setVertexBuffer(0, d.vb); pass.setVertexBuffer(1, d.ib2); pass.setIndexBuffer(d.ib, 'uint32');
+    pass.drawIndexed(d.n, d.count);
+  }
+  pass.setPipeline(R.pGrass.main);
+  for (let gi = 0; gi < (R.grassLayers || R.grass.length); gi++) { pass.setBindGroup(1, R.grass[gi].bg); pass.draw(10, R.grass[gi].count); }
+  pass.setPipeline(R.pSky.main); pass.draw(3);
+  pass.end();
+
+  // ── 물: 해상된 장면 복사본을 굴절에 사용 ──
+  enc.copyTextureToTexture(R.copySrc, R.copyDst, R.copySize);
+  pass = enc.beginRenderPass(R.waterDesc);
+  pass.setBindGroup(0, R.frameBG);
+  pass.setPipeline(R.pWater.main); pass.setBindGroup(1, R.waterBG);
+  pass.setVertexBuffer(0, R.water); pass.draw(6);
+  drawFX(R, pass);
+  pass.end();
+
+  // ── 블룸 ──
+  for (let k = 0; k < R.postPasses.length; k++) { const pp = R.postPasses[k];
+    // 끝 타임스탬프는 마지막 블룸 패스에 (캔버스 대기 시간 제외)
+    pp.desc.timestampWrites = ts && k === R.postPasses.length - 1 ? R.tsEnd : undefined;
+    pass = enc.beginRenderPass(pp.desc);
+    pass.setPipeline(pp.pipe); pass.setBindGroup(0, pp.bg); pass.draw(3); pass.end();
+  }
+  // ── 톤매핑 → 캔버스 ──
+  if (R.tone.data[2] !== exposure) { R.tone.data[2] = exposure; device.queue.writeBuffer(R.tone.u, 0, R.tone.data); }
+  R.tone.desc.colorAttachments[0].view = ctx.getCurrentTexture().createView();
+  pass = enc.beginRenderPass(R.tone.desc);
+  pass.setPipeline(R.tone.pipe); pass.setBindGroup(0, R.tone.bg); pass.draw(3); pass.end();
+  if (ts) R.resolveTiming(enc);
+  device.queue.submit([enc.finish()]);
+  if (ts) R.readTiming();
+}

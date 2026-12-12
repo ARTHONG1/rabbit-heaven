@@ -1,0 +1,176 @@
+// 공통 WGSL: 프레임 상수, 하늘, 안개, 조명, 그림자
+export const COMMON = /* wgsl */ `
+struct Frame {
+  vp: mat4x4f,
+  ivp: mat4x4f,
+  lvp: mat4x4f,
+  cam: vec4f,      // xyz, w = time
+  sun: vec4f,      // dir (to sun), w = intensity
+  res: vec4f,      // w, h, 1/w, 1/h
+  player: vec4f,   // xyz, w = speed
+  misc: vec4f,     // x = exposure, y = shadow texel, z = lod scale
+};
+@group(0) @binding(0) var<uniform> F: Frame;
+@group(0) @binding(1) var shadowMap: texture_depth_2d;
+@group(0) @binding(2) var shadowSmp: sampler_comparison;
+
+const PI = 3.14159265;
+const SUNC = vec3f(1.0, 0.80, 0.56);
+const SKYZ = vec3f(0.08, 0.30, 1.0);
+const SKYH = vec3f(1.0, 0.80, 0.62);
+const CLOUD_Y = -14.0;
+const MOON_DIR = vec3f(-0.42, 0.36, -0.83);
+
+fn hash12(p: vec2f) -> f32 {
+  var q = fract(p * vec2f(123.34, 456.21));
+  q += dot(q, q + 45.32);
+  return fract(q.x * q.y);
+}
+fn hash13(p: vec3f) -> f32 {
+  var q = fract(p * 0.1031);
+  q += dot(q, q.zyx + 31.32);
+  return fract((q.x + q.y) * q.z);
+}
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p); let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2f(1, 0)), u.x),
+             mix(hash12(i + vec2f(0, 1)), hash12(i + vec2f(1, 1)), u.x), u.y);
+}
+fn fbm2(p0: vec2f, oct: i32) -> f32 {
+  var p = p0; var s = 0.0; var a = 0.5;
+  for (var i = 0; i < oct; i++) { s += a * vnoise(p); p = mat2x2f(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
+  return s;
+}
+
+// 천국의 황금 새벽 하늘
+fn skyAbove(d: vec3f) -> vec3f {
+  let sd = normalize(F.sun.xyz);
+  let h = max(d.y, 0.0);
+  var c = mix(SKYH, SKYZ, pow(h, 0.33));
+  // 지평선 부근 복숭아 띠
+  c = mix(c, vec3f(1.0, 0.70, 0.66), exp(-h * 18.0) * 0.3);
+  let mu = max(dot(d, sd), 0.0);
+  c += SUNC * (0.9 * pow(mu, 10.0) + 0.22 * pow(mu, 3.0)) * (1.0 - 0.6 * h);
+  c += SUNC * 80.0 * smoothstep(0.9994, 0.9998, mu);
+  let md = dot(d, normalize(MOON_DIR));
+  c = mix(c, vec3f(1.9, 1.85, 1.75), smoothstep(0.99955, 0.9997, md));
+  c += vec3f(0.6, 0.6, 0.8) * 0.08 * pow(max(md, 0.0), 200.0);
+  // 높은 깃털 구름
+  if (d.y > 0.0) {
+    let uv = d.xz / (d.y + 0.1) * 0.8 + vec2f(F.cam.w * 0.003, 0.0);
+    let cl = smoothstep(0.5, 0.82, fbm2(uv * 1.2, 4)) * smoothstep(0.0, 0.2, d.y);
+    let cc = mix(vec3f(1.15, 0.95, 1.0), SUNC * 2.2, pow(mu, 3.0));
+    c = mix(c, cc, cl * 0.5);
+  }
+  // 먼 떠있는 섬 실루엣 (방위각 노이즈)
+  let az = atan2(d.z, d.x);
+  let isl = smoothstep(0.62, 0.7, vnoise(vec2f(az * 9.0, 3.0))) ;
+  let top = 0.018 + 0.03 * vnoise(vec2f(az * 60.0, 1.0));
+  let band = smoothstep(top, top - 0.004, d.y) * smoothstep(-0.03, -0.005, d.y) * isl;
+  c = mix(c, mix(vec3f(0.78, 0.74, 0.92), SKYH, 0.4), band * 0.8);
+  return c;
+}
+
+// 구름바다: 수평면 y=CLOUD_Y 레이캐스트 + 노이즈 둔덕
+fn cloudSea(d: vec3f) -> vec3f {
+  let sd = normalize(F.sun.xyz);
+  let t = (CLOUD_Y - F.cam.y) / min(d.y, -1e-4);
+  let p = F.cam.xz + d.xz * t;
+  let tm = F.cam.w * 0.012;
+  let q = p * 0.022 + vec2f(tm, tm * 0.4);
+  let n1 = fbm2(q, 5);
+  let n2 = fbm2(q * 2.3 + 5.0, 3);
+  let hgt = n1 * 0.75 + n2 * 0.25;
+  // 둔덕의 경사로 햇빛 방향 명암
+  let e = 0.6;
+  let gx = fbm2(q + vec2f(e * 0.05, 0.0), 3) - fbm2(q - vec2f(e * 0.05, 0.0), 3);
+  let gz = fbm2(q + vec2f(0.0, e * 0.05), 3) - fbm2(q - vec2f(0.0, e * 0.05), 3);
+  let nrm = normalize(vec3f(-gx * 9.0, 1.0, -gz * 9.0));
+  let lit = clamp(dot(nrm, sd) * 0.6 + 0.55, 0.0, 1.2);
+  let shadowCol = vec3f(0.66, 0.58, 1.0);   // 라벤더 음영
+  let litCol = vec3f(1.3, 1.12, 0.96);
+  var c = mix(shadowCol, litCol, smoothstep(0.25, 0.85, lit * (0.6 + 0.6 * hgt)));
+  c = mix(c, vec3f(1.2, 0.78, 0.88), smoothstep(0.45, 0.2, hgt) * 0.45); // 분홍 골
+  let mu = max(dot(d, sd), 0.0);
+  c += SUNC * pow(mu, 6.0) * 0.6;
+  // 멀수록 하늘빛 안개로 녹아듦
+  let far = 1.0 - exp(-t * 0.0022);
+  return mix(c, skyAbove(vec3f(d.x, 0.0, d.z)) * 1.02, far);
+}
+
+fn skyColor(d: vec3f) -> vec3f {
+  if (d.y < -0.002 && F.cam.y > CLOUD_Y) { return cloudSea(d); }
+  return skyAbove(d);
+}
+
+// 높이 감쇠가 있는 대기 안개 + 내향 산란
+fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
+  let v = wp - F.cam.xyz;
+  let dist = length(v);
+  let d = v / max(dist, 1e-3);
+  let k = 0.0024;
+  let hf = 0.035;
+  let y0 = F.cam.y;
+  var fogAmt: f32;
+  if (abs(d.y) > 1e-4) {
+    fogAmt = k * exp(-hf * y0) * (1.0 - exp(-hf * d.y * dist)) / (hf * d.y);
+  } else {
+    fogAmt = k * exp(-hf * y0) * dist;
+  }
+  let t = 1.0 - exp(-max(fogAmt, 0.0));
+  let mu = max(dot(d, normalize(F.sun.xyz)), 0.0);
+  let fc = mix(mix(vec3f(1.0, 0.84, 0.74), vec3f(0.74, 0.84, 1.08), smoothstep(-0.05, 0.25, d.y)), SUNC * 1.5, pow(mu, 6.0));
+  var o = mix(col, fc, t);
+  // 구름바다에 잠기는 섬 아랫동은 구름색으로
+  let sub = smoothstep(CLOUD_Y + 6.0, CLOUD_Y - 2.0, wp.y);
+  o = mix(o, vec3f(1.05, 0.95, 1.02), sub);
+  return o;
+}
+
+fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
+  let sd = normalize(F.sun.xyz);
+  let p = wp + n * 0.08 + sd * 0.05;
+  let lp = F.lvp * vec4f(p, 1.0);
+  let uv = lp.xy * vec2f(0.5, -0.5) + 0.5;
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || lp.z > 1.0) { return 1.0; }
+  let ts = F.misc.y;
+  var s = 0.0;
+  // 회전된 포아송 디스크 PCF
+  let ang = hash12(wp.xz * 13.1) * 6.2831;
+  let rot = mat2x2f(cos(ang), sin(ang), -sin(ang), cos(ang));
+  let o = array<vec2f, 8>(vec2f(-0.94, -0.40), vec2f(0.95, -0.77), vec2f(-0.09, -0.93), vec2f(0.34, 0.29),
+                          vec2f(-0.82, 0.54), vec2f(0.53, 0.92), vec2f(0.20, -0.42), vec2f(-0.44, 0.04));
+  for (var i = 0; i < 8; i++) {
+    s += textureSampleCompareLevel(shadowMap, shadowSmp, uv + rot * o[i] * ts * 1.6, lp.z - 0.0006);
+  }
+  let edge = smoothstep(0.0, 0.06, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  return mix(1.0, s / 8.0, edge);
+}
+
+// 물리 기반 근사 조명: 태양 직사 + 반구 하늘광 + 바운스
+fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
+  let sd = normalize(F.sun.xyz);
+  let v = normalize(F.cam.xyz - wp);
+  let ndl = dot(n, sd);
+  let sh = shadowAt(wp, n);
+  let diff = max(ndl, 0.0);
+  let wrap = max((ndl + 0.45) / 1.45, 0.0) * sss;
+  let h = normalize(sd + v);
+  let spPow = mix(160.0, 6.0, rough);
+  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+  let spec = fres * pow(max(dot(n, h), 0.0), spPow) * (spPow + 8.0) / 25.0 * (1.0 - rough * 0.85);
+  // 역광 투과 (잎, 귀)
+  let trans = sss * pow(max(dot(-v, sd), 0.0), 4.0) * 0.8;
+  let sunL = SUNC * F.sun.w;
+  var c = albedo * (sunL * (diff + wrap * 0.35 + trans) * sh) + sunL * spec * sh * diff;
+  let skyAmb = mix(vec3f(0.50, 0.42, 0.55), vec3f(0.55, 0.66, 0.92), n.y * 0.5 + 0.5);
+  c += albedo * skyAmb * ao * 1.0;
+  // 구름바다 반사광 (아래에서 올라오는 분홍빛)
+  c += albedo * vec3f(0.62, 0.50, 0.58) * max(-n.y, 0.0) * 0.7 * ao;
+  // 금빛 테두리광
+  let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0) * max(dot(-v, sd) * 0.5 + 0.5, 0.0);
+  c += SUNC * rim * 0.35 * ao;
+  return c;
+}
+`;
