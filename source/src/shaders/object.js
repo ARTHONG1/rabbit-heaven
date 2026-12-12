@@ -1,7 +1,7 @@
-import { COMMON } from './common.js';
+
 
 // 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질
-export const OBJECT = COMMON + /* wgsl */ `
+export const OBJECT = (COMMON) => COMMON + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
   @location(0) wp: vec3f,

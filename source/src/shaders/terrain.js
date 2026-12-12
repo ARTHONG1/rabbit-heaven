@@ -1,7 +1,7 @@
-import { COMMON } from './common.js';
+
 
 // 지형: 정점 = pos3 nrm3 mask4(경로, 광장, 물가, 꽃밭)
-export const TERRAIN = COMMON + /* wgsl */ `
+export const TERRAIN = (COMMON, ALB = HEAVEN_ALB) => COMMON + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
   @location(0) wp: vec3f,
@@ -32,6 +32,24 @@ fn hexCell(p: vec2f) -> vec4f {
   return vec4f(id, edge, hash12(floor(id * 10.0 + 0.5)));
 }
 
+${ALB}
+@fragment fn fs(i: VO) -> @location(0) vec4f {
+  var n = normalize(i.n);
+  var rough = 0.9;
+  let alb = terrainAlbedo(i.wp, n, i.m, &n, &rough);
+  // 풀이 자라는 곳은 조금 어둡게 (풀 그림자의 근사 AO)
+  let grassy = (1.0 - i.m.x) * (1.0 - i.m.y) * (1.0 - i.m.z) * smoothstep(0.75, 0.9, n.y);
+  let ao = 1.0 - 0.35 * grassy;
+  // 토끼 발밑 둥근 그림자 (구운 그림자는 정적 물체만)
+  let pd = length(i.wp.xz - F.player.xz);
+  let blob = smoothstep(0.75, 0.1, pd) * smoothstep(3.0, 0.0, abs(i.wp.y - F.player.y));
+  var c = shade(alb, n, i.wp, rough, ao, 0.0) * (1.0 - 0.55 * blob);
+  c = applyFog(c, i.wp);
+  return vec4f(c, 1.0);
+}
+`;
+
+export const HEAVEN_ALB = /* wgsl */ `
 fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roughOut: ptr<function, f32>) -> vec3f {
   let xz = wp.xz;
   let large = fbm2(xz * 0.045, 4);
@@ -94,18 +112,4 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   return c;
 }
 
-@fragment fn fs(i: VO) -> @location(0) vec4f {
-  var n = normalize(i.n);
-  var rough = 0.9;
-  let alb = terrainAlbedo(i.wp, n, i.m, &n, &rough);
-  // 풀이 자라는 곳은 조금 어둡게 (풀 그림자의 근사 AO)
-  let grassy = (1.0 - i.m.x) * (1.0 - i.m.y) * (1.0 - i.m.z) * smoothstep(0.75, 0.9, n.y);
-  let ao = 1.0 - 0.35 * grassy;
-  // 토끼 발밑 둥근 그림자 (구운 그림자는 정적 물체만)
-  let pd = length(i.wp.xz - F.player.xz);
-  let blob = smoothstep(0.75, 0.1, pd) * smoothstep(3.0, 0.0, abs(i.wp.y - F.player.y));
-  var c = shade(alb, n, i.wp, rough, ao, 0.0) * (1.0 - 0.55 * blob);
-  c = applyFog(c, i.wp);
-  return vec4f(c, 1.0);
-}
 `;

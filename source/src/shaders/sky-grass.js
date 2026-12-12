@@ -1,7 +1,7 @@
-import { COMMON } from './common.js';
+
 
 // 하늘 (전체 화면 삼각형, 깊이 = 1)
-export const SKY = COMMON + /* wgsl */ `
+export const SKY = (COMMON) => COMMON + /* wgsl */ `
 struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
@@ -15,7 +15,7 @@ struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
 `;
 
 // 풀잎: 카메라 주변 격자에서 해시로 흩뿌림. 높이/마스크는 텍스처에서.
-export const GRASS = COMMON + /* wgsl */ `
+export const GRASS = (COMMON) => COMMON + /* wgsl */ `
 @group(1) @binding(0) var hmap: texture_2d<f32>;   // r = 높이
 @group(1) @binding(1) var gmap: texture_2d<f32>;   // r = 풀 밀도, g = 꽃, b = 꽃 색상 인덱스
 struct Layer { spacing: f32, radius: f32, side: f32, width: f32, inner: f32, hmul: f32, p0: f32, p1: f32 };

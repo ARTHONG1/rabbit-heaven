@@ -1,5 +1,5 @@
 // 공통 WGSL: 프레임 상수, 하늘, 안개, 조명, 그림자
-export const COMMON = /* wgsl */ `
+export const BASE = /* wgsl */ `
 struct Frame {
   vp: mat4x4f,
   ivp: mat4x4f,
@@ -15,12 +15,6 @@ struct Frame {
 @group(0) @binding(2) var shadowSmp: sampler_comparison;
 
 const PI = 3.14159265;
-const SUNC = vec3f(1.0, 0.80, 0.56);
-const SKYZ = vec3f(0.08, 0.30, 1.0);
-const SKYH = vec3f(1.0, 0.80, 0.62);
-const CLOUD_Y = -14.0;
-const MOON_DIR = vec3f(-0.42, 0.36, -0.83);
-
 fn hash12(p: vec2f) -> f32 {
   var q = fract(p * vec2f(123.34, 456.21));
   q += dot(q, q + 45.32);
@@ -42,6 +36,33 @@ fn fbm2(p0: vec2f, oct: i32) -> f32 {
   for (var i = 0; i < oct; i++) { s += a * vnoise(p); p = mat2x2f(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
   return s;
 }
+
+fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
+  let sd = normalize(F.sun.xyz);
+  let p = wp + n * 0.08 + sd * 0.05;
+  let lp = F.lvp * vec4f(p, 1.0);
+  let uv = lp.xy * vec2f(0.5, -0.5) + 0.5;
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || lp.z > 1.0) { return 1.0; }
+  let ts = F.misc.y;
+  var s = 0.0;
+  // 회전된 포아송 디스크 PCF
+  let ang = hash12(wp.xz * 13.1) * 6.2831;
+  let rot = mat2x2f(cos(ang), sin(ang), -sin(ang), cos(ang));
+  let o = array<vec2f, 8>(vec2f(-0.94, -0.40), vec2f(0.95, -0.77), vec2f(-0.09, -0.93), vec2f(0.34, 0.29),
+                          vec2f(-0.82, 0.54), vec2f(0.53, 0.92), vec2f(0.20, -0.42), vec2f(-0.44, 0.04));
+  for (var i = 0; i < 8; i++) {
+    s += textureSampleCompareLevel(shadowMap, shadowSmp, uv + rot * o[i] * ts * 1.6, lp.z - 0.0006);
+  }
+  let edge = smoothstep(0.0, 0.06, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  return mix(1.0, s / 8.0, edge);
+}
+`;
+export const HEAVEN = /* wgsl */ `
+const SUNC = vec3f(1.0, 0.80, 0.56);
+const SKYZ = vec3f(0.08, 0.30, 1.0);
+const SKYH = vec3f(1.0, 0.80, 0.62);
+const CLOUD_Y = -14.0;
+const MOON_DIR = vec3f(-0.42, 0.36, -0.83);
 
 // 천국의 황금 새벽 하늘
 fn skyAbove(d: vec3f) -> vec3f {
@@ -128,26 +149,6 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
   return o;
 }
 
-fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
-  let sd = normalize(F.sun.xyz);
-  let p = wp + n * 0.08 + sd * 0.05;
-  let lp = F.lvp * vec4f(p, 1.0);
-  let uv = lp.xy * vec2f(0.5, -0.5) + 0.5;
-  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || lp.z > 1.0) { return 1.0; }
-  let ts = F.misc.y;
-  var s = 0.0;
-  // 회전된 포아송 디스크 PCF
-  let ang = hash12(wp.xz * 13.1) * 6.2831;
-  let rot = mat2x2f(cos(ang), sin(ang), -sin(ang), cos(ang));
-  let o = array<vec2f, 8>(vec2f(-0.94, -0.40), vec2f(0.95, -0.77), vec2f(-0.09, -0.93), vec2f(0.34, 0.29),
-                          vec2f(-0.82, 0.54), vec2f(0.53, 0.92), vec2f(0.20, -0.42), vec2f(-0.44, 0.04));
-  for (var i = 0; i < 8; i++) {
-    s += textureSampleCompareLevel(shadowMap, shadowSmp, uv + rot * o[i] * ts * 1.6, lp.z - 0.0006);
-  }
-  let edge = smoothstep(0.0, 0.06, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
-  return mix(1.0, s / 8.0, edge);
-}
-
 // 물리 기반 근사 조명: 태양 직사 + 반구 하늘광 + 바운스
 fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
   let sd = normalize(F.sun.xyz);
@@ -174,3 +175,4 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   return c;
 }
 `;
+export const COMMON = BASE + HEAVEN;

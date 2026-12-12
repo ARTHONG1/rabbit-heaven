@@ -198,3 +198,11 @@ export function groundY(x, z) {
   if (t >= 0) return Math.max(bridgeY(t), height(x, z));
   return height(x, z);
 }
+
+// 천국: 출발·복귀 지점, 걷기 금지 구역(연못 깊은 곳), 지옥으로 가는 포털 (달궁 섬 가장자리)
+export const NAME = 'heaven', FLOOR_Y = CLOUD_Y, GRASS_MIN = 0.15;
+export const SPAWN = { x: 0, z: 60, ry: Math.PI };
+export const PORTAL = { x: 8, z: -128, ry: Math.PI / 2 };
+export function blocked(x, z) {
+  return Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz) < 1.1 && height(x, z) < WATER_Y - 0.35;
+}

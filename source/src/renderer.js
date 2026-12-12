@@ -4,73 +4,17 @@ import { TERRAIN } from './shaders/terrain.js';
 import { OBJECT } from './shaders/object.js';
 import { SKY, GRASS } from './shaders/sky-grass.js';
 import { WATER, POST } from './shaders/water-post.js';
-import * as W from './world.js';
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float', SAMPLES = 4, SHADOW = 4096;
 const U = GPUBufferUsage, T = GPUTextureUsage;
 
-export function createRenderer(protos, quality) {
-  const R = { protos: [], quality, shadowDirty: true };
+// 두 세계가 함께 쓰는 자원 (그림자 텍스처, 프레임 유니폼, 레이아웃, 후처리)
+export function createRenderer(quality) {
+  const R = { quality, quality0: quality, shadowDirty: true, realms: {} };
   R.frameU = ubuf(272);
   R.shadowTex = device.createTexture({ size: [SHADOW, SHADOW], format: DEPTH, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
   R.cmpSmp = device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
   R.linSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
-
-  // ── 지형 메시 (높이 격자와 동일) ──
-  const { n, half, res } = W.HF;
-  const tv = new Float32Array(n * n * 10);
-  for (let gz = 0; gz < n; gz++) for (let gx = 0; gx < n; gx++) {
-    const x = gx * res - half, z = gz * res - half, k = (gz * n + gx) * 10;
-    const h = W.HGRID[gz * n + gx];
-    const hl = W.HGRID[gz * n + Math.max(gx - 1, 0)], hr = W.HGRID[gz * n + Math.min(gx + 1, n - 1)];
-    const hd = W.HGRID[Math.max(gz - 1, 0) * n + gx], hu = W.HGRID[Math.min(gz + 1, n - 1) * n + gx];
-    let nx = hl - hr, ny = 2 * res, nz = hd - hu; const l = Math.hypot(nx, ny, nz);
-    const m = Math.abs(x) < 165 && Math.abs(z) < 165 ? W.surfaceMask(x, z) : [0, 0, 0, 0];
-    tv.set([x, h, z, nx / l, ny / l, nz / l, m[0], m[1], m[2], m[3]], k);
-  }
-  const ti = new Uint32Array((n - 1) * (n - 1) * 6);
-  let p = 0;
-  const HG = W.HGRID, cut = W.CLOUD_Y - 3;
-  for (let gz = 0; gz < n - 1; gz++) for (let gx = 0; gx < n - 1; gx++) {
-    const a = gz * n + gx, b = a + 1, c = a + n, d = c + 1;
-    if (Math.max(HG[a], HG[b], HG[c], HG[d]) < cut) continue; // 구름 아래 칸 생략
-    ti[p++] = a; ti[p++] = c; ti[p++] = b; ti[p++] = b; ti[p++] = c; ti[p++] = d;
-  }
-  R.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.slice(0, p), U.INDEX), n: p };
-
-  // ── 높이/풀 텍스처 ──
-  R.hmap = device.createTexture({ size: [n, n], format: 'r32float', usage: T.TEXTURE_BINDING | T.COPY_DST });
-  device.queue.writeTexture({ texture: R.hmap }, W.HGRID, { bytesPerRow: n * 4 }, [n, n]);
-  const gm = new Uint8Array(n * n * 4);
-  for (let gz = 0; gz < n; gz++) for (let gx = 0; gx < n; gx++) {
-    const k = gz * n + gx, x = gx * res - half, z = gz * res - half;
-    const mk = tv.subarray(k * 10 + 6, k * 10 + 10), ny = tv[k * 10 + 4];
-    let d = (1 - mk[0]) * (1 - mk[1]) * (1 - mk[2]) * Math.min(1, Math.max(0, (ny - 0.8) / 0.1));
-    if (W.HGRID[k] < 0.15) d = 0;
-    gm[k * 4] = d * 255;
-    gm[k * 4 + 1] = mk[3] > 0.5 ? 0 : (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1 > 0.6 ? 255 : 0);
-    gm[k * 4 + 2] = ((Math.floor(x / 9) * 7 + Math.floor(z / 9) * 13) & 3) * 85;
-  }
-  R.gmap = device.createTexture({ size: [n, n], format: 'rgba8unorm', usage: T.TEXTURE_BINDING | T.COPY_DST });
-  device.queue.writeTexture({ texture: R.gmap }, gm, { bytesPerRow: n * 4 }, [n, n]);
-
-  // ── 물: 연못 위 사각형 ──
-  const P = W.POND, wx0 = P.x - P.rx * 1.4, wx1 = P.x + P.rx * 1.4, wz0 = P.z - P.rz * 1.4, wz1 = P.z + P.rz * 1.4;
-  R.water = buf(new Float32Array([wx0, W.WATER_Y, wz0, wx1, W.WATER_Y, wz0, wx0, W.WATER_Y, wz1, wx1, W.WATER_Y, wz0, wx1, W.WATER_Y, wz1, wx0, W.WATER_Y, wz1]), U.VERTEX);
-
-  // ── 인스턴스 원형 ──
-  for (const pr of protos) {
-    const g = uploadMesh(pr.mesh);
-    const cnt = pr.inst.length / 8;
-    // 경계 반지름 (컬링용)
-    let rad = 0; for (let k = 0; k < pr.mesh.v.length; k += 10) rad = Math.max(rad, Math.hypot(pr.mesh.v[k], pr.mesh.v[k + 1], pr.mesh.v[k + 2]));
-    R.protos.push({
-      ...g, name: pr.name, src: pr.inst, cnt, rad, shadow: pr.shadow,
-      main: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
-      sh: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
-      mainArr: new Float32Array(pr.inst.length), shArr: new Float32Array(pr.inst.length), nMain: 0, nSh: 0,
-    });
-  }
 
   // ── 파이프라인 ──
   const frameBGL = device.createBindGroupLayout({ entries: [
@@ -109,23 +53,7 @@ export function createRenderer(protos, quality) {
     });
     return { main, sh };
   };
-  const terrLayout = { arrayStride: 40, attributes: [
-    { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32x4' }] };
-  R.pTerrain = mk(TERRAIN, 'terrain', L0, [terrLayout], { cull: 'back' });
-  R.pObject = mk(OBJECT, 'object', L0, [MESH_LAYOUT, INST_LAYOUT]);
-  R.pGrass = mk(GRASS, 'grass', LG, [], { topo: 'triangle-strip' });
-  R.pSky = mk(SKY, 'sky', L0, [], { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' }, noShadow: true });
-  R.pWater = mk(WATER, 'water', LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
-    { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, noShadow: true });
-
-  // 풀 레이어 (가까운 촘촘한 층, 먼 성긴 층)
-  const layers = [[0.11, 16, 0.022, 0, 1.0], [0.26, 48, 0.05, 14, 1.15]];
-  R.grass = layers.map(([sp, rad, w, inner, hm]) => {
-    const spacing = sp / Math.sqrt(quality), side = Math.ceil((2 * rad) / spacing);
-    const u = buf(new Float32Array([spacing, rad, side, w, inner, hm, 0, 0]), U.UNIFORM);
-    const bg = device.createBindGroup({ layout: grassBGL, entries: [{ binding: 0, resource: R.hmap.createView() }, { binding: 1, resource: R.gmap.createView() }, { binding: 2, resource: { buffer: u } }] });
-    return { bg, count: side * side };
-  });
+  R.mk = mk; R.lay = { L0, LG, LW, grassBGL };
   R.waterBGL = waterBGL; R.frameBGL = frameBGL;
 
   // 후처리
@@ -138,4 +66,92 @@ export function createRenderer(protos, quality) {
   R.pDown = pp('down', HDR); R.pUp = pp('up', HDR, add); R.pTone = pp('tonemap', format);
   R.postBGL = postBGL;
   return R;
+}
+
+// 세계 하나의 자원: 지형·높이/풀 텍스처·물·인스턴스·파이프라인. S = { name, common, alb }
+export function createRealm(R, W, protos, S) {
+  const K = { name: S.name, W, protos: [] };
+  // ── 지형 메시 (높이 격자와 동일) ──
+  const { n, half, res } = W.HF;
+  const tv = new Float32Array(n * n * 10);
+  for (let gz = 0; gz < n; gz++) for (let gx = 0; gx < n; gx++) {
+    const x = gx * res - half, z = gz * res - half, k = (gz * n + gx) * 10;
+    const h = W.HGRID[gz * n + gx];
+    const hl = W.HGRID[gz * n + Math.max(gx - 1, 0)], hr = W.HGRID[gz * n + Math.min(gx + 1, n - 1)];
+    const hd = W.HGRID[Math.max(gz - 1, 0) * n + gx], hu = W.HGRID[Math.min(gz + 1, n - 1) * n + gx];
+    let nx = hl - hr, ny = 2 * res, nz = hd - hu; const l = Math.hypot(nx, ny, nz);
+    const m = Math.abs(x) < 165 && Math.abs(z) < 165 ? W.surfaceMask(x, z) : [0, 0, 0, 0];
+    tv.set([x, h, z, nx / l, ny / l, nz / l, m[0], m[1], m[2], m[3]], k);
+  }
+  const ti = new Uint32Array((n - 1) * (n - 1) * 6);
+  let p = 0;
+  const HG = W.HGRID, cut = W.CLOUD_Y - 3;
+  for (let gz = 0; gz < n - 1; gz++) for (let gx = 0; gx < n - 1; gx++) {
+    const a = gz * n + gx, b = a + 1, c = a + n, d = c + 1;
+    if (Math.max(HG[a], HG[b], HG[c], HG[d]) < cut) continue; // 구름 아래 칸 생략
+    ti[p++] = a; ti[p++] = c; ti[p++] = b; ti[p++] = b; ti[p++] = c; ti[p++] = d;
+  }
+  K.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.slice(0, p), U.INDEX), n: p };
+
+  // ── 높이/풀 텍스처 ──
+  K.hmap = device.createTexture({ size: [n, n], format: 'r32float', usage: T.TEXTURE_BINDING | T.COPY_DST });
+  device.queue.writeTexture({ texture: K.hmap }, W.HGRID, { bytesPerRow: n * 4 }, [n, n]);
+  const gm = new Uint8Array(n * n * 4);
+  for (let gz = 0; gz < n; gz++) for (let gx = 0; gx < n; gx++) {
+    const k = gz * n + gx, x = gx * res - half, z = gz * res - half;
+    const mk = tv.subarray(k * 10 + 6, k * 10 + 10), ny = tv[k * 10 + 4];
+    let d = (1 - mk[0]) * (1 - mk[1]) * (1 - mk[2]) * Math.min(1, Math.max(0, (ny - 0.8) / 0.1));
+    if (W.HGRID[k] < W.GRASS_MIN) d = 0;
+    gm[k * 4] = d * 255;
+    gm[k * 4 + 1] = mk[3] > 0.5 ? 0 : (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1 > 0.6 ? 255 : 0);
+    gm[k * 4 + 2] = ((Math.floor(x / 9) * 7 + Math.floor(z / 9) * 13) & 3) * 85;
+  }
+  K.gmap = device.createTexture({ size: [n, n], format: 'rgba8unorm', usage: T.TEXTURE_BINDING | T.COPY_DST });
+  device.queue.writeTexture({ texture: K.gmap }, gm, { bytesPerRow: n * 4 }, [n, n]);
+
+  // ── 물: 연못 위 사각형 ──
+  const P = W.POND || { x: 0, z: 0, rx: 0.01, rz: 0.01 }, wx0 = P.x - P.rx * 1.4, wx1 = P.x + P.rx * 1.4, wz0 = P.z - P.rz * 1.4, wz1 = P.z + P.rz * 1.4;
+  K.water = buf(new Float32Array([wx0, W.WATER_Y, wz0, wx1, W.WATER_Y, wz0, wx0, W.WATER_Y, wz1, wx1, W.WATER_Y, wz0, wx1, W.WATER_Y, wz1, wx0, W.WATER_Y, wz1]), U.VERTEX);
+
+  // ── 인스턴스 원형 ──
+  for (const pr of protos) {
+    const g = uploadMesh(pr.mesh);
+    const cnt = pr.inst.length / 8;
+    // 경계 반지름 (컬링용)
+    let rad = 0; for (let k = 0; k < pr.mesh.v.length; k += 10) rad = Math.max(rad, Math.hypot(pr.mesh.v[k], pr.mesh.v[k + 1], pr.mesh.v[k + 2]));
+    K.protos.push({
+      ...g, name: pr.name, src: pr.inst, cnt, rad, shadow: pr.shadow,
+      main: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
+      sh: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
+      mainArr: new Float32Array(pr.inst.length), shArr: new Float32Array(pr.inst.length), nMain: 0, nSh: 0,
+    });
+  }
+
+
+  const terrLayout = { arrayStride: 40, attributes: [
+    { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32x4' }] };
+  K.pTerrain = R.mk(TERRAIN(S.common, S.alb), S.name + '-terrain', R.lay.L0, [terrLayout], { cull: 'back' });
+  K.pObject = R.mk(OBJECT(S.common), S.name + '-object', R.lay.L0, [MESH_LAYOUT, INST_LAYOUT]);
+  K.pGrass = R.mk(GRASS(S.common), S.name + '-grass', R.lay.LG, [], { topo: 'triangle-strip' });
+  K.pSky = R.mk(SKY(S.common), S.name + '-sky', R.lay.L0, [], { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' }, noShadow: true });
+  K.pWater = R.mk(WATER(S.common), S.name + '-water', R.lay.LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
+    { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, noShadow: true });
+
+  // 풀 레이어 (가까운 촘촘한 층, 먼 성긴 층)
+  const layers = [[0.11, 16, 0.022, 0, 1.0], [0.26, 48, 0.05, 14, 1.15]];
+  K.grass = layers.map(([sp, rad, w, inner, hm]) => {
+    const spacing = sp / Math.sqrt(R.quality0), side = Math.ceil((2 * rad) / spacing);
+    const u = buf(new Float32Array([spacing, rad, side, w, inner, hm, 0, 0]), U.UNIFORM);
+    const bg = device.createBindGroup({ layout: R.lay.grassBGL, entries: [{ binding: 0, resource: K.hmap.createView() }, { binding: 1, resource: K.gmap.createView() }, { binding: 2, resource: { buffer: u } }] });
+    return { bg, count: side * side };
+  });
+  return K;
+}
+
+// 활성 세계 전환: 그리기 경로가 보는 포인터만 바꾼다
+export function useRealm(R, K) {
+  for (const k of ['terrain', 'hmap', 'gmap', 'water', 'protos', 'grass', 'pTerrain', 'pObject', 'pGrass', 'pSky', 'pWater', 'fxBuf', 'fxN', 'pFX', 'petalBuf']) R[k] = K[k];
+  R.realm = K; R.shadowDirty = true;
+  if (R.sceneV) R.waterBG = device.createBindGroup({ layout: R.waterBGL, entries: [
+    { binding: 0, resource: R.sceneV }, { binding: 1, resource: K.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
 }

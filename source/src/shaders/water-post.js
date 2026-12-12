@@ -1,7 +1,7 @@
-import { COMMON } from './common.js';
+
 
 // 물: 장면 색/깊이 복사본을 읽어 굴절, 하늘 반사, 물가 거품
-export const WATER = COMMON + /* wgsl */ `
+export const WATER = (COMMON) => COMMON + /* wgsl */ `
 @group(1) @binding(0) var sceneCol: texture_2d<f32>;
 @group(1) @binding(1) var hmap: texture_2d<f32>;
 @group(1) @binding(2) var linSmp: sampler;

@@ -1,5 +1,5 @@
 // 월드 배치: 원형별 인스턴스 목록 생성 + 충돌체 등록
-import * as W from './world.js';
+import * as W from './heaven-world.js';
 import * as M from './models.js';
 import { rng, fbm } from './math.js';
 import { Mesh, xf, box } from './mesh.js';

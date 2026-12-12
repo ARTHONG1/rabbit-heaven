@@ -1,11 +1,11 @@
-import { COMMON } from './common.js';
+
 
 // 천국 효과: 폭포 띠, 빛기둥, 꽃잎·빛 알갱이 (모두 정점 셰이더에서 시간·해시로 생성)
 // 인스턴스 = vec4(x, y, z, kind) + vec4(a, b, c, d)
 //  kind 0 폭포: a = 방향각, b = 폭, c = 낙하 높이
 //  kind 1 빛기둥: a = 반지름, b = 높이
 //  kind 2 꽃잎 구름: a = 반경, b = 높이, c = 개수(정점 인스턴스로 반복)
-export const FX = COMMON + /* wgsl */ `
+export const FX = (COMMON) => COMMON + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
   @location(0) uv: vec2f,

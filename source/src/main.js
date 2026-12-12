@@ -1,8 +1,10 @@
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
 import { initGPU, device } from './gpu.js';
-import * as W from './world.js';
+import * as HW from './heaven-world.js';
+import { CUR } from './realm.js';
+import { BASE, HEAVEN } from './shaders/common.js';
 import { buildWorld } from './build-world.js';
-import { createRenderer } from './renderer.js';
+import { createRenderer, createRealm, useRealm } from './renderer.js';
 import { resize, drawFrame } from './draw.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
@@ -35,13 +37,16 @@ async function main() {
     status('이 브라우저는 WebGPU를 지원하지 않습니다. 최신 Chrome/Edge에서 열어 주세요.'); return;
   }
   await tick(); status('지형 계산 중…'); await tick();
-  W.bakeHeights();
+  HW.bakeHeights();
   status('정원 짓는 중…'); await tick();
   const protos = buildWorld(q);
   status('GPU에 올리는 중…'); await tick();
-  const R = createRenderer(protos, q);
+  const R = createRenderer(q);
+  const SH = { name: 'heaven', common: BASE + HEAVEN };
+  R.realms.heaven = createRealm(R, HW, protos, SH);
+  createFX(R, R.realms.heaven, TIERS[3].petals, SH);
+  useRealm(R, R.realms.heaven);
   Q.tier = guessTier(gpu.info); Q.scale = TIERS[Q.tier].scale;
-  createFX(R, TIERS[3].petals);
   const applyTier = () => { const T = TIERS[Q.tier]; R.petalN = T.petals; R.quality = T.far; R.grassLayers = Q.tier === 0 ? 1 : 2; };
   applyTier();
   setupTiming(R, device, gpu.feats.includes('timestamp-query'));
@@ -83,7 +88,7 @@ async function main() {
     const a = VIEWS[i], b = VIEWS[(i + 1) % n];
     CAM.x = a[0][0] + (b[0][0] - a[0][0]) * s; CAM.y = a[0][1] + (b[0][1] - a[0][1]) * s; CAM.z = a[0][2] + (b[0][2] - a[0][2]) * s;
     CAM.tx = a[1][0] + (b[1][0] - a[1][0]) * s; CAM.ty = a[1][1] + (b[1][1] - a[1][1]) * s; CAM.tz = a[1][2] + (b[1][2] - a[1][2]) * s;
-    const gy = W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
+    const gy = CUR.W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
   };
 
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
@@ -97,7 +102,7 @@ async function main() {
     netUpdate(dt, now, P, LOOK);
     let nr = 1;
     for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      poseOne(nr++, r.x, Math.max(r.y, W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time); }
+      poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time); }
     setRabbitCount(nr);
     if (now - netT > 500) { netT = now; $('net').textContent = NET.state === '온라인' ? `🐰 주변 친구 ${NET.count}` : NET.state; }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;

@@ -32,8 +32,9 @@ export function resize(R, w, h) {
   R.targets = [msCol, msDep, hdr, scene, ...blooms.map((b) => b.t)];
   R.w = w; R.h = h;
   const hdrV = hdr.createView();
+  R.sceneV = scene.createView();
   R.waterBG = device.createBindGroup({ layout: R.waterBGL, entries: [
-    { binding: 0, resource: scene.createView() }, { binding: 1, resource: R.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
+    { binding: 0, resource: R.sceneV }, { binding: 1, resource: R.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
   // 후처리 패스 목록 (유니폼은 패스마다 따로)
   const post = (srcV, srcW, srcH, dstV, pipe, mode, bloomV = hdrV) => {
     const u = ubuf(16);

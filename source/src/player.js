@@ -1,5 +1,5 @@
 // 토끼 플레이어: 입력, 이동, 충돌, 깡충 애니메이션, 3인칭 카메라
-import * as W from './world.js';
+import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
 import { MAXR } from './net.js';
@@ -11,7 +11,7 @@ let parts;
 const N = 1 + MAXR; // 나 + 다른 접속자
 
 export function initPlayer(R, canvas) {
-  P.y = W.groundY(P.x, P.z);
+  P.y = CUR.W.groundY(P.x, P.z);
   CAM.yaw = P.ry + Math.PI;
   parts = {
     body: addDynamic(R, rabbitBody(), N), head: addDynamic(R, rabbitHead(), N),
@@ -35,14 +35,12 @@ export const isDown = (c) => keys.has(c);
 
 function blocked(x, z) {
   if (Math.abs(x) > 168 || Math.abs(z) > 168) return true;
-  if (W.onBridge(x, z) >= 0) return false;
-  // 연못 깊은 곳 진입 금지 (섬 끝 절벽은 떨어질 수 있음)
-  if (Math.hypot((x - W.POND.x) / W.POND.rx, (z - W.POND.z) / W.POND.rz) < 1.1 && W.height(x, z) < W.WATER_Y - 0.35) return true;
-  return false;
+  if (CUR.W.onBridge(x, z) >= 0) return false;
+  return CUR.W.blocked(x, z); // 세계별 금지 구역 (천국: 연못 깊은 곳)
 }
 
 let g0 = 0;
-function ok(x, z) { if (blocked(x, z)) return false; const g = W.groundY(x, z); return g < g0 - 2 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
+function ok(x, z) { if (blocked(x, z)) return false; const g = CUR.W.groundY(x, z); return g < g0 - 2 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
 export function updatePlayer(dt) {
   if (CAM.free) return;
   let ix = 0, iz = 0;
@@ -65,11 +63,11 @@ export function updatePlayer(dt) {
   const vx = Math.sin(P.ry) * P.speed, vz = Math.cos(P.ry) * P.speed;
   let nx = P.x + vx * dt, nz = P.z + vz * dt;
   // 경사 제한 + 막힌 곳: 축별 미끄러짐
-  g0 = W.groundY(P.x, P.z);
+  g0 = CUR.W.groundY(P.x, P.z);
   if (!ok(nx, nz)) { if (ok(nx, P.z)) nz = P.z; else if (ok(P.x, nz)) nx = P.x; else { nx = P.x; nz = P.z; } }
   // 원기둥 장애물 밀어내기
   const pr = 0.45;
-  for (let oi = 0; oi < W.OBSTACLES.length; oi++) { const o = W.OBSTACLES[oi];
+  for (let oi = 0; oi < CUR.W.OBSTACLES.length; oi++) { const o = CUR.W.OBSTACLES[oi];
     const dx = nx - o[0], dz = nz - o[1], rr = o[2] + pr;
     if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
     const d = Math.hypot(dx, dz);
@@ -77,16 +75,17 @@ export function updatePlayer(dt) {
   }
   P.x = nx; P.z = nz;
   // 점프/중력
-  const gy = W.groundY(P.x, P.z);
+  const gy = CUR.W.groundY(P.x, P.z);
   if (P.ground && keys.has('Space')) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
   else P.ground = false;
-  // 구름바다로 떨어지면 출발 섬으로 부드럽게 복귀
-  if (P.y < W.CLOUD_Y - 4) {
-    P.fade = 1; P.x = 0; P.z = 60; P.vy = 0; P.speed = 0; P.ry = Math.PI;
-    P.y = W.groundY(P.x, P.z) + 3; P.ground = false;
+  // 구름바다(천국)·용암(지옥)으로 떨어지면 세계의 복귀 지점으로
+  if (P.y < CUR.W.FLOOR_Y - 4) {
+    const S = CUR.W.SPAWN;
+    P.fade = 1; P.x = S.x; P.z = S.z; P.vy = 0; P.speed = 0; P.ry = S.ry;
+    P.y = CUR.W.groundY(P.x, P.z) + 3; P.ground = false;
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
   // 걷는 동안 깡충 위상
@@ -144,7 +143,7 @@ export function updateCamera(dt) {
   const cp = Math.cos(CAM.pitch);
   let x = tx + Math.sin(CAM.yaw) * cp * CAM.dist, z = tz + Math.cos(CAM.yaw) * cp * CAM.dist;
   let y = ty + Math.sin(CAM.pitch) * CAM.dist;
-  y = Math.max(y, W.groundY(x, z) + 0.6, W.CLOUD_Y + 1);
+  y = Math.max(y, CUR.W.groundY(x, z) + 0.6, CUR.W.FLOOR_Y + 1);
   const k = Math.min(1, dt * 12);
   CAM.x += (x - CAM.x) * k; CAM.y += (y - CAM.y) * k; CAM.z += (z - CAM.z) * k;
   CAM.tx = tx; CAM.ty = ty; CAM.tz = tz;
