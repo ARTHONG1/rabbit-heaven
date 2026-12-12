@@ -6,7 +6,11 @@ import { NICK, nickText } from './names.js';
 import { fate } from './fate.js';
 import { guguBattle } from './gugu.js';
 // 대결 종목: 오목(턴제), 19단(같은 문제·점수 비교), 가위바위보(3판 2선승)
-const KINDS = { omok: '⚫ 오목', gugu: '🧮 19단', rps: '✊ 가위바위보' };
+const KINDS = { omok: '⚫ 오목', gugu: '🧮 19단', rps: '✊ 가위바위보', kkt: '🔤 쿵쿵따' };
+// 쿵쿵따: 세 글자 끝말잇기, 차례마다 15초. 못 이으면 패배
+const KK_SEC = 15, KK_START = ['토끼풀', '도토리', '무지개', '바나나', '개나리', '구구단', '눈썰매', '고구마', '자전거', '호랑이'];
+const kkMine = () => ((S.words.length - 1) % 2 === 0) === (S.me === 1);
+const kkOk = (w, b) => /^[가-힣]{3}$/.test(w) && w[0] === b[b.length - 1].slice(-1) && !b.includes(w);
 const RPS = ['✊', '✌️', '🖐'];
 
 const N = 15, NEAR = 4.5, ASK_SEC = 20, GONE_SEC = 15;
@@ -108,6 +112,9 @@ onDirect((m) => {
     end(S.phase === 'play' ? `${name(S.opNick)}가 나갔어요.` : '상대가 신청을 취소했어요.');
   } else if (m.t === 'sc' && S.kind === 'gugu') { S.opScore = m.v; S.opAt = now(); judgeGugu();
   } else if (m.t === 'rp' && S.kind === 'rps' && S.phase === 'play') { if (m.r === S.round) { S.opHand = m.h; judgeRps(); }
+  } else if (S.kind === 'kkt' && S.phase === 'play') {
+    if (m.t === 'kt') result(true, `<br>${name(S.opNick)}가 ${KK_SEC}초 안에 못 이었어요.`);
+    else if (m.t === 'kw' && Array.isArray(m.w)) { const a = m.w, b = S.words; if (!kkMine() && a.length === b.length + 1 && b.every((v, k) => v === a[k]) && kkOk(a[a.length - 1], b)) { S.words = a.slice(); S.tt = now(); S.err = ''; render(); } }
   } else if (S.kind === 'omok' && (m.t === 'mv' || m.t === 'hb') && S.phase === 'play' && Array.isArray(m.m)) {
     // 상대 목록이 내 목록을 이어 가고 한 수 더 많을 때만 반영
     const a = m.m, b = S.moves;
@@ -133,6 +140,7 @@ function begin() {
     });
     return;
   }
+  if (S.kind === 'kkt') { S.words = [KK_START[Math.abs(S.g) % KK_START.length]]; S.tt = now(); S.err = ''; }
   if (S.kind === 'rps') { S.round = 1; S.win = 0; S.lose = 0; S.myHand = -1; S.opHand = -1; S.log = ''; }
   render();
 }
@@ -157,6 +165,24 @@ function judgeRps() {
   if (S.win >= 2 || S.lose >= 2) result(S.win > S.lose, `<br>${S.win} : ${S.lose}`); else render();
 }
 
+function kkSend(w) {
+  if (!S || S.kind !== 'kkt' || S.phase !== 'play' || !kkMine()) return;
+  if (!kkOk(w, S.words)) { S.err = S.words.includes(w) ? '이미 나온 낱말이에요!' : `‘${S.words[S.words.length - 1].slice(-1)}’(으)로 시작하는 세 글자 낱말을 써요.`; render(); return; }
+  S.words.push(w); S.tt = now(); S.err = ''; sendDirect(S.op, { t: 'kw', g: S.g, w: S.words }); render();
+}
+function kkRender(op) {
+  const mine = kkMine(), last = S.words[S.words.length - 1];
+  el.h.textContent = `🔤 쿵쿵따 · ${mine ? '내 차례!' : op + ' 차례'}`;
+  el.p.innerHTML = `${S.words.slice(-6).map((w) => `<b>${w}</b>`).join(' 쿵쿵따 → ')}<br><b id="kk-t" style="color:#ffd98a;font-size:18px"></b><br>` +
+    (mine ? `‘<b>${last.slice(-1)}</b>’(으)로 시작하는 세 글자 낱말! ${KK_SEC}초 안에 못 이으면 져요.` : '상대가 잇는 중…') + (S.err ? `<br><span style="color:#ff8a7a">${S.err}</span>` : '');
+  buttons([['기권', () => { sendDirect(S.op, { t: 'kt', g: S.g }); result(false, '<br>기권했어요.'); }]]);
+  if (!mine) return;
+  const f = document.createElement('div'); f.style.margin = '0 0 10px';
+  f.innerHTML = '<input id="kk-in" maxlength="3" autocomplete="off" style="font:600 20px system-ui;width:7em;text-align:center;padding:6px;border-radius:10px;border:0"> <button class="y">쿵쿵따!</button>';
+  const inp = f.firstChild, go = () => kkSend(inp.value.trim());
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) go(); });
+  f.lastChild.onclick = go; el.b.prepend(f); inp.focus();
+}
 // ── 그리기 ──
 function render() {
   if (!S) return show(false);
@@ -168,6 +194,7 @@ function render() {
   else if (S.phase === 'asking') { el.h.textContent = K + ' 대결 신청'; el.p.textContent = `${op}에게 신청했어요. 수락을 기다리는 중… (${ASK_SEC}초)`; buttons([['취소', close]]); }
   else if (S.phase === 'asked') { el.h.textContent = K + ' 대결 신청이 왔어요!'; el.p.textContent = `${op}가 ${K} 대결을 하고 싶대요. 이기면 ☁️천국, 지면 🔥지옥! 할까요?`; buttons([['수락', () => answer(true), 1], ['거절', () => answer(false)]]); }
   else if (S.phase === 'play' && S.kind === 'gugu') { el.h.textContent = '🧮 19단 대결'; el.p.textContent = `나 ${S.myScore}점. ${name(S.opNick)}가 끝내길 기다리는 중…`; buttons([]); }
+  else if (S.phase === 'play' && S.kind === 'kkt') kkRender(op);
   else if (S.phase === 'play' && S.kind === 'rps') {
     el.h.textContent = `✊ 가위바위보 ${S.round}판 (3판 2선승) · ${S.win} : ${S.lose}`;
     el.p.innerHTML = (S.log || '') + (S.myHand >= 0 ? `나는 ${RPS[S.myHand]}! ${op}를 기다리는 중…` : '하나를 고르세요!');
@@ -203,10 +230,16 @@ export function omokUpdate(t) {
   if (S) {
     if (S.phase === 'asking' && t - S.t0 > ASK_SEC * 1000) { sendDirect(S.op, { t: 'quit', g: S.g }); end(`${name(S.opNick)}가 대답하지 않았어요. 배틀이 취소됐어요.`); }
     if (S.phase === 'asked' && t - S.t0 > ASK_SEC * 1000) end('시간이 지나 신청이 취소됐어요.');
+    if (S.phase === 'play' && S.kind === 'kkt') {
+      const left = KK_SEC - (t - S.tt) / 1000, tm = document.getElementById('kk-t');
+      if (tm) tm.textContent = `⏱ ${Math.max(0, Math.ceil(left))}초`;
+      if (kkMine() && left <= 0) { sendDirect(S.op, { t: 'kt', g: S.g }); result(false, `<br>${KK_SEC}초 안에 못 이었어요.`); }
+      else if (!kkMine() && left < -6) result(true, `<br>${name(S.opNick)}가 ${KK_SEC}초 안에 못 이었어요.`);
+    }
     if (S.phase === 'play') {
       if (t - lastHb > 3000) {
         lastHb = t;
-        sendDirect(S.op, S.kind === 'omok' ? { t: 'hb', g: S.g, m: S.moves } : S.kind === 'gugu' && S.myScore !== null ? { t: 'sc', g: S.g, v: S.myScore } : S.kind === 'rps' && S.myHand >= 0 ? { t: 'rp', g: S.g, r: S.round, h: S.myHand } : { t: 'hb', g: S.g });
+        sendDirect(S.op, S.kind === 'omok' ? { t: 'hb', g: S.g, m: S.moves } : S.kind === 'gugu' && S.myScore !== null ? { t: 'sc', g: S.g, v: S.myScore } : S.kind === 'rps' && S.myHand >= 0 ? { t: 'rp', g: S.g, r: S.round, h: S.myHand } : S.kind === 'kkt' ? { t: 'kw', g: S.g, w: S.words } : { t: 'hb', g: S.g });
       }
       if (t - S.seen > GONE_SEC * 1000) {
         // 19단 대결 중 연결이 끊기면 내 점수로 이긴 것으로

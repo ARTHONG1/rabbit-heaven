@@ -43,5 +43,8 @@ ws.onmessage = (e) => {
     dm(game.op, { t: 'rp', g: game.g, r: m.r, h: Number(process.env.HAND || 0) }); console.log('bot hand round', m.r);
   } else if (m.t === 'sc' && game) { // 19단: 고정 점수
     dm(game.op, { t: 'sc', g: game.g, v: Number(process.env.SCORE || 30) }); console.log('bot score sent');
+  } else if (m.t === 'kw' && game && Array.isArray(m.w) && m.w.length % 2 === 0) { // 쿵쿵따: WORD가 있으면 1초 뒤 잇기, 없으면 가만히(시간 초과)
+    if (process.env.WORD && !game.kw) { game.kw = 1; setTimeout(() => dm(game.op, { t: 'kw', g: game.g, w: [...m.w, process.env.WORD === 'auto' ? ({리:'리어카',더:'더하기',잎:'잎사귀',채:'채소밭',사:'사다리',이:'이불장',기:'기러기',꽃:'꽃다발'})[m.w[m.w.length - 1].slice(-1)] : process.env.WORD] }), 1000); console.log('bot word'); }
+  } else if (m.t === 'kt') { console.log('opponent timeout'); game = null;
   } else if (m.t === 'quit') { console.log('opponent quit'); game = null; }
 };
