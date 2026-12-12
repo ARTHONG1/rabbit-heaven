@@ -83,7 +83,19 @@ fn skyAbove(d: vec3f) -> vec3f {
     let uv = d.xz / (d.y + 0.1) * 0.8 + vec2f(F.cam.w * 0.003, 0.0);
     let cl = smoothstep(0.5, 0.82, fbm2(uv * 1.2, 4)) * smoothstep(0.0, 0.2, d.y);
     let cc = mix(vec3f(1.15, 0.95, 1.0), SUNC * 2.2, pow(mu, 3.0));
-    c = mix(c, cc, cl * 0.5);
+    // 구름 가장자리 은빛 테두리 (태양 쪽일수록 밝음)
+    let edge = cl * (1.0 - cl) * 4.0;
+    c = mix(c, cc, cl * 0.5) + SUNC * edge * pow(mu, 4.0) * 0.9;
+  }
+  // 태양 주위 22도 무리(헤일로)와 방사형 빛살
+  let ang = acos(clamp(dot(d, sd), -1.0, 1.0));
+  c += vec3f(1.0, 0.85, 0.7) * exp(-pow((ang - 0.384) * 40.0, 2.0)) * 0.10;
+  if (F.misc.z > 0.7) {
+    let tg = normalize(cross(sd, vec3f(0.0, 1.0, 0.0)));
+    let bt = cross(tg, sd);
+    let ra = atan2(dot(d, bt), dot(d, tg));
+    let rays = pow(0.5 + 0.5 * sin(ra * 13.0 + sin(ra * 5.0 + F.cam.w * 0.05) * 2.0), 6.0);
+    c += SUNC * rays * pow(mu, 8.0) * 0.45;
   }
   // 먼 떠있는 섬 실루엣 (방위각 노이즈)
   let az = atan2(d.z, d.x);
@@ -116,6 +128,10 @@ fn cloudSea(d: vec3f) -> vec3f {
   c = mix(c, vec3f(1.2, 0.78, 0.88), smoothstep(0.45, 0.2, hgt) * 0.45); // 분홍 골
   let mu = max(dot(d, sd), 0.0);
   c += SUNC * pow(mu, 6.0) * 0.6;
+  // 구름 꼭대기 햇빛 반짝임 + 구름 사이 깊은 골의 푸른 그림자
+  let rv = reflect(d, nrm);
+  c += SUNC * pow(max(dot(rv, sd), 0.0), 40.0) * smoothstep(0.55, 0.8, hgt) * 0.8;
+  c = mix(c, vec3f(0.48, 0.50, 0.95), smoothstep(0.3, 0.12, hgt) * 0.35);
   // 멀수록 하늘빛 안개로 녹아듦
   let far = 1.0 - exp(-t * 0.0022);
   return mix(c, skyAbove(vec3f(d.x, 0.0, d.z)) * 1.02, far);
@@ -147,6 +163,12 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
   // 구름바다에 잠기는 섬 아랫동은 구름색으로
   let sub = smoothstep(CLOUD_Y + 6.0, CLOUD_Y - 2.0, wp.y);
   o = mix(o, vec3f(1.05, 0.95, 1.02), sub);
+  // 공기 중 금빛 산란 (태양 쪽 거리 비례 빛기둥)
+  if (F.misc.z > 0.7) {
+    let az = atan2(d.z, d.x);
+    let beam = pow(max(sin(az * 9.0 + 1.7) * sin(az * 4.0 - F.cam.w * 0.02), 0.0), 2.0);
+    o += SUNC * beam * pow(mu, 2.0) * (1.0 - exp(-dist * 0.01)) * 0.35;
+  }
   return o;
 }
 
@@ -173,6 +195,11 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   // 금빛 테두리광
   let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0) * max(dot(-v, sd) * 0.5 + 0.5, 0.0);
   c += SUNC * rim * 0.35 * ao;
+  // 하늘 반사 (매끈한 면: 대리석, 물, 금장식)
+  let r = reflect(-v, n);
+  let gloss = (1.0 - rough) * (1.0 - rough);
+  let env = mix(vec3f(1.0, 0.88, 0.85), vec3f(0.55, 0.72, 1.1), smoothstep(-0.1, 0.5, r.y)) + SUNC * pow(max(dot(r, sd), 0.0), 12.0) * 1.5;
+  c += env * (0.03 + 0.45 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * gloss * ao;
   return c;
 }
 `;

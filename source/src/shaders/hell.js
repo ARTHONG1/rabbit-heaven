@@ -44,6 +44,15 @@ fn skyAbove(d: vec3f) -> vec3f {
   let top = 0.02 + 0.05 * pow(vnoise(vec2f(az * 5.0, 7.0)), 2.0) + 0.01 * vnoise(vec2f(az * 50.0, 2.0));
   let band = smoothstep(top, top - 0.004, d.y) * smoothstep(-0.03, -0.005, d.y);
   c = mix(c, vec3f(0.12, 0.05, 0.05), band * 0.85);
+  // 화산 분화구 빛: 실루엣 위로 솟는 붉은 기둥
+  let vol = pow(max(vnoise(vec2f(az * 2.0, 1.0)) - 0.55, 0.0) * 2.2, 2.0);
+  c += vec3f(1.4, 0.35, 0.08) * vol * exp(-max(d.y - top, 0.0) * 9.0) * smoothstep(-0.01, 0.01, d.y) * 0.9;
+  // 공중의 재 불씨(정적 별처럼 깜박임)
+  if (d.y > 0.02 && F.misc.z > 0.7) {
+    let q = d.xz / (d.y + 0.3) * 60.0 + vec2f(0.0, F.cam.w * 2.0);
+    let e = step(0.993, hash12(floor(q))) * smoothstep(0.35, 0.0, length(fract(q) - 0.5));
+    c += vec3f(2.0, 0.7, 0.15) * e * (0.5 + 0.5 * sin(F.cam.w * 6.0 + hash12(floor(q)) * 40.0));
+  }
   return c;
 }
 // 용암 바다: 식은 껍질(검붉음) 사이로 갈라진 틈이 빛남
@@ -52,9 +61,14 @@ fn lavaAt(p: vec2f) -> vec3f {
   let w = p * 0.07 + vec2f(fbm2(p * 0.02 + t * 0.01, 3), fbm2(p * 0.02 - t * 0.012 + 4.0, 3)) * 2.0;
   let v = voronoi(w);
   let crack = smoothstep(0.16, 0.0, v.y);
+  let core = smoothstep(0.05, 0.0, v.y);
   let pulse = 0.7 + 0.3 * sin(t * 1.3 + fbm2(p * 0.05, 2) * 9.0);
   let crust = vec3f(0.10, 0.03, 0.025) * (0.6 + 0.8 * fbm2(p * 0.3, 3));
-  return mix(crust, LAVA_C * pulse, crack) + LAVA_C * 0.08;
+  // 온도 그라데이션: 가장자리 검붉음 -> 주황 -> 중심 노랑-흰빛
+  var hot = mix(LAVA_C * pulse, vec3f(3.6, 2.2, 0.8) * pulse, core);
+  // 식은 껍질 안쪽 은은한 열기 (셀 중심일수록 어두움)
+  let warm = LAVA_C * 0.18 * smoothstep(0.5, 0.0, v.x) * (0.5 + 0.5 * sin(t * 0.7 + v.x * 12.0));
+  return mix(crust + warm, hot, crack) + LAVA_C * 0.08;
 }
 fn cloudSea(d: vec3f) -> vec3f {
   let t = (CLOUD_Y - F.cam.y) / min(d.y, -1e-4);
@@ -79,6 +93,15 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
   var o = mix(col, fc, t);
   // 용암에 가까운 아랫동은 달아오름
   o = mix(o, LAVA_C * 0.7, smoothstep(CLOUD_Y + 5.0, CLOUD_Y - 1.0, wp.y));
+  // 아지랑이 층: 용암 바다 위 낮은 붉은 열기 (먼 곳일수록)
+  let haze = (1.0 - exp(-dist * 0.006)) * exp(-max(wp.y - CLOUD_Y, 0.0) * 0.05);
+  o += vec3f(0.55, 0.12, 0.03) * haze * 0.6;
+  if (F.misc.z > 0.7) {
+    // 재 구름 사이로 떨어지는 붉은 빛줄기 (각도 기반 근사)
+    let az = atan2(d.z, d.x);
+    let shaft = pow(max(sin(az * 7.0 + F.cam.w * 0.03) * sin(az * 3.0 - 1.3), 0.0), 3.0);
+    o += vec3f(0.5, 0.12, 0.04) * shaft * t * 0.5 * smoothstep(-0.2, 0.3, d.y);
+  }
   return o;
 }
 fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
@@ -99,7 +122,14 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   c += albedo * LAVA_C * (max(-n.y, 0.0) * 0.45 + 0.03) * (0.2 + 0.8 * low) * ao;
   c += albedo * vec3f(1.6, 1.4, 1.9) * lightning() * 0.5 * max(n.y, 0.0);
   let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-  c += vec3f(0.35, 0.30, 0.55) * rim * 0.25 * ao; // 차가운 달빛 테두리 (실루엣 분리)
+  c += vec3f(0.35, 0.30, 0.55) * rim * 0.25 * ao;
+  // 흑요석 반사: 매끈한 면은 아래 용암/위 하늘을 비춤
+  let r = reflect(-v, n);
+  let gloss = (1.0 - rough) * (1.0 - rough);
+  let env = mix(LAVA_C * 0.35, vec3f(0.35, 0.10, 0.08), smoothstep(-0.3, 0.3, r.y));
+  c += env * (0.04 + 0.5 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * gloss * ao;
+  // 아래 용암빛 테두리 (실루엣이 달아오름)
+  c += LAVA_C * rim * 0.22 * (0.3 + 0.7 * low) * ao; // 차가운 달빛 테두리 (실루엣 분리)
   return c;
 }
 `;
@@ -123,7 +153,12 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   c = mix(c, cliff, smoothstep(0.3, 0.5, slope) * (1.0 - m.y));
   c = mix(c, plaza, m.y);
   *nOut = normalize(n + vec3f(vnoise(xz * 5.0) - 0.5, 0.0, vnoise(xz * 5.0 + 9.0) - 0.5) * 0.3);
-  *roughOut = mix(0.85, 0.5, m.y);
+  let vc = voronoi(xz * 0.22 + fbm2(xz * 0.05, 2) * 1.5);
+  let edge = smoothstep(0.25, 0.08, vc.y) * (1.0 - m.x) * (1.0 - m.y);
+  c = mix(c, vec3f(0.05, 0.03, 0.03), edge * 0.7); // 틈 주변 그을림
+  let obs = smoothstep(0.62, 0.75, fbm2(xz * 0.12 + 7.0, 3)) * (1.0 - m.x) * (1.0 - m.y);
+  c = mix(c, vec3f(0.04, 0.035, 0.05), obs * 0.8); // 흑요석 웅덩이
+  *roughOut = mix(mix(0.85, 0.5, m.y), 0.12, obs);
   return c;
 }
 // 용암 틈 발광 (길·광장 바깥, 원뿔 계단의 단 모서리, 업경대 못)
@@ -132,6 +167,8 @@ fn terrainEmit(wp: vec3f, n: vec3f, m: vec4f) -> vec3f {
   var e = smoothstep(0.08, 0.0, v.y) * (1.0 - m.x) * (1.0 - m.y) * smoothstep(0.55, 0.8, fbm2(wp.xz * 0.03 + 3.0, 3));
   e += m.z * (0.7 + 0.3 * sin(F.cam.w * 1.5 + wp.x)) * 1.3;
   e += m.w * smoothstep(0.75, 0.95, 1.0 - n.y) * 0.6; // 계단 단의 경사면이 붉게
-  return LAVA_C * e * (0.75 + 0.25 * sin(F.cam.w * 2.0 + v.x * 9.0));
+  let flow = 0.7 + 0.3 * sin(F.cam.w * 2.0 + v.x * 9.0 - dot(wp.xz, vec2f(0.15, 0.1)));
+  let coreE = smoothstep(0.03, 0.0, v.y) * (1.0 - m.x) * (1.0 - m.y);
+  return LAVA_C * e * flow + vec3f(3.0, 1.9, 0.6) * coreE * e * flow * 0.8;
 }
 `;

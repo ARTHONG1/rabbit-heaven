@@ -190,7 +190,8 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
     pass.setPipeline(pp.pipe); pass.setBindGroup(0, pp.bg); pass.draw(3); pass.end();
   }
   // ── 톤매핑 → 캔버스 ──
-  if (R.tone.data[2] !== exposure) { R.tone.data[2] = exposure; device.queue.writeBuffer(R.tone.u, 0, R.tone.data); }
+  const pm = (R.realmId || 0) + (R.quality < 0.6 ? 4 : 0);
+  if (R.tone.data[2] !== exposure || R.tone.data[3] !== pm) { R.tone.data[2] = exposure; R.tone.data[3] = pm; device.queue.writeBuffer(R.tone.u, 0, R.tone.data); }
   R.tone.desc.colorAttachments[0].view = ctx.getCurrentTexture().createView();
   pass = enc.beginRenderPass(R.tone.desc);
   pass.setPipeline(R.tone.pipe); pass.setBindGroup(0, R.tone.bg); pass.draw(3); pass.end();

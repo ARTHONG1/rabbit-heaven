@@ -35,8 +35,9 @@ export function buildPrison(quality = 1) {
   add('clock', clockFace, 0, Y - 0.2, 0, 0, 1, 1, 0.5, false);
 
   // ── 감방동: 울타리 안쪽 두 호를 따라 1~3층. 각 층 앞에 철제 복도·난간, 양 끝에 계단 ──
-  const CR = A - 4.5, DEP = 4, FH = 3.6;
-  for (const [a0, a1] of [[-2.2, -1.0], [0.9, 1.9]]) {
+  W.setTiers(tiers);
+  const { CR, DEP, FH } = W.CELL;
+  for (const [a0, a1] of W.CELL.ARCS) {
     const n = Math.floor((a1 - a0) * CR / 4.2);
     for (let i = 0; i < n; i++) {
       const a = a0 + (i + 0.5) * (a1 - a0) / n, x = Math.sin(a) * CR, z = Math.cos(a) * CR, ry = a + Math.PI; // 앞(+z)이 중심을 봄
@@ -51,14 +52,7 @@ export function buildPrison(quality = 1) {
         }
       }
       add('roof', () => box(4.25, 0.5, DEP + 1.8, CONC, 2), x - Math.sin(a) * 0.6, Y + tiers * FH - 0.2, z - Math.cos(a) * 0.6, ry, 1, 1, R());
-      W.OBSTACLES.push([x, z, 2.6]);
       if (i % 2 === 0) add('lamp', wallLamp, Math.sin(a) * (CR - DEP / 2 - 0.1), Y + FH - 0.5, Math.cos(a) * (CR - DEP / 2 - 0.1), ry, 1, 1, R(), false);
-    }
-    // 끝 계단 (위층 복도로 오르는 철계단, 장식)
-    if (tiers > 1) for (const ae of [a0 - 0.05, a1 + 0.05]) {
-      const r = CR - DEP / 2 - 1.2, x = Math.sin(ae) * r, z = Math.cos(ae) * r;
-      add('stair', () => stairs(FH * (tiers - 1)), x, Y, z, ae + Math.PI / 2 * (ae < (a0 + a1) / 2 ? 1 : -1), 1, 1, R(), false);
-      W.OBSTACLES.push([x, z, 1.4]);
     }
     // 감방동 끝 벽
     for (const ae of [a0, a1]) {
@@ -67,6 +61,11 @@ export function buildPrison(quality = 1) {
     }
   }
 
+  // 철계단: prison-world.js의 STAIRS와 같은 자리 (밟고 오를 수 있음)
+  for (let k = 0; k < W.STAIRS.length; k += 6) {
+    const [x, z, dx, dz, L, h] = W.STAIRS.slice(k, k + 6);
+    add('stair' + Math.round(h), () => stairs(h, L), x, Y, z, Math.atan2(dx, dz), 1, 1, R(), false);
+  }
   // 히든 마방진 석판 (위치 그대로)
   const T = W.TABLET;
   add('tablet', tabletMesh, T.x, Y, T.z, Math.atan2(-T.x, -T.z), 1, 1, 0.5);
@@ -287,11 +286,19 @@ function catwalk() {
   m.merge(box(0.06, 0.6, 0.06, STEEL, 7), xf(0, -0.6, -0.6, 0, 1, 1, 1, 0.6));          // 받침
   return m;
 }
-function stairs(h) {
-  const m = new Mesh(), n = Math.round(h / 0.3);
-  for (let k = 0; k < n; k++) m.merge(box(1.2, 0.06, 0.32, DARK, 7), xf(0, (k + 1) * h / n - 0.06, -n * 0.15 + k * 0.3));
-  for (const s of [-1, 1]) m.merge(sweep((u) => [s * 0.62, u * h + 0.9, -n * 0.15 + u * n * 0.3], 2, 0.05, 0.05, PAINT, 7), xf(0, 0, 0));
-  for (const s of [-1, 1]) m.merge(box(0.12, h, 0.12, PAINT, 7), xf(s * 0.62, 0, n * 0.15));
+// 철계단: 원점 = 아래 첫 단, +z로 길이 L 동안 높이 h만큼 오름 (경사 0.6)
+function stairs(h, L) {
+  const m = new Mesh(), n = Math.round(h / 0.3), d = L / n;
+  for (let k = 0; k < n; k++) {
+    m.merge(box(1.2, 0.07, d + 0.02, DARK, 7), xf(0, (k + 1) * h / n - 0.07, (k + 0.5) * d));
+    m.merge(box(1.2, 0.02, 0.04, [0.75, 0.62, 0.15], 0), xf(0, (k + 1) * h / n, k * d + 0.03)); // 노란 미끄럼 방지 띠
+  }
+  for (const s of [-1, 1]) {
+    m.merge(sweep((u) => [s * 0.62, u * h - 0.1, u * L], 4, 0.08, 0.25, PAINT, 7), xf(0, 0, 0));        // 옆판
+    m.merge(sweep((u) => [s * 0.66, u * h + 0.95, u * L], 4, 0.05, 0.05, PAINT, 7), xf(0, 0, 0));       // 손잡이
+    for (let k = 1; k <= 4; k++) m.merge(box(0.05, 1.0, 0.05, PAINT, 7), xf(s * 0.66, k / 4 * h * 0.97 - 0.05, k / 4 * L * 0.97));
+    for (let k = 1; k <= 2; k++) m.merge(box(0.14, k / 2 * h, 0.14, DARK, 7), xf(s * 0.55, 0, k / 2 * L - 0.1)); // 받침 기둥
+  }
   return m;
 }
 function wallLamp() {

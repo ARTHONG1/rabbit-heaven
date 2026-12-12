@@ -106,7 +106,7 @@ async function main() {
     warpEl.style.opacity = 1;
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
     const K = to === 'hell' ? ensureHell() : to === 'exile' ? ensureExile() : R.realms.heaven;
-    CUR.W = K.W; useRealm(R, K); netRealm(to); applyTier();
+    CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = { heaven: 0, hell: 1, exile: 2 }[to]; applyTier();
     const T = K.W.ARRIVE ? { ...K.W.ARRIVE, ry: K.W.ARRIVE.ry } : K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = K.W.ARRIVE ? 0 : 9;
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;

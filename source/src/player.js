@@ -40,8 +40,10 @@ function blocked(x, z) {
 }
 
 let g0 = 0;
+// 발밑 높이: 층이 있는 세계(유배지 복도·계단)는 현재 높이 기준으로 고름
+const GY = (x, z) => (CUR.W.floorAt ? CUR.W.floorAt(x, z, P.y) : CUR.W.groundY(x, z));
 // 이동 가능: 낭떠러지로는 내려가고, 0.45m 이하 턱은 넘고, 공중에선 토끼 높이 기준(점프로 넘기)
-function ok(x, z) { if (blocked(x, z)) return false; const g = CUR.W.groundY(x, z), b = Math.max(g0, P.y); return g < g0 - 2 || g - b < 0.45 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
+function ok(x, z) { if (blocked(x, z) || (CUR.W.rail && CUR.W.rail(x, z, P.y, P.x, P.z))) return false; const g = GY(x, z), b = Math.max(g0, P.y); return g < g0 - 2 || g - b < 0.45 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
 export function updatePlayer(dt) {
   if (CAM.free) return;
   let ix = 0, iz = 0;
@@ -65,7 +67,7 @@ export function updatePlayer(dt) {
   const vx = Math.sin(P.ry) * P.speed, vz = Math.cos(P.ry) * P.speed;
   let nx = P.x + vx * dt, nz = P.z + vz * dt;
   // 경사 제한 + 막힌 곳: 축별 미끄러짐
-  g0 = CUR.W.groundY(P.x, P.z);
+  g0 = GY(P.x, P.z);
   if (!ok(nx, nz)) { if (ok(nx, P.z)) nz = P.z; else if (ok(P.x, nz)) nx = P.x; else { nx = P.x; nz = P.z; } }
   // 원기둥 장애물 밀어내기
   const pr = 0.45;
@@ -77,7 +79,7 @@ export function updatePlayer(dt) {
   }
   P.x = nx; P.z = nz;
   // 점프/중력
-  const gy = CUR.W.groundY(P.x, P.z);
+  const gy = GY(P.x, P.z);
   if (P.ground && keys.has('Space') && !P.lock && !P.lock2) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }

@@ -115,21 +115,55 @@ fn aces(x: vec3f) -> vec3f {
   return clamp(m2 * (a / b), vec3f(0.0), vec3f(1.0));
 }
 
+// 세계별 색보정 + 렌즈 효과. U.mode = 세계(0 천국, 1 지옥, 2 유배지) + 4×가벼움 단계
 @fragment fn tonemap(i: VO) -> @location(0) vec4f {
-  var c = textureSampleLevel(src, smp, i.uv, 0.0).rgb;
+  let realm = U.mode - 4.0 * floor(U.mode / 4.0);
+  let lite = U.mode >= 3.5;
+  let d = i.uv - 0.5;
+  // 색수차: 화면 가장자리에서 빨강·파랑이 살짝 어긋남 (렌즈 느낌)
+  let ca = d * dot(d, d) * select(0.012, 0.0, lite);
+  var c = vec3f(textureSampleLevel(src, smp, i.uv - ca, 0.0).r, textureSampleLevel(src, smp, i.uv, 0.0).g, textureSampleLevel(src, smp, i.uv + ca, 0.0).b);
+  // 선명화(언샤프): 가벼움 단계 제외
+  if (!lite) {
+    let t = U.texel;
+    let blur = (textureSampleLevel(src, smp, i.uv + vec2f(t.x, 0.0), 0.0).rgb + textureSampleLevel(src, smp, i.uv - vec2f(t.x, 0.0), 0.0).rgb
+              + textureSampleLevel(src, smp, i.uv + vec2f(0.0, t.y), 0.0).rgb + textureSampleLevel(src, smp, i.uv - vec2f(0.0, t.y), 0.0).rgb) * 0.25;
+    c = max(c + (c - blur) * 0.35, vec3f(0.0));
+  }
   let b = textureSampleLevel(bloomTex, smp, i.uv, 0.0).rgb;
-  c = mix(c, b, 0.10) + b * 0.10;   // 천국: 강한 빛번짐
+  // 빛줄기: 블룸(저해상도)을 화면 중심 쪽으로 방사형으로 끌어 늘림 — 빛이 안개를 뚫고 뻗는 느낌
+  var shaft = vec3f(0.0);
+  if (!lite) {
+    let toC = (vec2f(0.5, 0.25) - i.uv) / 10.0;
+    var uv = i.uv; var w = 1.0;
+    for (var k = 0; k < 10; k++) { uv += toC; shaft += textureSampleLevel(bloomTex, smp, uv, 0.0).rgb * w; w *= 0.86; }
+    shaft *= 0.045;
+  }
+  var bw = vec2f(0.10, 0.10);
+  if (realm > 0.5 && realm < 1.5) { bw = vec2f(0.12, 0.16); }  // 지옥: 열기에 번지는 빛
+  if (realm > 1.5) { bw = vec2f(0.08, 0.14); }                // 유배지: 빗속 가로등 번짐
+  c = mix(c, b, bw.x) + b * bw.y + shaft * select(1.0, 1.6, realm > 0.5);
   c *= U.exposure;
   c = aces(c);
-  // 살짝 따뜻한 하이라이트, 시원한 그림자
   let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));
-  c = mix(c * vec3f(0.97, 0.95, 1.06), c * vec3f(1.04, 1.0, 0.94), smoothstep(0.1, 0.7, l));
-  c = max(mix(vec3f(l), c, 1.5), vec3f(0.0));
-  let d = i.uv - 0.5;
-  c *= 1.0 - dot(d, d) * 0.25;
+  if (realm < 0.5) {        // 천국: 따뜻한 금빛 하이라이트, 맑은 하늘색 그림자, 부드러운 채도
+    c = mix(c * vec3f(0.94, 0.97, 1.08), c * vec3f(1.06, 1.0, 0.9), smoothstep(0.1, 0.7, l));
+    c = max(mix(vec3f(l), c, 1.4), vec3f(0.0));
+    c += vec3f(0.03, 0.02, 0.0) * smoothstep(0.6, 1.0, l);
+  } else if (realm < 1.5) { // 지옥: 붉은 하이라이트, 검붉은 그림자, 강한 대비
+    c = mix(c * vec3f(0.9, 0.8, 0.85), c * vec3f(1.1, 0.95, 0.8), smoothstep(0.05, 0.6, l));
+    c = max(mix(vec3f(l), c, 1.35), vec3f(0.0));
+    c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;
+  } else {                  // 유배지: 청록 그림자 / 나트륨 주황 하이라이트 (영화 같은 투톤), 살짝 바랜 검정
+    c = mix(c * vec3f(0.82, 0.97, 1.1), c * vec3f(1.08, 0.98, 0.86), smoothstep(0.08, 0.55, l));
+    c = max(mix(vec3f(l), c, 1.2), vec3f(0.0));
+    c = c * 0.96 + vec3f(0.006, 0.01, 0.014);
+  }
+  c *= 1.0 - dot(d, d) * select(0.3, 0.55, realm > 0.5);
   c = pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.2));
-  // 밴딩 방지 디더
-  let n = fract(sin(dot(i.pos.xy, vec2f(12.9898, 78.233))) * 43758.5453) - 0.5;
-  return vec4f(c + n / 255.0, 1.0);
+  // 필름 그레인(움직이는 노이즈) + 밴딩 방지
+  let n = fract(sin(dot(i.pos.xy + fract(U.texel.x * 1e5) * 0.0, vec2f(12.9898, 78.233)) + U.exposure * 0.0) * 43758.5453) - 0.5;
+  let gr = select(1.0, select(6.0, 9.0, realm > 1.5), realm > 0.5 && !lite);
+  return vec4f(c + n * gr / 255.0, 1.0);
 }
 `;
