@@ -11,6 +11,7 @@ import { createRenderer, createRealm, useRealm } from './renderer.js';
 import { resize, drawFrame, vp } from './draw.js';
 import { NICK, nickText, ensureNick, createLabels, placeLabel, hideLabelsFrom } from './names.js';
 import { initOmok, omokUpdate } from './omok.js';
+import { initGugu } from './gugu.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
@@ -116,6 +117,7 @@ async function main() {
   // 내 닉네임: 접속 번호 (처음 한 번 공용 카운터에서 받아 저장)
   createLabels(MAXR + 1);
   initOmok();
+  initGugu(() => P.lock); // 오목 중에는 열지 않음
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET;
 

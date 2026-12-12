@@ -12,7 +12,7 @@ const name = (n) => nickText(n) || '친구 토끼';
 
 const CSS = `#ok-near{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#14121acc;padding:7px 14px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px);display:none;cursor:pointer}
 #ok-near b{color:#ffd98a}
-#ok{position:fixed;inset:0;display:none;place-items:center;background:#0006;z-index:8}
+#ok{position:fixed;inset:0;display:none;place-items:center;background:#0006;z-index:9}
 #ok .card{background:#1b1822f2;border-radius:14px;padding:16px 18px;box-shadow:0 10px 40px #0008;text-align:center;max-width:94vw}
 #ok h3{margin:0 0 8px;font-size:16px;font-weight:600}
 #ok p{margin:6px 0 10px;opacity:.85}
@@ -41,7 +41,7 @@ function show(on) { el.wrap.style.display = on ? 'grid' : 'none'; P.lock = !!on;
 
 // ── 신청·수락 ──
 function ask() {
-  if (S || !nearR || !netOnline()) return;
+  if (S || P.lock2 || !nearR || !netOnline()) return;
   S = { g: (Math.random() * 1e9) | 0, op: nearR.id, opNick: nearR.nick, me: 1, phase: 'asking', moves: [], t0: now(), seen: now() };
   sendDirect(S.op, { t: 'ask', g: S.g, nick: NICK.code });
   render();
@@ -86,7 +86,7 @@ function after() {
 
 onDirect((m) => {
   if (m.t === 'ask') {
-    if (S && S.phase !== 'over') { sendDirect(m.from, { t: 'ans', g: m.g, ok: false, busy: true }); return; }
+    if ((S && S.phase !== 'over') || P.lock2) { sendDirect(m.from, { t: 'ans', g: m.g, ok: false, busy: true }); return; } // 대국 중·19단 게임 중이면 자동 사양
     S = { g: m.g, op: m.from, opNick: m.nick, me: 2, phase: 'asked', moves: [], t0: now(), seen: now() };
     render(); return;
   }

@@ -50,7 +50,7 @@ export function updatePlayer(dt) {
   if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  if (P.lock) { ix = 0; iz = 0; } // 오목 창이 열려 있으면 멈춤
+  if (P.lock || P.lock2) { ix = 0; iz = 0; } // 게임 창이 열려 있으면 멈춤
   const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
   let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
   const ml = Math.hypot(mx, mz);
@@ -78,7 +78,7 @@ export function updatePlayer(dt) {
   P.x = nx; P.z = nz;
   // 점프/중력
   const gy = CUR.W.groundY(P.x, P.z);
-  if (P.ground && keys.has('Space') && !P.lock) { P.vy = 6.2; P.ground = false; }
+  if (P.ground && keys.has('Space') && !P.lock && !P.lock2) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
