@@ -1,5 +1,10 @@
 // 두 번째 게임: 19단 구구단 — 목숨 3개, 100초. 맞힐수록 단이 커진다 (2~9단에서 시작해 19단까지)
 import { P } from './player.js';
+import { fate } from './fate.js';
+// 대결 모드: 같은 시드로 같은 문제, 끝나면 점수를 콜백으로 (승패·세계 이동은 battle 쪽에서)
+let VS = null, rnd = Math.random;
+const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export function guguBattle(seed, title, onEnd) { VS = { onEnd, title }; rnd = seeded(seed); show(true); start(); }
 
 const LIVES = 3, TIME = 100, KEY = 'rabbit-heaven-gugu-best';
 let G = null, el = {}, iv = 0;
@@ -36,14 +41,14 @@ function show(on) { el.wrap.style.display = on ? 'grid' : 'none'; P.lock2 = !!on
 // ── 화면 ──
 function intro() {
   show(true); clearInterval(iv); G = null;
-  el.card.innerHTML = `<h3>🧮 19단 구구단</h3><p>2단부터 19단까지 곱셈 문제가 나와요.<br>❤️ 목숨 3개 · ⏱ 100초<br>맞힐수록 점점 큰 단이 나와요!<br>최고 기록: <b>${best()}점</b></p>
+  el.card.innerHTML = `<h3>🧮 19단 구구단</h3><p>2단부터 19단까지 곱셈 문제가 나와요.<br>❤️ 목숨 3개 · ⏱ 100초<br>맞힐수록 점점 큰 단이 나와요!<br>100초를 버티면 ☁️천국, 목숨을 다 쓰면 🔥지옥!<br>최고 기록: <b>${best()}점</b></p>
     <button class="y" id="gg-go">시작</button> <button id="gg-x">닫기</button>`;
   el.card.querySelector('#gg-go').onclick = start; el.card.querySelector('#gg-x').onclick = close;
   el.card.querySelector('#gg-go').focus();
 }
 function start() {
   G = { t0: performance.now(), lives: LIVES, score: 0, ok: 0, streak: 0, a: 0, b: 0, wait: false };
-  el.card.innerHTML = `<h3>🧮 19단 구구단</h3><div class="top"><span id="gg-l"></span><span id="gg-s"></span><span id="gg-t"></span></div>
+  el.card.innerHTML = `<h3>${VS ? VS.title : '🧮 19단 구구단'}</h3><div class="top"><span id="gg-l"></span><span id="gg-s"></span><span id="gg-t"></span></div>
     <div class="bar"><i id="gg-bar"></i></div><div class="q" id="gg-q"></div>
     <input id="gg-in" inputmode="numeric" autocomplete="off" maxlength="3"><div class="fb" id="gg-fb"></div>
     <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<button data-k="del">⌫</button><button data-k="0">0</button><button data-k="ok" class="y">확인</button></div>
@@ -52,7 +57,7 @@ function start() {
   el.in.addEventListener('keydown', (e) => {
     e.stopPropagation(); // 숫자 키가 명소 보기·이동으로 새지 않게
     if (e.key === 'Enter') submit();
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') { if (VS) finish('기권했어요.', 'quit'); else close(); }
   });
   el.in.addEventListener('input', () => { el.in.value = el.in.value.replace(/\D/g, '').slice(0, 3); });
   el.card.querySelector('.pad').onclick = (e) => {
@@ -60,15 +65,15 @@ function start() {
     if (k === 'ok') submit(); else if (k === 'del') el.in.value = el.in.value.slice(0, -1); else if (el.in.value.length < 3) el.in.value += k;
     el.in.focus();
   };
-  el.card.querySelector('#gg-x').onclick = () => finish('그만했어요.');
+  el.card.querySelector('#gg-x').onclick = () => finish(VS ? '기권했어요.' : '그만했어요.', VS ? 'quit' : undefined);
   next(); hud(); iv = setInterval(tick, 100);
 }
 // 문제: 맞힌 개수에 따라 최대 단이 9 → 19로 커지고, 어려운 단(11~19)이 섞여 나온다
 function next() {
   const top = Math.min(19, 9 + Math.floor(G.ok / 2));
   let a, b;
-  do { a = 2 + ((Math.random() * (top - 1)) | 0); b = 2 + ((Math.random() * (top - 1)) | 0); } while (a === G.a && b === G.b);
-  if (top > 9 && Math.random() < 0.6 && a < 11) a = 11 + ((Math.random() * (top - 10)) | 0); // 큰 단 비중 높이기
+  do { a = 2 + ((rnd() * (top - 1)) | 0); b = 2 + ((rnd() * (top - 1)) | 0); } while (a === G.a && b === G.b);
+  if (top > 9 && rnd() < 0.6 && a < 11) a = 11 + ((rnd() * (top - 10)) | 0); // 큰 단 비중 높이기
   G.a = a; G.b = b; G.wait = false;
   el.q.textContent = `${a} × ${b} = ?`; el.in.value = ''; el.in.focus();
 }
@@ -85,7 +90,7 @@ function submit() {
     G.lives--; G.streak = 0; G.wait = true;
     el.fb.innerHTML = `<span style="color:#ff8a7a">❌ ${G.a} × ${G.b} = <b>${ans}</b></span>`;
     hud();
-    if (G.lives <= 0) { setTimeout(() => finish('목숨을 다 썼어요!'), 900); return; }
+    if (G.lives <= 0) { setTimeout(() => finish('목숨을 다 썼어요!', false), 900); return; }
     setTimeout(() => { if (G) next(); }, 900);
   }
 }
@@ -98,11 +103,14 @@ function tick() {
   if (!G) return;
   const s = left();
   el.t.textContent = `⏱ ${Math.ceil(s)}초`; el.bar.style.width = (s / TIME) * 100 + '%';
-  if (s <= 0) finish('시간이 다 됐어요!');
+  if (s <= 0) finish('시간이 다 됐어요!', true);
 }
-function finish(why) {
+// 혼자 할 때: 100초를 목숨 남기고 버티면 승리 → 천국, 목숨을 다 쓰면 패배 → 지옥
+function finish(why, win) {
   if (!G) return; clearInterval(iv);
   const g = G; G = null;
+  if (VS) { const v = VS; VS = null; rnd = Math.random; show(false); v.onEnd(win === 'quit' ? -1 : g.score); return; }
+  if (typeof win === 'boolean') why += '<br><small>' + fate(win) + '</small>';
   const rec = g.score > best(); if (rec) try { localStorage.setItem(KEY, g.score); } catch {}
   el.card.innerHTML = `<h3>${why}</h3><p style="font-size:15px">점수 <b style="font-size:26px;color:#ffd98a">${g.score}</b>점<br>맞힌 문제 ${g.ok}개${rec ? '<br>🏆 새 최고 기록!' : `<br>최고 기록 ${best()}점`}</p>
     <button class="y" id="gg-go">다시 하기</button> <button id="gg-x">닫기</button>`;
@@ -115,8 +123,8 @@ export function initGugu(busy) {
   busyFn = busy || busyFn;
   ui();
   addEventListener('keydown', (e) => {
-    if (e.code === 'KeyM' && !e.repeat && el.wrap.style.display !== 'grid') open();
-    else if (e.code === 'Escape' && el.wrap.style.display === 'grid') close();
+    if (e.code === 'KeyM' && !e.repeat && el.wrap.style.display !== 'grid' && !VS) open();
+    else if (e.code === 'Escape' && el.wrap.style.display === 'grid' && !VS) close();
   });
   window.__gugu = { open, get: () => G };
 }

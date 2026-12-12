@@ -19,8 +19,9 @@ ws.onmessage = (e) => {
     const iv = setInterval(() => {
       const a = new ArrayBuffer(32), f = new Float32Array(a), u = new Uint32Array(a);
       u[0] = id; f[1] = X; f[2] = Y; f[3] = Z; f[4] = 0; f[5] = 0; u[6] = 21; u[7] = NICKNO;
-      ws.send(pkt(0x30, str(`${BASE}/c/${Math.floor(X / CELL)}_${Math.floor(Z / CELL)}`), new Uint8Array(a)));
+      ws.send(pkt(0x30, str(`${BASE}${process.env.REALM === "hell" ? "/hell" : ""}/c/${Math.floor(X / CELL)}_${Math.floor(Z / CELL)}`), new Uint8Array(a)));
       if (game) dm(game.op, { t: 'hb', g: game.g, m: game.m });
+      if (game && game.kind === 'gugu' && process.env.SCORE) dm(game.op, { t: 'sc', g: game.g, v: Number(process.env.SCORE) });
       if ((Date.now() - t0) / 1000 > SEC) { clearInterval(iv); ws.close(); console.log('omok bot done'); }
     }, 1000);
     return;
@@ -32,11 +33,15 @@ ws.onmessage = (e) => {
   console.log('recv', JSON.stringify(m));
   if (m.t === 'ask') {
     const ok = MODE === 'yes';
-    setTimeout(() => { dm(m.from, { t: 'ans', g: m.g, ok }); if (ok) game = { g: m.g, op: m.from, m: [] }; console.log('answered', ok); }, 1500);
+    setTimeout(() => { dm(m.from, { t: 'ans', g: m.g, ok }); if (ok) game = { g: m.g, op: m.from, m: [], kind: m.kind }; console.log('answered', ok); }, 1500);
   } else if (m.t === 'mv' && game && m.g === game.g) {
     game.m = m.m.slice();
     if (game.m.length % 2 === 1) { // 백(봇) 차례: 첫 빈 칸
       setTimeout(() => { let i = 0; while (game.m.includes(i)) i++; game.m.push(i); dm(game.op, { t: 'mv', g: game.g, m: game.m }); console.log('bot moved', i); }, 700);
     }
+  } else if (m.t === 'rp' && game) { // 가위바위보: 항상 ✊(0) — 테스트에서 🖐(2)를 내면 이김
+    dm(game.op, { t: 'rp', g: game.g, r: m.r, h: Number(process.env.HAND || 0) }); console.log('bot hand round', m.r);
+  } else if (m.t === 'sc' && game) { // 19단: 고정 점수
+    dm(game.op, { t: 'sc', g: game.g, v: Number(process.env.SCORE || 30) }); console.log('bot score sent');
   } else if (m.t === 'quit') { console.log('opponent quit'); game = null; }
 };
