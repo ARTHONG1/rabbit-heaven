@@ -43,10 +43,13 @@ function connect() {
     ws.send(pkt(0x10, str('MQTT'), new Uint8Array([4, 0x06, 0, 30]), str('rh' + NET.id.toString(36) + (Math.random() * 1e6 | 0)), byeTopic, new Uint8Array([0, 4]), byeB));
   };
   ws.onmessage = (e) => feed(new Uint8Array(e.data));
-  ws.onclose = () => { ws = null; subs.clear(); NET.state = '오프라인(재연결 중)'; later(); };
+  ws.onclose = () => { ws = null; subs.clear(); if (stopped) return; NET.state = '오프라인(재연결 중)'; later(); };
   ws.onerror = () => { try { ws.close(); } catch {} };
 }
-function later() { bi++; setTimeout(connect, retry); retry = Math.min(15000, retry * 2); }
+let stopped = false;
+// 게임 아웃: 연결을 끊고 다시 붙지 않는다 (다시 접속 = 새로고침)
+export function netStop() { stopped = true; NET.state = '게임 아웃'; for (const r of REMOTE) r.alive = false; try { send(pkt(0x30, byeTopic, byeB)); send(new Uint8Array([0xe0, 0])); ws && ws.close(); } catch {} }
+function later() { if (stopped) return; bi++; setTimeout(connect, retry); retry = Math.min(15000, retry * 2); }
 
 function feed(b) {
   if (rx.length) { const m = new Uint8Array(rx.length + b.length); m.set(rx); m.set(b, rx.length); b = m; }
@@ -98,14 +101,14 @@ let RT = ''; // 세계별 토픽: 천국 = 기존 경로(호환), 지옥 = /hell
 const cellTopic = (cx, cz) => BASE + RT + '/c/' + cx + '_' + cz;
 // 세계를 건너면 구독을 새 세계로 옮기고, 이전 세계의 토끼를 지운다
 export function netRealm(name) {
-  RT = name === 'hell' ? '/hell' : ''; lastCells = ''; pubT = 0;
+  RT = name === 'heaven' ? '' : '/' + name; lastCells = ''; pubT = 0;
   for (const r of REMOTE) r.alive = false;
 }
 
 let lastCells = '', pubT = 0, lx = 1e9, lz = 1e9, lry = 0;
 // 매 프레임 호출: 칸 구독 갱신, 내 상태 전송(움직이면 초당 8번, 멈추면 2초마다), 원격 토끼 보간
 export function netUpdate(dt, now, P, look) {
-  if (ws && ws.readyState === 1 && NET.state === '온라인') {
+  if (!stopped && ws && ws.readyState === 1 && NET.state === '온라인') {
     const cx = Math.floor(P.x / CELL), cz = Math.floor(P.z / CELL), key = cx + '_' + cz;
     if (key !== lastCells) {
       lastCells = key;

@@ -42,11 +42,11 @@ function buttons(list) {
   el.b.innerHTML = '';
   for (const [t, fn, y] of list) { const b = document.createElement('button'); b.textContent = t; if (y) b.className = 'y'; b.onclick = (e) => { e.currentTarget.blur(); fn(); }; el.b.appendChild(b); }
 }
-function show(on) { el.wrap.style.display = on ? 'grid' : 'none'; P.lock = !!on; }
+function show(on) { el.wrap.style.display = on ? 'grid' : 'none'; P.lock = !!on || !!P.out; }
 
 // ── 신청·수락 ──
 function ask() {
-  if (S || P.lock2 || !nearR || !netOnline()) return;
+  if (S || P.lock2 || P.out || !nearR || !netOnline()) return;
   S = { g: (Math.random() * 1e9) | 0, op: nearR.id, opNick: nearR.nick, me: 1, phase: 'pick', moves: [], t0: now(), seen: now() };
   render();
 }
@@ -164,9 +164,9 @@ function render() {
   const op = name(S.opNick), board = S.phase === 'play' || (S.phase === 'over' && S.moves.length);
   el.c.style.display = board && S.kind === 'omok' ? 'block' : 'none';
   const K = KINDS[S.kind] || '';
-  if (S.phase === 'pick') { el.h.textContent = '어떤 게임으로 대결할까요?'; el.p.textContent = `${op}에게 신청할 게임을 고르세요. 이기면 ☁️천국, 지면 🔥지옥!`; buttons([...Object.entries(KINDS).map(([k, t]) => [t, () => pick(k), 1]), ['취소', () => { S = null; show(false); }]]); }
+  if (S.phase === 'pick') { el.h.textContent = '어떤 게임으로 대결할까요?'; el.p.textContent = `${op}에게 신청할 게임을 고르세요. 이기면 한 단계 위로, 지면 한 단계 아래로! (☁️천국 → 🔥지옥 → ⛓️유배지 → 🚫아웃)`; buttons([...Object.entries(KINDS).map(([k, t]) => [t, () => pick(k), 1]), ['취소', () => { S = null; show(false); }]]); }
   else if (S.phase === 'asking') { el.h.textContent = K + ' 대결 신청'; el.p.textContent = `${op}에게 신청했어요. 수락을 기다리는 중… (${ASK_SEC}초)`; buttons([['취소', close]]); }
-  else if (S.phase === 'asked') { el.h.textContent = K + ' 대결 신청이 왔어요!'; el.p.textContent = `${op}가 ${K} 대결을 하고 싶대요. 이기면 ☁️천국, 지면 🔥지옥! 할까요?`; buttons([['수락', () => answer(true), 1], ['거절', () => answer(false)]]); }
+  else if (S.phase === 'asked') { el.h.textContent = K + ' 대결 신청이 왔어요!'; el.p.textContent = `${op}가 ${K} 대결을 하고 싶대요. 이기면 한 단계 위로, 지면 한 단계 아래로! (유배지에서 지면 게임 아웃) 할까요?`; buttons([['수락', () => answer(true), 1], ['거절', () => answer(false)]]); }
   else if (S.phase === 'play' && S.kind === 'gugu') { el.h.textContent = '🧮 19단 대결'; el.p.textContent = `나 ${S.myScore}점. ${name(S.opNick)}가 끝내길 기다리는 중…`; buttons([]); }
   else if (S.phase === 'play' && S.kind === 'rps') {
     el.h.textContent = `✊ 가위바위보 ${S.round}판 (3판 2선승) · ${S.win} : ${S.lose}`;

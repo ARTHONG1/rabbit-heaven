@@ -89,7 +89,7 @@ export function updatePlayer(dt) {
     P.fade = 1; P.x = S.x; P.z = S.z; P.vy = 0; P.speed = 0; P.ry = S.ry;
     P.y = CUR.W.groundY(P.x, P.z) + 3; P.ground = false;
     CAM.yaw = S.ry + Math.PI; P.falls = (P.falls || 0) + 1; // 떨어진 횟수(알림·테스트용)
-    const t = document.getElementById('toast'); if (t) { t.textContent = CUR.W.NAME === 'hell' ? '🔥 용암에 빠졌어요! 지옥도 시작 자리로 돌아와요' : '☁️ 구름 아래로 떨어졌어요! 시작 자리로 돌아와요'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2200); }
+    const t = document.getElementById('toast'); if (t) { t.textContent = CUR.W.NAME === 'exile' ? '⛓️ 탈출은 불가능해요! 운동장으로 돌아와요' : CUR.W.NAME === 'hell' ? '🔥 용암에 빠졌어요! 지옥도 시작 자리로 돌아와요' : '☁️ 구름 아래로 떨어졌어요! 시작 자리로 돌아와요'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2200); }
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
   // 걷는 동안 깡충 위상

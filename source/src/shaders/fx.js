@@ -63,6 +63,7 @@ struct VO {
     wp = c + (rt * rq.x + up * rq.y) * s * 1.6;
     o.tint = select(vec3f(1.0, 0.70, 0.80), vec3f(2.4, 2.0, 1.3), isMote);
     if (REALM > 0.5) { o.tint = select(vec3f(0.22, 0.20, 0.20), vec3f(3.0, 0.9, 0.2), isMote || h1 > 0.5); } // 재·불티
+    if (REALM > 1.5) { o.tint = vec3f(0.35, 0.4, 0.48); } // 유배지: 차가운 빗방울·먼지
     o.kind = select(2.0, 3.0, isMote);
   }
   o.wp = wp;
@@ -89,6 +90,7 @@ struct VO {
     let flick = 0.85 + 0.15 * sin(t * 1.7 + i.uv.y * 9.0);
     var c = vec3f(1.4, 1.2, 0.85) * a * 0.55 * flick;
     if (REALM > 0.5) { c = vec3f(2.2, 0.6, 0.12) * a * (0.6 + 0.4 * fbm2(vec2f(i.uv.x * 4.0, i.uv.y * 6.0 - t * 2.5), 3)); } // 불기둥
+    if (REALM > 1.5) { c = vec3f(0.9, 0.92, 1.0) * a * 0.45 * (0.7 + 0.3 * sin(t * 3.0 + i.uv.y * 20.0)); } // 탐조등 빛
     return vec4f(c, 0.0);
   }
   let d = (i.uv - 0.5) * 2.0;

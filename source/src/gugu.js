@@ -36,12 +36,12 @@ function ui() {
   el.wrap = document.createElement('div'); el.wrap.id = 'gg'; el.wrap.innerHTML = '<div class="card"></div>';
   document.body.appendChild(el.wrap); el.card = el.wrap.firstChild;
 }
-function show(on) { el.wrap.style.display = on ? 'grid' : 'none'; P.lock2 = !!on; }
+function show(on) { el.wrap.style.display = on ? 'grid' : 'none'; P.lock2 = !!on || !!P.out; }
 
 // ── 화면 ──
 function intro() {
   show(true); clearInterval(iv); G = null;
-  el.card.innerHTML = `<h3>🧮 19단 구구단</h3><p>2단부터 19단까지 곱셈 문제가 나와요.<br>❤️ 목숨 3개 · ⏱ 100초<br>맞힐수록 점점 큰 단이 나와요!<br>100초를 버티면 ☁️천국, 목숨을 다 쓰면 🔥지옥!<br>최고 기록: <b>${best()}점</b></p>
+  el.card.innerHTML = `<h3>🧮 19단 구구단</h3><p>2단부터 19단까지 곱셈 문제가 나와요.<br>❤️ 목숨 3개 · ⏱ 100초<br>맞힐수록 점점 큰 단이 나와요!<br>100초를 버티면 한 단계 위로 ⬆️, 목숨을 다 쓰면 한 단계 아래로 ⬇️<br><small>☁️천국 ↔ 🔥지옥 ↔ ⛓️유배지 → 🚫게임 아웃</small><br>최고 기록: <b>${best()}점</b></p>
     <button class="y" id="gg-go">시작</button> <button id="gg-x">닫기</button>`;
   el.card.querySelector('#gg-go').onclick = start; el.card.querySelector('#gg-x').onclick = close;
   el.card.querySelector('#gg-go').focus();

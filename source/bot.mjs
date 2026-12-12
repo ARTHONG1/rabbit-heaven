@@ -20,7 +20,7 @@ ws.onmessage = (e) => {
       const x = Math.cos(a) * R, z = 40 + Math.sin(a) * R;
       const b = new ArrayBuffer(32), f = new Float32Array(b), u = new Uint32Array(b);
       u[0] = ids[i]; f[1] = x; f[2] = Number(process.env.BOT_Y || 3.0); f[3] = z; f[4] = a + Math.PI; f[5] = 3.2; u[6] = (i * 37 + 11) % 192; u[7] = 9001 + i;
-      ws.send(pkt(0x30, str(`${BASE}${process.env.REALM === 'hell' ? '/hell' : ''}/c/${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`), new Uint8Array(b)));
+      ws.send(pkt(0x30, str(`${BASE}${process.env.REALM ? '/' + process.env.REALM : ''}/c/${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`), new Uint8Array(b)));
     }
     if (t > SEC) { clearInterval(iv); ws.close(); console.log('bot done'); }
   }, 125);

@@ -6,6 +6,9 @@ import { BASE, HEAVEN } from './shaders/common.js';
 import { HELL, HELL_ALB } from './shaders/hell.js';
 import * as LW from './hell-world.js';
 import { buildHell } from './build-hell.js';
+import * as PW from './prison-world.js';
+import { PRISON, PRISON_ALB } from './shaders/prison.js';
+import { buildPrison } from './build-prison.js';
 import { buildWorld } from './build-world.js';
 import { createRenderer, createRealm, useRealm } from './renderer.js';
 import { resize, drawFrame, vp } from './draw.js';
@@ -43,6 +46,15 @@ export const HELL_VIEWS = [
   [[-44, 12, -12], [-62, 4, -30]],         // 5 주상절리 육각 광장
   [[-10, 14, -70], [4, 24, -112]],         // 6 시왕의 문 너머 불의 탑
 ];
+// 유배지 뷰포인트
+export const EXILE_VIEWS = [
+  [[0, 8, 30], [0, 4, -36]],               // 1 운동장에서 감방동
+  [[-20, 5, -14], [-38, 4, 0]],            // 2 서쪽 감방 창살
+  [[30, 22, 40], [-10, 2, -10]],           // 3 감시탑 높이에서 내려다봄
+  [[0, 4, 30], [0, 5, 46]],                // 4 닫힌 정문
+  [[8, 3, 0], [8, 3, 14]],                 // 5 농구장
+  [[0, 70, 90], [0, 0, 0]],                // 6 바다 위 감옥섬
+];
 
 async function main() {
   let q = Number(new URLSearchParams(location.search).get('q')) || 1;
@@ -75,19 +87,30 @@ async function main() {
   warpEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s;z-index:5';
   document.body.appendChild(warpEl);
   let warping = false, cool = 0, side = 0;
+    // 유배지: 처음 끌려갈 때 한 번 짓는다
+  const ensureExile = () => {
+    if (R.realms.exile) return R.realms.exile;
+    PW.bakeHeights();
+    const SL = { name: 'exile', common: BASE + PRISON, alb: PRISON_ALB };
+    const K = createRealm(R, PW, buildPrison(q), SL);
+    K.grass = [];
+    createFX(R, K, TIERS[3].petals, SL);
+    return (R.realms.exile = K);
+  };
+  const LABEL = { heaven: '☁️ 천국도', hell: '🔥 지옥도', exile: '⛓️ 유배지' };
   // 포털 통과: 전환 화면 → (필요하면 지옥 생성) → 상대 포털 앞에 바깥을 보고 등장
   const warp = async (to) => {
     if (warping) return; warping = true;
-    warpEl.style.background = to === 'hell' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
+    warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
     warpEl.style.opacity = 1;
     await new Promise((r) => setTimeout(r, 480));
-    const K = to === 'hell' ? ensureHell() : R.realms.heaven;
+    const K = to === 'hell' ? ensureHell() : to === 'exile' ? ensureExile() : R.realms.heaven;
     CUR.W = K.W; useRealm(R, K); netRealm(to);
-    const T = K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry);
-    P.x = T.x + nx * 9; P.z = T.z + nz * 9; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
+    const T = K.W.ARRIVE ? { ...K.W.ARRIVE, ry: K.W.ARRIVE.ry } : K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = K.W.ARRIVE ? 0 : 9;
+    P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
     cool = 3; side = 0; R.shadowDirty = true;
-    $('realm').textContent = to === 'hell' ? '🔥 지옥도' : '☁️ 천국도';
+    $('realm').textContent = LABEL[to];
     await new Promise((r) => setTimeout(r, 650));
     warpEl.style.opacity = 0; warping = false;
   };
@@ -117,7 +140,7 @@ async function main() {
   // 내 닉네임: 접속 번호 (처음 한 번 공용 카운터에서 받아 저장)
   createLabels(MAXR + 1);
   initOmok();
-  initGugu(() => P.lock); // 오목 중에는 열지 않음
+  initGugu(() => P.lock || P.out); // 오목 중에는 열지 않음
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET;
 
@@ -126,7 +149,7 @@ async function main() {
   addEventListener('keydown', (e) => {
     const n = Number(e.key);
     if (n >= 1 && n <= VIEWS.length) setView(n - 1);
-    if (e.code === 'KeyG') warp(CUR.W.NAME === 'hell' ? 'heaven' : 'hell');
+    if (e.code === 'KeyG' && CUR.W.NAME !== 'exile') warp(CUR.W.NAME === 'hell' ? 'heaven' : 'hell');
     if (e.code === 'Digit0') CAM.free = false;
     if (e.code === 'KeyH') { hud = !hud; $('hud').style.display = hud ? 'block' : 'none'; }
     if (e.code === 'KeyF') { fly = fly < 0 ? 0 : -1; CAM.free = fly >= 0; }
@@ -139,14 +162,14 @@ async function main() {
     }
   });
   window.setView = (i) => {
-    CAM.free = true; const [p, t] = (CUR.W.NAME === 'hell' ? HELL_VIEWS : VIEWS)[i];
+    CAM.free = true; const [p, t] = (CUR.W.NAME === 'hell' ? HELL_VIEWS : CUR.W.NAME === 'exile' ? EXILE_VIEWS : VIEWS)[i];
     CAM.x = p[0]; CAM.y = p[1]; CAM.z = p[2]; CAM.tx = t[0]; CAM.ty = t[1]; CAM.tz = t[2];
   };
   const setView = window.setView;
   const FLY_T = 8;
   const flyAt = (t) => {
     const n = VIEWS.length, f = (t / FLY_T) % n, i = f | 0, u = f - i, s = u * u * (3 - 2 * u);
-    const V = CUR.W.NAME === 'hell' ? HELL_VIEWS : VIEWS, a = V[i], b = V[(i + 1) % n];
+    const V = CUR.W.NAME === 'hell' ? HELL_VIEWS : CUR.W.NAME === 'exile' ? EXILE_VIEWS : VIEWS, a = V[i], b = V[(i + 1) % n];
     CAM.x = a[0][0] + (b[0][0] - a[0][0]) * s; CAM.y = a[0][1] + (b[0][1] - a[0][1]) * s; CAM.z = a[0][2] + (b[0][2] - a[0][2]) * s;
     CAM.tx = a[1][0] + (b[1][0] - a[1][0]) * s; CAM.ty = a[1][1] + (b[1][1] - a[1][1]) * s; CAM.tz = a[1][2] + (b[1][2] - a[1][2]) * s;
     const gy = CUR.W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
