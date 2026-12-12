@@ -2,18 +2,20 @@
 import * as W from './world.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
+import { MAXR } from './net.js';
 
 const keys = new Set();
 export const P = { x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const CAM = { yaw: 0, pitch: 0.32, dist: 7.5, x: 0, y: 5, z: 80, tx: 0, ty: 1, tz: 68, fov: 0.95, free: false };
 let parts;
+const N = 1 + MAXR; // 나 + 다른 접속자
 
 export function initPlayer(R, canvas) {
   P.y = W.groundY(P.x, P.z);
   CAM.yaw = P.ry + Math.PI;
   parts = {
-    body: addDynamic(R, rabbitBody(), 1), head: addDynamic(R, rabbitHead(), 1),
-    ear: addDynamic(R, rabbitEar(), 2), front: addDynamic(R, rabbitLeg(false), 2), back: addDynamic(R, rabbitLeg(true), 2),
+    body: addDynamic(R, rabbitBody(), N), head: addDynamic(R, rabbitHead(), N),
+    ear: addDynamic(R, rabbitEar(), N * 2), front: addDynamic(R, rabbitLeg(false), N * 2), back: addDynamic(R, rabbitLeg(true), N * 2),
   };
   addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -91,43 +93,50 @@ export function updatePlayer(dt) {
   P.hop += dt * (P.speed > 0.2 ? 2.2 + P.speed * 0.55 : 0);
 }
 
-// 부위 인스턴스 기록 (사전 할당 배열에 직접)
+// 부위 인스턴스 기록 (사전 할당 배열에 직접). seed = 외형 번호(털·목도리·크기)
 function put(arr, i, x, y, z, ry, sx, sy, sz, seed) {
   const k = i * 8; arr[k] = x; arr[k + 1] = y; arr[k + 2] = z; arr[k + 3] = ry; arr[k + 4] = sx; arr[k + 5] = sy; arr[k + 6] = sz; arr[k + 7] = seed;
 }
 const AT = new Float64Array(3);
-let sR = 0, cR = 1, byR = 0;
-function at(lx, ly, lz) { AT[0] = P.x + lx * cR + lz * sR; AT[1] = byR + ly; AT[2] = P.z - lx * sR + lz * cR; return AT; }
-export function poseRabbit(time) {
-  const s = Math.sin(P.ry), c = Math.cos(P.ry);
-  sR = s; cR = c;
-  const moving = Math.min(1, P.speed / 3);
-  const ph = P.hop * Math.PI * 2;
-  const lift = P.ground ? Math.max(0, Math.sin(ph)) * 0.32 * moving : 0;
-  const sq = 1 + (P.ground ? Math.cos(ph) * 0.07 * moving : 0.05);
-  const by = P.y + lift; byR = by;
-  const S = 1.0;
-  put(parts.body.arr, 0, P.x, by, P.z, P.ry, S / Math.sqrt(sq), S * sq, S, 0.5); parts.body.count = 1;
-  const breathe = Math.sin(time * 2.1) * 0.01;
-  let h = at(0, 1.08 * sq + breathe, 0.26);
-  put(parts.head.arr, 0, h[0], h[1], h[2], P.ry + Math.sin(time * 0.7) * 0.15 * (1 - moving), S, S, S, 0.5); parts.head.count = 1;
-  const earSq = 1 + Math.sin(ph + 1.2) * 0.12 * moving + Math.sin(time * 3.1) * 0.02;
-  for (let e = 0; e < 2; e++) {
-    const side = e ? 1 : -1;
-    h = at(0.09 * side, 1.25 * sq + breathe, 0.2 - 0.05 * moving);
-    put(parts.ear.arr, e, h[0], h[1], h[2], P.ry + side * 0.12, S, S * earSq, S, e);
-  }
-  parts.ear.count = 2;
+let sR = 0, cR = 1, byR = 0, xR = 0, zR = 0;
+function at(lx, ly, lz) { AT[0] = xR + lx * cR + lz * sR; AT[1] = byR + ly; AT[2] = zR - lx * sR + lz * cR; return AT; }
+// 접속자마다 다른 외형: 0–7 털색, 8단계 목도리 색, 3단계 크기 (localStorage에 저장)
+export const LOOK = (() => {
+  const sv = localStorage.getItem('rabbit-heaven-look'); let v = sv === null ? -1 : Number(sv);
+  if (!(v >= 0 && v < 192)) { v = (Math.random() * 192) | 0; try { localStorage.setItem('rabbit-heaven-look', v); } catch {} }
+  return v;
+})();
+// slot번째 토끼를 그린다
+export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time) {
+  const s = Math.sin(ry), c = Math.cos(ry);
+  sR = s; cR = c; xR = x; zR = z;
+  const moving = Math.min(1, speed / 3);
+  const ph = hop * Math.PI * 2;
+  const lift = ground ? Math.max(0, Math.sin(ph)) * 0.32 * moving : 0;
+  const sq = 1 + (ground ? Math.cos(ph) * 0.07 * moving : 0.05);
+  const S = 0.9 + 0.1 * (look >> 6), lk = look;
+  const by = y + lift; byR = by;
+  const tp = time + slot * 1.7;
+  put(parts.body.arr, slot, x, by, z, ry, S / Math.sqrt(sq), S * sq, S, lk);
+  const breathe = Math.sin(tp * 2.1) * 0.01;
+  let h = at(0, (1.08 * sq + breathe) * S, 0.26 * S);
+  put(parts.head.arr, slot, h[0], h[1], h[2], ry + Math.sin(tp * 0.7) * 0.15 * (1 - moving), S, S, S, lk);
+  const earSq = 1 + Math.sin(ph + 1.2) * 0.12 * moving + Math.sin(tp * 3.1) * 0.02;
   const stride = Math.sin(ph) * 0.14 * moving;
   for (let e = 0; e < 2; e++) {
     const side = e ? 1 : -1;
-    h = at(0.12 * side, 0.4, 0.2 + stride);
-    put(parts.front.arr, e, h[0], h[1], h[2], P.ry, S, S, S, e);
-    h = at(0.2 * side, 0.36, -0.12 - stride);
-    put(parts.back.arr, e, h[0], h[1], h[2], P.ry, S, S, S, e);
+    h = at(0.09 * side * S, (1.25 * sq + breathe) * S, (0.2 - 0.05 * moving) * S);
+    put(parts.ear.arr, slot * 2 + e, h[0], h[1], h[2], ry + side * 0.12, S, S * earSq, S, lk);
+    h = at(0.12 * side * S, 0.4 * S, (0.2 + stride) * S);
+    put(parts.front.arr, slot * 2 + e, h[0], h[1], h[2], ry, S, S, S, lk);
+    h = at(0.2 * side * S, 0.36 * S, (-0.12 - stride) * S);
+    put(parts.back.arr, slot * 2 + e, h[0], h[1], h[2], ry, S, S, S, lk);
   }
-  parts.front.count = 2; parts.back.count = 2;
 }
+export function setRabbitCount(n) {
+  parts.body.count = n; parts.head.count = n; parts.ear.count = n * 2; parts.front.count = n * 2; parts.back.count = n * 2;
+}
+export function poseRabbit(time) { poseOne(0, P.x, P.y, P.z, P.ry, P.speed, P.hop, P.ground, LOOK, time); }
 
 export function updateCamera(dt) {
   if (CAM.free) return;

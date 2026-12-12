@@ -45,6 +45,11 @@ fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
   return F.lvp * vec4f(wp, 1.0);
 }
 
+fn furCol(look: u32) -> vec3f {
+  var pal = array<vec3f, 8>(vec3f(1.0), vec3f(1.12, 1.12, 1.15), vec3f(0.62, 0.62, 0.66), vec3f(0.78, 0.55, 0.38),
+    vec3f(0.30, 0.27, 0.27), vec3f(1.12, 0.92, 0.55), vec3f(1.12, 0.86, 0.92), vec3f(0.85, 0.80, 1.05));
+  return pal[look & 7u];
+}
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   var n = normalize(i.n);
   if (!ff) { n = -n; }
@@ -82,7 +87,7 @@ fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
     case 6u: { // 털: 미세 결 + 가장자리 산란
       let v = normalize(F.cam.xyz - i.wp);
       let rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-      alb *= 0.92 + 0.12 * vnoise(lp.xy * 60.0);
+      alb *= (0.92 + 0.12 * vnoise(lp.xy * 60.0)) * furCol(u32(i.seed));
       sss = 0.6; rough = 0.95;
       emit = vec3f(1.0, 0.8, 0.65) * rim * 0.25 * F.sun.w;
     }
@@ -96,6 +101,11 @@ fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
     case 9u: { // 나무껍질
       let bark = vnoise(vec2f(atan2(lp.z, lp.x) * 6.0, lp.y * 1.2));
       alb *= (0.6 + 0.5 * bark) * tint; rough = 0.9;
+    }
+    case 10u: { // 목도리: 접속자마다 다른 색
+      let h = f32((u32(i.seed) >> 3u) & 7u) / 8.0 + 0.02;
+      alb = clamp(abs(fract(h + vec3f(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0)) * 0.75 + 0.08;
+      rough = 0.8; sss = 0.3;
     }
     default: { alb *= tint; }
   }

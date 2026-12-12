@@ -7,7 +7,8 @@ import { resize, drawFrame } from './draw.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
-import { P, CAM, initPlayer, updatePlayer, updateCamera, poseRabbit } from './player.js';
+import { P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
+import { REMOTE, MAXR, NET, netUpdate, startNet } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -85,13 +86,20 @@ async function main() {
     const gy = W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
   };
 
-  let last = performance.now(), fps = 60, hudT = 0;
+  let last = performance.now(), fps = 60, hudT = 0, netT = 0;
+  startNet();
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const time = now / 1000;
     const c0 = performance.now();
     if (fly >= 0) { fly += dt; flyAt(fly); }
     updatePlayer(dt); updateCamera(dt); poseRabbit(time);
+    netUpdate(dt, now, P, LOOK);
+    let nr = 1;
+    for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
+      poseOne(nr++, r.x, Math.max(r.y, W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time); }
+    setRabbitCount(nr);
+    if (now - netT > 500) { netT = now; $('net').textContent = NET.state === '온라인' ? `🐰 주변 친구 ${NET.count}` : NET.state; }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
     for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     const cpu = performance.now() - c0;

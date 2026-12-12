@@ -14,6 +14,7 @@ canvas:active{cursor:grabbing}
 #load span{opacity:.7}
 #hud{position:fixed;left:12px;top:10px;white-space:pre;font:12px ui-monospace,Menlo,monospace;background:#0008;padding:6px 9px;border-radius:6px;display:none}
 #help{position:fixed;right:14px;bottom:14px;background:#14121acc;padding:10px 14px;border-radius:10px;font-size:13px;backdrop-filter:blur(6px);transition:opacity .3s}
+#net{position:fixed;right:14px;top:12px;background:#14121acc;padding:5px 11px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px)}
 #help.hide{opacity:0;pointer-events:none}
 #help b{color:#f6d58e}
 </style>
@@ -22,6 +23,7 @@ canvas:active{cursor:grabbing}
 <canvas id="c"></canvas>
 <div id="load"><div style="text-align:center"><b>달토끼의 천국도</b><span id="load-t">불러오는 중…</span></div></div>
 <div id="hud"></div>
+<div id="net"></div>
 <div id="help"><b>WASD</b> 이동 · <b>Shift</b> 달리기 · <b>Space</b> 깡충 · <b>드래그</b> 시점 · <b>휠</b> 거리<br><b>1–6</b> 명소 보기 · <b>0</b> 토끼로 · <b>F</b> 둘러보기 · <b>H</b> 성능 · <b>T</b> 품질 · <b>Esc</b> 도움말 숨김</div>
 <script type="module" src="source/src/main.js"></script>
 </body>

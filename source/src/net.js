@@ -1,0 +1,125 @@
+// 다른 접속자 토끼 동기화: 공개 MQTT(WebSocket) 중계, 가입·서버 불필요
+// - 위치는 80m 칸 단위 주제로 보내고, 내 주변 3×3 칸만 구독 (100명 이상이어도 가까운 토끼만 수신)
+// - 메시지 32바이트: id u32, x y z ry speed f32, look u32, flags u32
+const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const BASE = 'arthong1/rabbit-heaven/v1';
+const CELL = 80;
+export const MAXR = 48;               // 동시에 그리는 다른 토끼 수
+
+// 원격 토끼 풀 (사전 할당)
+export const REMOTE = [];
+for (let i = 0; i < MAXR; i++) REMOTE.push({ id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, hop: 0, seen: 0, alive: false, fresh: true });
+export const NET = { state: '연결 중', count: 0, id: (Math.random() * 0xffffffff) >>> 0 };
+
+const te = new TextEncoder();
+const str = (s) => { const b = te.encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; };
+function pkt(t, ...parts) {
+  let n = 0; for (const p of parts) n += p.length;
+  const L = []; let x = n; do { let d = x % 128; x = Math.floor(x / 128); if (x) d |= 128; L.push(d); } while (x);
+  const o = new Uint8Array(1 + L.length + n); o[0] = t; o.set(L, 1);
+  let k = 1 + L.length; for (const p of parts) { o.set(p, k); k += p.length; }
+  return o;
+}
+
+let ws = null, bi = 0, pid = 1, subs = new Set(), rx = new Uint8Array(0), retry = 1000, pingT = 0;
+const out = new ArrayBuffer(32), outF = new Float32Array(out), outU = new Uint32Array(out), outB = new Uint8Array(out);
+const byeB = new Uint8Array(4); new DataView(byeB.buffer).setUint32(0, NET.id, true);
+const byeTopic = str(BASE + '/bye');
+
+function connect() {
+  const url = BROKERS[bi % BROKERS.length];
+  NET.state = '연결 중';
+  try { ws = new WebSocket(url, 'mqtt'); } catch { return later(); }
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => {
+    // CONNECT: clean session + 유언(나가면 bye 주제로 내 id)
+    ws.send(pkt(0x10, str('MQTT'), new Uint8Array([4, 0x06, 0, 30]), str('rh' + NET.id.toString(36) + (Math.random() * 1e6 | 0)), byeTopic, new Uint8Array([0, 4]), byeB));
+  };
+  ws.onmessage = (e) => feed(new Uint8Array(e.data));
+  ws.onclose = () => { ws = null; subs.clear(); NET.state = '오프라인(재연결 중)'; later(); };
+  ws.onerror = () => { try { ws.close(); } catch {} };
+}
+function later() { bi++; setTimeout(connect, retry); retry = Math.min(15000, retry * 2); }
+
+function feed(b) {
+  if (rx.length) { const m = new Uint8Array(rx.length + b.length); m.set(rx); m.set(b, rx.length); b = m; }
+  let k = 0;
+  while (k + 2 <= b.length) {
+    let len = 0, mul = 1, h = k + 1, ok = false;
+    for (let i = 0; i < 4 && h < b.length; i++) { const d = b[h++]; len += (d & 127) * mul; mul *= 128; if (!(d & 128)) { ok = true; break; } }
+    if (!ok || h + len > b.length) break;
+    onPacket(b[k], b.subarray(h, h + len));
+    k = h + len;
+  }
+  rx = k < b.length ? b.slice(k) : new Uint8Array(0);
+}
+
+function onPacket(t, body) {
+  const type = t >> 4;
+  if (type === 2) { // CONNACK
+    if (body[1] !== 0) { ws.close(); return; }
+    NET.state = '온라인'; retry = 1000;
+    send(pkt(0x82, u16(pid++), byeTopic, new Uint8Array([0])));
+    lastCells = ''; pubT = 0;
+  } else if (type === 3) { // PUBLISH (QoS0)
+    const tl = (body[0] << 8) | body[1];
+    const p = body.subarray(2 + tl);
+    const dv = new DataView(p.buffer, p.byteOffset, p.length);
+    if (p.length === 4) { const id = dv.getUint32(0, true); for (const r of REMOTE) if (r.alive && r.id === id) r.alive = false; return; }
+    if (p.length !== 32) return;
+    const id = dv.getUint32(0, true); if (id === NET.id) return;
+    const x = dv.getFloat32(4, true), y = dv.getFloat32(8, true), z = dv.getFloat32(12, true), ry = dv.getFloat32(16, true), sp = dv.getFloat32(20, true);
+    if (!(Math.abs(x) < 400 && Math.abs(y) < 400 && Math.abs(z) < 400 && Math.abs(ry) < 1e4 && sp >= 0 && sp < 20)) return;
+    let r = null, free = null, old = null;
+    for (const q of REMOTE) { if (q.alive && q.id === id) { r = q; break; } if (!q.alive && !free) free = q; if (!old || q.seen < old.seen) old = q; }
+    if (!r) { r = free || old; r.id = id; r.alive = true; r.fresh = true; }
+    r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; r.look = dv.getUint32(24, true) & 1023; r.seen = performance.now();
+    if (r.fresh) { r.x = x; r.y = y; r.z = z; r.ry = ry; r.speed = sp; r.fresh = false; }
+  }
+}
+const u16 = (n) => new Uint8Array([n >> 8 & 255, n & 255]);
+function send(b) { if (ws && ws.readyState === 1) ws.send(b); }
+const cellTopic = (cx, cz) => BASE + '/c/' + cx + '_' + cz;
+
+let lastCells = '', pubT = 0, lx = 1e9, lz = 1e9, lry = 0;
+// 매 프레임 호출: 칸 구독 갱신, 내 상태 전송(움직이면 초당 8번, 멈추면 2초마다), 원격 토끼 보간
+export function netUpdate(dt, now, P, look) {
+  if (ws && ws.readyState === 1 && NET.state === '온라인') {
+    const cx = Math.floor(P.x / CELL), cz = Math.floor(P.z / CELL), key = cx + '_' + cz;
+    if (key !== lastCells) {
+      lastCells = key;
+      const want = new Set();
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) want.add(cellTopic(cx + i, cz + j));
+      const add = [...want].filter((t) => !subs.has(t)), del = [...subs].filter((t) => !want.has(t));
+      if (add.length) send(pkt(0x82, u16(pid++), ...add.flatMap((t) => [str(t), new Uint8Array([0])])));
+      if (del.length) send(pkt(0xa2, u16(pid++), ...del.map(str)));
+      subs = want; pid &= 0x7fff; if (!pid) pid = 1;
+    }
+    const moved = Math.abs(P.x - lx) + Math.abs(P.z - lz) + Math.abs(P.ry - lry) > 0.05 || P.speed > 0.1 || !P.ground;
+    if (now - pubT > (moved ? 125 : 2000)) {
+      pubT = now; lx = P.x; lz = P.z; lry = P.ry;
+      outU[0] = NET.id; outF[1] = P.x; outF[2] = P.y; outF[3] = P.z; outF[4] = P.ry; outF[5] = P.speed; outU[6] = look; outU[7] = 0;
+      send(pkt(0x30, str(cellTopic(cx, cz)), outB));
+    }
+    if (now - pingT > 20000) { pingT = now; send(new Uint8Array([0xc0, 0])); }
+  }
+  // 보간 + 시간 초과 제거
+  const k = Math.min(1, dt * 10);
+  let n = 0;
+  for (let i = 0; i < MAXR; i++) {
+    const r = REMOTE[i]; if (!r.alive) continue;
+    if (now - r.seen > 6000) { r.alive = false; continue; }
+    r.x += (r.tx - r.x) * k; r.y += (r.ty - r.y) * k; r.z += (r.tz - r.z) * k;
+    let d = r.try - r.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); r.ry += d * k;
+    r.speed += (r.tspeed - r.speed) * k;
+    r.hop += dt * (r.speed > 0.2 ? 2.2 + r.speed * 0.55 : 0);
+    n++;
+  }
+  NET.count = n;
+}
+
+export function startNet() {
+  if (new URLSearchParams(location.search).has('solo')) { NET.state = '혼자 모드'; return; }
+  connect();
+  addEventListener('pagehide', () => { send(pkt(0x30, byeTopic, byeB)); send(new Uint8Array([0xe0, 0])); });
+}
