@@ -36,7 +36,7 @@ export function gameOut() {
   if (document.getElementById('out')) return;
   P.lock = true; P.lock2 = true; P.out = true;
   netStop();
-  for (const id of ['ok', 'gg', 'ok-near', 'gg-btn', 'ms', 'ms-near']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; }
+  for (const id of ['ok', 'gg', 'ok-near', 'games-btn', 'ms', 'ms-near']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; }
   const d = document.createElement('div'); d.id = 'out';
   d.setAttribute('role','dialog'); d.setAttribute('aria-label','모험 종료');
   d.style.display='grid';

@@ -12,6 +12,7 @@ const worlds = {
   heaven:['천국도','천국도에 도착했어요! 구름 위를 탐험해 보세요.',svg('<ellipse cx="32" cy="12" rx="21" ry="7" stroke="#ffdc67" stroke-width="6"/><path d="M15 55C0 55 -2 33 15 32C20 14 46 16 49 35C65 34 64 55 50 55Z" fill="#eeffff"/><path stroke="#8cd4ff" d="M13 47q5 3 10 1m16 0h7"/>')],
 };
 export const mathIcon = svg('<g transform="rotate(-11 32 32)"><rect x="10" y="4" width="44" height="56" rx="9" fill="#87ebce"/><rect x="16" y="10" width="32" height="14" rx="4" fill="#fff8d6"/><path d="M18 35h10m-5-5v10m14-5h9m-27 18 8-8m-8 0 8 8m10-6h9m-9 5h9" stroke-width="3.5"/></g>');
+const padIcon = svg('<path fill="#fff9ee" d="M5 43L10 23Q13 12 25 16Q32 19 39 16Q51 12 54 23L59 43Q61 57 50 53L39 43H25L14 53Q3 57 5 43Z"/><path d="M15 30h12m-6-6v12" stroke-width="5"/><circle cx="41" cy="33" r="4" fill="#69dfc6"/><circle cx="49" cy="26" r="4" fill="#ff8498"/>');
 const line = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const full = 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5', small = 'M9 4v5H4m11-5v5h5m0 6h-5v5m-6 0v-5H4';
 const tool = (id, title, d) => `<button id="${id}" title="${title}" aria-label="${title}">${line(d)}</button>`;
@@ -26,21 +27,22 @@ export function notify(t) {
 const guide = `<dialog id="help" aria-label="모험 안내서"><form method="dialog">
   <h2>달토끼 모험 안내서</h2><p>유배지에서 출발해 지옥도를 거쳐 천국도까지!<br>이기면 한 단계 올라가고, 지면 내려가요.<br>유배지에서 지면 처음부터 다시 시작해요.</p>
   <p class="touch-guide">왼쪽 원을 밀어 이동하고 끝까지 밀면 달려요.<br>배경을 드래그하면 시점이 바뀌어요.</p>
-  <dl>${[['WASD · 방향키','이동'],['Shift · Space','달리기 · 깡충'],['드래그 · 휠','시점 · 거리'],['E','옆 토끼에게 대결 신청'],['M','혼자 19단 도전'],['Q','비밀 석판 살펴보기'],['Z · X','이모티콘 · 동작'],['1~6 · F','명소 보기 · 비행'],['0','내 토끼로 돌아오기'],['T · H','화질 변경 · 성능 표시']].map(([key,label])=>`<div><dt>${key}</dt><dd>${label}</dd></div>`).join('')}</dl>
+  <dl>${[['WASD · 방향키','이동'],['Shift · Space','달리기 · 깡충'],['드래그 · 휠','시점 · 거리'],['E','게임하기'],['Esc','닫기 · 모험 안내서'],['Q','비밀 석판 살펴보기'],['Z · X','이모티콘 · 동작'],['1~6 · F','명소 보기 · 비행'],['0','내 토끼로 돌아오기'],['T · H','화질 변경 · 성능 표시']].map(([key,label])=>`<div><dt>${key}</dt><dd>${label}</dd></div>`).join('')}</dl>
   <button class="y" autofocus>돌아가기</button></form></dialog>`;
-export function initUI(returnToPlayer) {
+export function initUI(returnToPlayer, openGames) {
   document.body.insertAdjacentHTML('beforeend',`<div id="play-ui" hidden>
     <div id="me" class="glass"><div>${portrait}</div><section><b id="me-n">달토끼</b><div id="net">연결 중</div></section></div>
     <div id="trail"><div id="realm" class="glass">${Object.entries(worlds).map(([id,[name,,art]])=>`<span id="way-${id}">${art}${name}</span>`).join('<i></i>')}</div><div id="goal"></div></div>
     <nav id="tools">${tool('hint','모험 안내서','M8 8a4 4 0 1 1 6 3.5Q12 13 12 15m0 4h.01')}${tool('full','전체 화면',full)}</nav>
     <div id="camera" class="glass">${tool('closer','가까이','M5 12h14M12 5v14')}${tool('center','시점 초기화','M20 12a8 8 0 1 1-16 0a8 8 0 1 1 16 0M12 2v5m0 10v5M2 12h5m10 0h5')}${tool('farther','멀리','M5 12h14')}</div>
-    <div id="actions"><div id="context"></div><div id="dock"></div></div>
+    <div id="actions"><div id="context"></div><div id="dock"><button id="games-btn" aria-haspopup="dialog" aria-keyshortcuts="E">${padIcon}<kbd>E</kbd> 게임하기</button></div></div>
     <button id="return">내 토끼로 돌아가기 <kbd>0</kbd></button>
     <div id="keys" class="glass"><span><kbd>WASD</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span><span><kbd>Space</kbd> 깡충</span></div>
     <div id="stick" aria-label="드래그하여 이동"><i></i></div><button id="jump">${icons[10]}깡충</button>
   </div>${guide}`);
   $('context').append($('ok-near'),$('ms-near'));
-  $('dock').append($('gg-btn'),$('ex-dock'));
+  $('games-btn').onclick=openGames;
+  $('dock').append($('ex-dock'));
   const ui=$('play-ui'), help=$('help');
   function openHelp() { P.help=true; help.showModal(); }
   $('hint').onclick=openHelp;
@@ -62,7 +64,7 @@ export function initUI(returnToPlayer) {
     fs.setAttribute('aria-label',fs.title); fs.innerHTML=line(on?small:full);
   });
   const panels=['ok','gg','ms','out'];
-  for (const [i,name] of ['친구와 대결','19단 도전'].entries()) {
+  for (const [i,name] of ['게임하기','19단 도전'].entries()) {
     const el=$(panels[i]); el.setAttribute('role','dialog'); el.setAttribute('aria-modal','true'); el.setAttribute('aria-label',name);
   }
   addEventListener('keydown',e=>{

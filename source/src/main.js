@@ -147,12 +147,12 @@ async function main() {
   createLabels(MAXR + 1);
   const blocked = () => P.lock || P.lock2 || P.out || P.help || P.travel;
   const updateExpressions = initExpressions(P, () => blocked() || CAM.free, sendExpression);
-  initOmok();
-  initGugu(() => blocked() || CAM.free || P.choosing); // 오목 중에는 열지 않음
+  const solo = initGugu(() => blocked() || CAM.free || P.choosing);
+  const openGames = initOmok(solo);
   initMagic(); // 유배지 히든 마방진
   let fly = -1, bench = null, hud = false;
   const returnToPlayer = () => { fly = -1; CAM.free = false; };
-  const updateUI = initUI(returnToPlayer);
+  const updateUI = initUI(returnToPlayer, openGames);
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET; window.__REMOTE = REMOTE;
 

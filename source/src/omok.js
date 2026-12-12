@@ -11,7 +11,7 @@ const RULES = { omok: '다섯 돌 잇기', gugu: '100초 곱셈', rps: '3판 2�
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
 const N = 15, NEAR = 4.5, ASK_SEC = 20, GONE_SEC = 15;
 let S = null;          // 진행 중인 상태 {g, op, opNick, me(1흑/2백), phase:'asking'|'asked'|'play'|'over', moves[], t0, seen}
-let nearR = null, el = {}, lastHb = 0, lastNear = 0;
+let el = {}, lastHb = 0, lastNear = 0;
 const now = () => performance.now();
 const name = (n) => nickText(n) || '친구 토끼';
 
@@ -134,7 +134,7 @@ const CSS = `
 function ui() {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   el.near = document.createElement('button'); el.near.id = 'ok-near'; el.near.style.display = 'none';
-  el.near.onclick = ask; document.body.appendChild(el.near);
+  el.near.onclick = openGames; document.body.appendChild(el.near);
   el.wrap = document.createElement('div'); el.wrap.id = 'ok';
   el.wrap.setAttribute('aria-describedby', 'ok-h ok-p');
   el.wrap.innerHTML = `<div class="card">
@@ -184,14 +184,34 @@ function escapeDuel() {
 }
 
 // ── 신청·수락 ──
-function ask() {
-  if (S || blocked() || !nearR || !netOnline()) return;
-  S = { g: (Math.random() * 1e9) | 0, op: nearR.id, opNick: nearR.nick, me: 1, phase: 'pick', moves: [], t0: now(), seen: now() };
+function nearby(preferred) {
+  if (!netOnline()) return null;
+  let best = NEAR * NEAR, friend = null;
+  for (let i = 0; i < MAXR; i++) {
+    const r = REMOTE[i]; if (!r.alive) continue;
+    const d = (r.x - P.x) ** 2 + (r.z - P.z) ** 2;
+    if (r.id === preferred && d < NEAR * NEAR) return r;
+    if (d < best) { best = d; friend = r; }
+  }
+  return friend;
+}
+function updateOpponent(r) {
+  S.op = r?.id; S.opNick = r?.nick;
+  el.p.textContent = r ? `${name(r.nick)}와 대결할 게임을 골라요!` : '친구와 대결하려면 다른 토끼 가까이 가세요.';
+  for (const b of el.b.querySelectorAll('.tile')) b.disabled = !r;
+}
+function openGames() {
+  if (S || blocked()) return;
+  S = { phase: 'pick', moves: [] };
   render();
 }
 function pick(kind) {
   if (!S || S.phase !== 'pick' || blocked()) return;
-  S.kind = kind; S.phase = 'asking'; S.t0 = now();
+  // 고르는 사이 친구가 떠났다면 다른 토끼에게 대신 신청하지 않는다.
+  const r = nearby(S.op);
+  if (!r || r.id !== S.op) return updateOpponent(r);
+  S.g = (Math.random() * 1e9) | 0; S.me = 1; S.seen = S.t0 = now();
+  S.kind = kind; S.phase = 'asking';
   sendDirect(S.op, { t: 'ask', g: S.g, nick: NICK.code, kind });
   render();
 }
@@ -357,11 +377,12 @@ function render() {
   el.c.hidden = !board;
   el.b.replaceChildren(); el.extra.replaceChildren();
   if (S.phase === 'pick') {
-    el.tag.textContent = `${op}와 대결`;
-    el.h.textContent = '어떤 게임으로 대결할까요?';
-    el.p.textContent = '';
-    el.extra.innerHTML = stakes;
-    choices(false); button('취소', close, 'mint');
+    el.tag.textContent = '게임하기';
+    el.h.textContent = '어떤 게임을 할까요?';
+    choices(false);
+    updateOpponent(nearby());
+    button('혼자 하기 · 19단', () => { close(); el.solo(); }, 'mint');
+    button('닫기', close);
   } else if (S.phase === 'asking' || S.phase === 'asked') {
     invite(op);
   } else if (playing && S.kind === 'gugu') {
@@ -469,17 +490,22 @@ export function omokUpdate(t) {
     }
   }
   if (t - lastNear < 250) return; lastNear = t;
-  nearR = null; let best = NEAR * NEAR;
-  if (!S && !blocked() && netOnline()) for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue; const d = (r.x - P.x) ** 2 + (r.z - P.z) ** 2; if (d < best) { best = d; nearR = r; } }
-  if (nearR) { el.near.textContent = `E · ${name(nearR.nick)}와 대결`; el.near.style.display = 'inline-flex'; }
+  if (S?.phase === 'pick') {
+    const r = nearby(S.op);
+    if (S.op !== r?.id || S.opNick !== r?.nick) updateOpponent(r);
+    return;
+  }
+  const r = !S && !blocked() && nearby();
+  if (r) { el.near.textContent = `${name(r.nick)}와 대결`; el.near.style.display = 'inline-flex'; }
   else el.near.style.display = 'none';
 }
-export function initOmok() {
-  ui();
+export function initOmok(solo) {
+  ui(); el.solo = solo;
   addEventListener('keydown', (e) => {
-    if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !e.ctrlKey) ask();
+    if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !e.ctrlKey) openGames();
     if (e.code === 'Escape') escapeDuel();
   });
   addEventListener('resize', draw);
   addEventListener('pagehide', () => { if (S && S.phase !== 'pick' && S.phase !== 'over') sendDirect(S.op, { t: 'quit', g: S.g }); });
+  return openGames;
 }

@@ -144,13 +144,12 @@ function finish(why,win) {
 function close(){ clearInterval(iv); G=null; show(false); }
 export function initGugu(busy) {
   const st=document.createElement('style'); st.textContent=CSS; document.head.append(st);
-  document.body.insertAdjacentHTML('beforeend',`<button id="gg-btn">${mathIcon}<kbd>M</kbd> 19단 게임</button><div id="gg"><div class="card"></div></div>`);
+  document.body.insertAdjacentHTML('beforeend',`<div id="gg"><div class="card"></div></div>`);
   el.wrap=document.getElementById('gg'); el.card=el.wrap.firstChild;
   const launch=()=>{ if(!busy()&&!VS) open(); };
-  document.getElementById('gg-btn').onclick=launch;
   addEventListener('keydown',e=>{
-    if(e.code==='KeyM'&&!e.repeat&&!e.metaKey&&!e.altKey&&!e.ctrlKey) launch();
     if(e.code==='Escape'&&el.wrap.style.display==='grid'&&G?.lives!==0) VS?finish('기권','quit'):close();
   });
   window.__gugu={open:launch,get:()=>G};
+  return launch;
 }
