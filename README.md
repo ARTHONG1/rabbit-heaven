@@ -1,4 +1,4 @@
-# 달토끼의 천국도 (rabbit-garden)
+# ACE 플랜 (rabbit-garden)
 
 **플레이: https://arthong1.github.io/rabbit-heaven/**
 
