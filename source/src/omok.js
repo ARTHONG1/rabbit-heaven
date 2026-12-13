@@ -331,7 +331,7 @@ function judgeRps() {
 }
 
 // ── 대결 화면 ──
-const stakes = `<div class="rule">이기면 한 단계 위로, 지면 한 단계 아래로!<br><b>유배지에서 지면 게임 아웃</b></div>`;
+const stakes = `<div class="rule">이기면 한 단계 위로! 천국도라면 그대로!<br>지면 한 단계 아래로!<br><b>유배지에서 지면 게임 아웃</b></div>`;
 function countdown(t) {
   const left = Math.min(ASK_SEC, Math.max(0, Math.ceil(ASK_SEC - (t - S.t0) / 1000)));
   if (S.left === left) return;

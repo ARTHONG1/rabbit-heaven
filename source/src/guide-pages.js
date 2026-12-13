@@ -10,7 +10,7 @@ export const bookIcon = `<svg viewBox="0 0 64 64" aria-hidden="true" stroke="#30
 
 const tile = (text) => `<div class="sum">${text}</div>`;
 const hand = key => `<span class="hand">${art(key)}</span>`;
-const rewards = '이기면 한 단계 위로, 지면 한 단계 아래로 가요. 유배지에서 지면 게임 아웃! 비기면 그대로예요.';
+const rewards = '이기면 한 단계 올라가요. 이미 천국도라면 그곳에 남아요. 지면 한 단계 내려가고, 유배지에서 지면 게임 아웃! 비기면 그대로예요.';
 const order = ['A','B','C'];
 // 실제 대결과 같은 모델에 예시 입력을 넣어 중간 자리와 결과를 구한다.
 function pointExample() {

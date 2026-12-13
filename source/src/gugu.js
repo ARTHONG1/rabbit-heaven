@@ -68,7 +68,7 @@ function summary(icon,title,rows,text,action) {
 function open() {
   show(true);
   summary(mathIcon,'19단 곱셈 도전',[['제한 시간','100초'],['목숨','3개'],['최고 기록',best()+'점']],
-    '2단부터 19단까지, 맞힐수록 큰 수가 나와요.<br><b>100초를 버티면 한 단계 위로!</b><br>목숨을 다 쓰면 한 단계 내려가요.<br><small>유배지에서 지면 처음부터 다시 시작해요.</small>','도전 시작');
+    '2단부터 19단까지, 맞힐수록 큰 수가 나와요.<br><b>100초를 버티면 한 단계 위로! 천국도라면 그대로!</b><br>목숨을 다 쓰면 한 단계 내려가요.<br><small>유배지에서 지면 처음부터 다시 시작해요.</small>','도전 시작');
 }
 function start() {
   G={t0:performance.now(), lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};

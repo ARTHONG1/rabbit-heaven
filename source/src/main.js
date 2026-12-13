@@ -94,7 +94,7 @@ async function main() {
   if (R.gl) canvas.addEventListener('webglcontextlost',recover);
   else device.lost.then(recover);
   status('토끼가 모험을 준비하고 있어요…'); await tick();
-  // 유배지부터 시작하므로 다른 세계는 실제로 필요할 때만 만든다.
+  // 각 세계는 처음 방문하거나 위에서 내려다볼 때 한 번만 만든다.
   const ensureHeaven = () => {
     if (R.realms.heaven) return R.realms.heaven;
     HW.bakeHeights();
@@ -103,7 +103,6 @@ async function main() {
     if (!R.gl) createFX(R, K, TIERS[3].petals, SH);
     return (R.realms.heaven = K);
   };
-  // 지옥은 처음 건널 때 한 번 짓고 보관 (전환 화면이 가림)
   const ensureHell = () => {
     if (R.realms.hell) return R.realms.hell;
     LW.bakeHeights();
@@ -117,7 +116,6 @@ async function main() {
   warpEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s;z-index:5';
   document.body.appendChild(warpEl);
   let warping = false, cool = 0, side = 0;
-    // 유배지: 처음 끌려갈 때 한 번 짓는다
   const ensureExile = () => {
     if (R.realms.exile) return R.realms.exile;
     PW.bakeHeights();
@@ -134,10 +132,13 @@ async function main() {
     warpEl.style.opacity = 1;
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
     returnToPlayer();
+    // 현재 세계 아래로 보이는 지형도 준비한다.
     if (to === 'heaven') ensureHell();
+    else if (to === 'hell') ensureExile();
     const K = to === 'hell' ? ensureHell() : to === 'exile' ? ensureExile() : ensureHeaven();
     CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = { heaven: 0, hell: 1, exile: 2 }[to]; applyTier();
-    const T = K.W.ARRIVE ? { ...K.W.ARRIVE, ry: K.W.ARRIVE.ry } : K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = K.W.ARRIVE ? 0 : 9;
+    const arrivalPoint = first ? K.W.SPAWN : K.W.ARRIVE;
+    const T = arrivalPoint ?? K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = arrivalPoint ? 0 : 9;
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
     cool = 3; side = 0; R.shadowDirty = true;
@@ -162,7 +163,8 @@ async function main() {
   Q.tier = guessTier(gpu?.info);
   if (!Q.pinned && (mobile || R.gl)) Q.tier = Math.min(Q.tier, 1);
   Q.scale = TIERS[Q.tier].scale;
-  CUR.W = PW; useRealm(R, ensureExile());
+  const start = ensureHeaven();
+  CUR.W = start.W; useRealm(R, start);
   const applyTier = () => { const T = TIERS[Q.tier]; R.petalN = CUR.W.NAME === 'exile' ? T.petals * 2 : T.petals; R.quality = T.far; R.grassLayers = Q.tier === 0 ? 1 : 2; };
   applyTier();
   if (!R.gl) setupTiming(R, device, gpu.feats.includes('timestamp-query'));
@@ -232,8 +234,8 @@ async function main() {
   };
 
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
-  // 모든 토끼는 유배지에서 시작한다 (이겨서 지옥도 → 천국도로 올라가기)
-  await warp('exile', true);
+  // 첫 접속과 다시 도전은 천국도 토끼굴 앞에서 시작한다.
+  await warp(start.W.NAME, true);
   startNet();
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;

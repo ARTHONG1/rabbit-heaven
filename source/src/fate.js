@@ -41,7 +41,7 @@ export function gameOut() {
   d.setAttribute('role','dialog'); d.setAttribute('aria-label','모험 종료');
   d.style.display='grid';
   d.innerHTML = `<div class="card"><div class="badge">${icons[6]}</div><h2>이번 모험은 여기까지!</h2>
-    <p>다시 도전하면 유배지에서 새 모험이 시작돼요.</p>
+    <p>다시 도전하면 천국도에서 새 모험이 시작돼요.</p>
     <button id="out-re" class="y">다시 도전하기</button></div>`;
   document.body.appendChild(d);
   d.querySelector('button').focus();
