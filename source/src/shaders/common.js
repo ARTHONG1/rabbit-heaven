@@ -204,5 +204,5 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   return c;
 }
 `;
-export const HEAVEN = gardenSky(0), LODGE = gardenSky(3);
+export const HEAVEN = gardenSky(0), LODGE = gardenSky(3), BLOCK = gardenSky(4);
 export const COMMON = BASE + HEAVEN;

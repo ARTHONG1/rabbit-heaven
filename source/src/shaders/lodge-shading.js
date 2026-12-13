@@ -145,7 +145,7 @@ vec4 lodgeSurface(int m, vec3 base, vec3 p, vec3 n, vec3 v, float pixel) {${surf
 vec3 lodgeLight(int m, vec4 paint, vec3 p, vec3 n, vec3 v, vec3 playerPos, float time) {${lighting}}
 `;
 
-const wgsl = body => body.replace(/\b(?:float|vec[234]) (\w+) =/g,'var $1 =').replace(/\b(vec[234])\(/g,'$1f(');
+export const wgsl = body => body.replace(/\b(?:float|vec[234]) (\w+) =/g,'var $1 =').replace(/\b(vec[234])\(/g,'$1f(');
 export const lodgeGPU = /* wgsl */ `
 fn pool(d:vec3f, n:vec3f, radius:f32) -> f32 {${wgsl(lamps)}}
 fn lodgeGlint(d:vec3f, r:vec3f) -> f32 {${wgsl(glint)}}

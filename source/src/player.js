@@ -7,7 +7,7 @@ import { EXPRESS_MS } from './signals.js';
 import { MAXR } from './net.js';
 
 const keys = new Set();
-const indoors = () => CUR.W.NAME === 'lodge';
+const indoors = () => !!CUR.W.INDOORS;
 export const P = { level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false, tap:false };
 const fingers = new Map();

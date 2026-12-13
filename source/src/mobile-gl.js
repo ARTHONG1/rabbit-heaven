@@ -1,5 +1,6 @@
 // 모바일: 기본 프레임 버퍼에 직접 그린다. 정점/인스턴스 형식은 기존 빌더와 공유.
 import { lookAt, mul, perspectiveRZ } from './math.js';
+import { blockGL } from './shaders/block-light.js';
 import { lodgeGL } from './shaders/lodge-shading.js';
 import { vistas } from './overlook.js';
 
@@ -101,6 +102,7 @@ float starHash(vec2 p){
   return fract(q.x*q.y);
 }
 ${lodgeGL}
+${blockGL}
 vec3 goldStars(vec2 uv,float t){
   uv*=11.;
   vec2 cell=floor(uv), jitter=vec2(starHash(cell),starHash(cell+13.7));
@@ -121,7 +123,7 @@ void main(){
   float dist=length(v); v/=max(.001,dist);
   float up=.5+.5*n.y, diffuse=max(0.,dot(n,sun.xyz));
   vec3 light;
-  if(realm==3){
+  if(realm>=3){
     light=vec3(1.);
   }else if(realm==0){
     light=mix(vec3(.39,.28,.33),vec3(.65,.75,.95),up)+vec3(1.,.81,.51)*diffuse*sun.w*.29;
@@ -136,9 +138,10 @@ void main(){
     light+=vec3(1.,.54,.21)*160./(116.+dot(q,q)+1156.-68.*proj);
   }
   vec3 c=albedo*light;
-  if(mat>=21 || realm==3){
+  if(mat>=21 || realm>=3){
     vec4 paint=lodgeSurface(mat,albedo,world,n,v,pixel);
-    if(mat==25) c=paint.rgb;
+    if(realm==4) c=blockLight(mat,paint,world,n,v,player,eye.w);
+    else if(mat==25) c=paint.rgb;
     else if(realm==3) c=lodgeLight(mat,paint,world,n,v,player,eye.w);
     else c=paint.rgb*light;
   }
@@ -165,7 +168,7 @@ void main(){
   }else if(mat==17){
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
   }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
-    if(realm!=3) c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
+    if(realm<3) c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
     if(mat==6 || (mat>=14 && mat<=16)){
       c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
       if(glow>.95) c+=vec3(1.,.55,.12)*(.16+1.1*rim*rim*rim)+goldStars(local,eye.w);
@@ -180,7 +183,7 @@ void main(){
   c=max(c,vec3(0.));
   if(mat==25) c=sqrt(c/(.49+c));
   else c=sqrt(c/(.82+.52*c));
-  if(realm==3){ color=vec4(c,1.); return; }
+  if(realm>=3){ color=vec4(c,1.); return; }
   float fog=preview ? .09 : .86*smoothstep(7.,realm==0 ? 185. : 143.,dist);
   color=vec4(mix(c,horizon(),fog),1.);
 }`;
@@ -201,7 +204,7 @@ uniform float sea;
 out vec4 color;
 void main(){
   vec3 d=normalize(ray);
-  if(realm==3){
+  if(realm>=3){
     color=vec4(.12,.19,.29,1.);
     if(opening.z>0. && d.y<0.){
       vec2 p=eye.xz+d.xz*((sea-eye.y)/d.y)-opening.xy;
@@ -317,7 +320,7 @@ export function createGL(canvas) {
   }
 
   R.createRealm = (W, protos, S) => {
-    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3}[S.name], terrain:S.name==='lodge' ? null : upload(terrain(W)), protos:[] };
+    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W)), protos:[] };
     for (const {name,mesh,inst} of protos) {
       if (!inst.length) continue;
       const p = upload(mesh,inst.length/8);

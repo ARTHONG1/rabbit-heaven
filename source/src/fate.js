@@ -5,8 +5,8 @@ import { CUR } from './realm.js';
 import { P } from './player.js';
 import { netStop } from './net.js';
 
-const UP = { lodge: 'lodge', exile: 'hell', hell: 'heaven', heaven: 'heaven' };
-const DOWN = { lodge: 'hell', heaven: 'hell', hell: 'exile', exile: 'out' };
+const UP = { block: 'heaven', lodge: 'lodge', exile: 'hell', hell: 'heaven', heaven: 'heaven' };
+const DOWN = { block: 'exile', lodge: 'hell', heaven: 'hell', hell: 'exile', exile: 'out' };
 // 짧은 축하 효과: 한 번만 재생하고 노드 전체를 제거한다.
 function celebrate() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;

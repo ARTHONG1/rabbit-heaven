@@ -131,16 +131,17 @@ export function initUI(returnToPlayer, openGames, toggleVista) {
 }
 export function arrival(id) {
   document.body.dataset.realm=id;
-  const indoor=id==='lodge', rank=indoor?'heaven':id;
+  const lodge=id==='lodge', block=id==='block', rank=lodge?'heaven':block?'hell':id;
   $('gate-sign').hidden=true;
-  $('way-heaven').lastChild.textContent=indoor?'천국도 · 생활동':'천국도';
+  $('way-heaven').lastChild.textContent=lodge?'천국도 · 생활동':'천국도';
+  $('way-hell').lastChild.textContent=block?'지옥도 · 감옥동':'지옥도';
   for(const key in worlds) $('way-'+key).setAttribute('aria-current',key===rank?'step':'false');
-  $('goal').textContent=indoor?'유리 바닥 너머를 살펴보세요. 입구로 돌아가면 정원이에요.':worlds[id][1];
+  $('goal').textContent=block?'붉은 불빛을 따라 복도 끝 데스룸까지 가 보세요.':lodge?'유리 바닥 너머를 살펴보세요. 입구로 돌아가면 정원이에요.':worlds[id][1];
   const v=vistas[id];
-  $('vista').hidden=!v;
-  if(v) $('vista').querySelector('span').textContent=v.label+' 내려다보기';
+  $('vista').hidden=!v && !block;
+  if(v || block) $('vista').querySelector('span').textContent=block?'생활동 올려다보기':v.label+' 내려다보기';
 }
-// 생활동 안에서만 정원으로 돌아가는 문을 안내한다.
+// 실내에서 원래 섬으로 돌아가는 문을 안내한다.
 export function updateExit(m, gate) {
   const sign=$('gate-sign'), {x,z}=gate;
   const y=CUR.W.groundY(x,z)+4.9, w=m[3]*x+m[7]*y+m[11]*z+m[15];
@@ -150,7 +151,7 @@ export function updateExit(m, gate) {
   const u=(1+(m[0]*x+m[4]*y+m[8]*z+m[12])/w)*innerWidth/2;
   const v=(1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)*innerHeight/2;
   const left=Math.max(62,Math.min(innerWidth-62,u));
-  const text=(u<left?'← ':'')+'정원으로'+(u>left?' →':'');
+  const text=(u<left?'← ':'')+(CUR.W.NAME==='block'?'지옥도로':'정원으로')+(u>left?' →':'');
   if(sign.textContent!==text) sign.textContent=text;
   sign.style.left=left+'px';
   sign.style.top=Math.min(innerHeight*.76, Math.max(innerHeight*.23, v-16))+'px';

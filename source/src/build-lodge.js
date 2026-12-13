@@ -217,3 +217,13 @@ export function buildLodge(quality=1) {
   for(const [name,x,z,ry] of PLAN) add(name,special[name] || furniture,x,z,ry);
   return Array.from(groups,([name,g])=>({name:'lodge-'+name,mesh:g.mesh,inst:new Float32Array(g.list),shadow:false}));
 }
+
+// 감옥동에서 올려다볼 때도 같은 유리 프레임·목재 벽·천장 패널을 쓴다.
+export function lodgeAbove(m) {
+  floor(m); shell(m); entry(m);
+  for(const [name,x,z,a] of PLAN) if(['palm','rail','wardrobe','galley'].includes(name)) {
+    const piece=new Piece(.6);
+    if(name==='rail') rail(piece); else furniture(piece,name);
+    m.put(piece,x,0,z,a);
+  }
+}

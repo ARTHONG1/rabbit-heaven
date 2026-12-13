@@ -154,7 +154,7 @@ export function sendExpression(id) {
   const signal = new Uint8Array(5); signal.set(byeB); signal[4]=id;
   send(pkt(0x30,roomTopic,signal));
 }
-const RK = { lodge: 'd', heaven: 'h', hell: 'l', exile: 'x' };
+const RK = { block: 'b', lodge: 'd', heaven: 'h', hell: 'l', exile: 'x' };
 const bye = () => send(pkt(0x30, byeTopic, byeB));
 // 위치 전송 전 두 차례만 알린다. 뒷순서 토끼는 자기보다 앞선 대기자 수만 필요하다.
 const claim = new Uint8Array([...byeB, 82, 1]);
@@ -243,7 +243,7 @@ export function netUpdate(dt, now, P, look) {
     r.x += (r.tx - r.x) * k; r.y += (r.ty - r.y) * k; r.z += (r.tz - r.z) * k;
     let d = r.try - r.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); r.ry += d * k;
     r.speed += (r.tspeed - r.speed) * k;
-    r.hop += dt * hopRate(r.speed, r.level, RT === RK.lodge);
+    r.hop += dt * hopRate(r.speed, r.level, RT === RK.lodge || RT === RK.block);
     n++;
   }
   NET.count = n;

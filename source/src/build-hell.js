@@ -2,6 +2,7 @@
 import * as W from './hell-world.js';
 import * as M from './models.js';
 import * as HM from './hell-models.js';
+import { blockEntrance } from './block-entrance.js';
 import { rng, fbm } from './math.js';
 import { Mesh, xf, box } from './mesh.js';
 
@@ -16,6 +17,9 @@ export function buildHell(quality = 1) {
   const H = W.height;
   const C = W.CONE, rim = C.r0 + C.dr * (C.n - 1);
   const busy = (x, z, pad) => W.pathDist(x, z) < pad || Math.hypot(x - C.x, z - C.z) < rim + pad ||
+    (Math.abs(x - W.BRIDGE.x) < 5 && z > -35 && z < 18) || // 길과 사슬 다리 사이
+    (x > 45 && z < -32 && W.pathDist(x, z) < 5) ||
+    Math.hypot(x - W.BLOCK.x, z - W.BLOCK.z) < W.BLOCK.r + 4 + pad ||
     Math.hypot(x - W.PLAZA.x, z - W.PLAZA.z) < W.PLAZA.r + pad || Math.hypot(x - W.MIRROR.x, z - W.MIRROR.z) < W.MIRROR.r + 6 + pad ||
     Math.hypot(x - W.TOWER.x, z - W.TOWER.z) < 12 + pad || Math.hypot(x - W.GATE.x, z - W.GATE.z) < 9;
   const free = (x, z, pad) => W.land(x, z) > 0.98 && W.land(x + pad, z) > 0.9 && W.land(x - pad, z) > 0.9 && W.land(x, z + pad) > 0.9 && W.land(x, z - pad) > 0.9 && !busy(x, z, pad);
@@ -28,7 +32,8 @@ export function buildHell(quality = 1) {
   for (let k = 1; k < C.n; k += 2) {
     const r = C.r0 + C.dr * k - 1.2, cnt = 3 + k * 2;
     for (let i = 0; i < cnt; i++) {
-      const a = (i / cnt) * Math.PI * 2 + k, x = C.x + Math.cos(a) * r, z = C.z + Math.sin(a) * r;
+      // 첫 고리의 등이 출발 지점과 겹치지 않게 고리만 조금 돌린다.
+      const a = (i / cnt) * Math.PI * 2 + k + (k === 1 ? 0.2 : 0), x = C.x + Math.cos(a) * r, z = C.z + Math.sin(a) * r;
       if (W.pathDist(x, z) < 2.5 || Math.abs(x - PO.x) < 4.5 && Math.abs(z - PO.z) < 8) continue;
       add('redLantern', () => HM.redLantern(), x, H(x, z), z, -a, 1, 1); obstacle(x, z, 0.35);
     }
@@ -68,6 +73,9 @@ export function buildHell(quality = 1) {
     add('mirrorPost', () => HM.obsidianWall(), x, H(x, z), z, 0.6 + Math.PI / 2, 0.5, 6.5, 0.5, true, 1);
   }
 
+  const door = W.BLOCK_GATE;
+  add('blockEntrance', blockEntrance, door.x, W.BLOCK.y, door.z, door.ry, 1, 1, .5);
+
   // ── 불의 탑과 정십이면체 ──
   const T = W.TOWER;
   add('tower', () => HM.fireTower(), T.x, T.y, T.z, 0, 1, 1, 0.5);
@@ -85,6 +93,7 @@ export function buildHell(quality = 1) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
     for (const s of [-1, 1]) {
       const x = ax - (dz / l) * 3.2 * s, z = az + (dx / l) * 3.2 * s;
+      if (Math.hypot(x - W.BLOCK_GATE.x, z - W.BLOCK_GATE.z) < 10) continue;
       if (W.land(x, z) < 0.98 || W.pathDist(x, z) < 2.6 || Math.hypot(x - C.x, z - C.z) < rim + 2) continue;
       if (R() < 0.3) { add('redLantern', () => HM.redLantern(), x, H(x, z), z, Math.atan2(dz, dx), 1, 1); obstacle(x, z, 0.35); }
       else if (R() < 0.5) add('wall', () => HM.obsidianWall(), x, H(x, z) - 0.3, z, -Math.atan2(dz, dx), 1, 0.7 + 0.6 * R());

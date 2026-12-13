@@ -10,7 +10,9 @@ import * as HW from './heaven-world.js';
 import { CUR } from './realm.js';
 import * as DW from './lodge-world.js';
 import { buildLodge } from './build-lodge.js';
-import { BASE, HEAVEN, LODGE } from './shaders/common.js';
+import * as BW from './block-world.js';
+import { buildBlock } from './build-block.js';
+import { BASE, HEAVEN, LODGE, BLOCK } from './shaders/common.js';
 import { HELL, HELL_ALB } from './shaders/hell.js';
 import * as LW from './hell-world.js';
 import { buildHell } from './build-hell.js';
@@ -76,7 +78,17 @@ const LODGE_VIEWS = [
   [[-1.8,2.64,-13.55],[-9,1.86,-18.85]], // 침구와 화장대
   [[4,3.45,-3.1],[11.9,1.63,-9.52]],   // 운동 공간과 옆쪽 침대
 ];
-const views = () => CUR.W === DW ? LODGE_VIEWS : CUR.W === LW ? HELL_VIEWS : CUR.W === PW ? EXILE_VIEWS : VIEWS;
+const skylight = { eye:[-7.25,1.8,-.75], target:[1.65,8,1.08] };
+const BLOCK_VIEWS = [
+  [[0,4.76,9.21],[0,2.45,-1]], [[-2.8,4.48,5.4],[5.7,1.28,-.4]],
+  [skylight.eye,skylight.target], [[0,2.22,-10.5],[0,2,-35]],
+  [[0,2.89,-33.33],[0,2.75,BW.DUEL]], [[4.2,3.31,BW.DUEL+4.25],[0,1.5,BW.DUEL]],
+];
+// 비행은 복도의 두 문 중앙을 지나야 벽을 대각선으로 뚫지 않는다.
+const BLOCK_FLIGHT = [BLOCK_VIEWS[0], BLOCK_VIEWS[1], BLOCK_VIEWS[2],
+  [[0,2.6,-4],[0,2,-15]], ...BLOCK_VIEWS.slice(3),
+  [[0,2.75,-36],[0,2,-26]], [[0,2.5,-8],[0,2,5]], [[0,3.3,2],[-6,2,1]]];
+const views = () => CUR.W === BW ? BLOCK_VIEWS : CUR.W === DW ? LODGE_VIEWS : CUR.W === LW ? HELL_VIEWS : CUR.W === PW ? EXILE_VIEWS : VIEWS;
 
 async function main() {
   bootUI();
@@ -119,12 +131,15 @@ async function main() {
     if (!R.gl) createFX(R, K, TIERS[3].petals, SH);
     return (R.realms.heaven = K);
   };
-  const ensureLodge = () => {
-    if (R.realms.lodge) return R.realms.lodge;
-    const K = createRealm(R, DW, buildLodge(Q.tier === 0 || R.gl ? Math.min(q,.6) : q), { name:'lodge', common:BASE + LODGE });
+  const indoor = (world, build, shader) => () => {
+    const name = world.NAME;
+    if (R.realms[name]) return R.realms[name];
+    const K = createRealm(R, world, build(Q.tier === 0 || R.gl ? Math.min(q,.6) : q), { name, common:BASE + shader });
     if (!R.gl) { K.terrain.n = 0; K.grass = []; } // 직접 만든 바닥과 유리창만 사용
-    return (R.realms.lodge = K);
+    return (R.realms[name] = K);
   };
+  const ensureLodge = indoor(DW, buildLodge, LODGE);
+  const ensureBlock = indoor(BW, buildBlock, BLOCK);
   const ensureHell = () => {
     if (R.realms.hell) return R.realms.hell;
     LW.bakeHeights();
@@ -150,21 +165,22 @@ async function main() {
   // 포털 통과: 전환 화면 → (필요하면 지옥 생성) → 상대 포털 앞에 바깥을 보고 등장
   const warp = async (to, first) => {
     if (warping) return; warping = P.travel = true;
-    warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
+    warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' || to === 'block' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
     warpEl.style.opacity = 1;
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
     returnToPlayer();
     // 현재 세계 아래로 보이는 지형도 준비한다.
-    const leavingLodge = CUR.W === DW && to === 'heaven';
+    const returnGate = CUR.W === DW && to === 'heaven' ? HW.LODGE_GATE :
+      CUR.W === BW && to === 'hell' ? LW.BLOCK_GATE : null;
     if (to === 'heaven' || to === 'lodge') ensureHell();
     else if (to === 'hell') ensureExile();
-    const K = {heaven:ensureHeaven, lodge:ensureLodge, hell:ensureHell, exile:ensureExile}[to]();
-    CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = { heaven: 0, hell: 1, exile: 2, lodge: 3 }[to]; applyTier();
-    const arrivalPoint = leavingLodge ? { ...HW.LODGE_GATE, z: HW.LODGE_GATE.z + 8 } : first ? K.W.SPAWN : K.W.ARRIVE;
+    const K = {heaven:ensureHeaven, lodge:ensureLodge, block:ensureBlock, hell:ensureHell, exile:ensureExile}[to]();
+    CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = { heaven: 0, hell: 1, exile: 2, lodge: 3, block: 3 }[to]; applyTier();
+    const arrivalPoint = returnGate ? { ...returnGate, z: returnGate.z + 8 } : first ? K.W.SPAWN : K.W.ARRIVE;
     const T = arrivalPoint ?? K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = arrivalPoint ? 0 : 9;
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
-    if (CUR.W === DW || leavingLodge) CAM.pitch = leavingLodge ? .32 : .235;
+    if (CUR.W.INDOORS || returnGate) CAM.pitch = returnGate ? .32 : .235;
     updateCamera(1);
     cool = 3; side = 0; R.shadowDirty = true;
     arrival(to);
@@ -175,9 +191,15 @@ async function main() {
   window.__warp = warp;
   const portalCheck = (dt) => {
     if (warping || CAM.free || blocked() || P.choosing) return;
-    // 생활동 양쪽 도착점은 문에서 충분히 떨어져 있어 별도 쿨다운 없이 바로 되돌아갈 수 있다.
-    if (CUR.W === DW) {
-      if (Math.abs(P.x-DW.PORTAL.x) < 2.3 && P.z >= DW.PORTAL.z-.25) warp('heaven');
+    // 실내외 도착점은 문에서 떨어져 있어 별도 쿨다운 없이 바로 되돌아갈 수 있다.
+    if (CUR.W.INDOORS) {
+      const door = CUR.W.PORTAL;
+      if (Math.abs(P.x-door.x) < 2.3 && P.z >= door.z-.25) warp(CUR.W === BW ? 'hell' : 'heaven');
+      return;
+    }
+    const g = LW.BLOCK_GATE;
+    if (CUR.W === LW && Math.abs(P.x-g.x) < 2.2 && P.z >= g.z-2.55 && P.z <= g.z+.25) {
+      warp('block');
       return;
     }
     if (CUR.W === HW && Math.abs(P.x-HW.LODGE_GATE.x) < 2.3 && Math.abs(P.z-HW.LODGE_GATE.z) <= 2.55 && P.z <= HW.LODGE_GATE.z+.25) {
@@ -226,11 +248,12 @@ async function main() {
     if (vista) { vista = null; updateCamera(1); }
   };
   const toggleVista = () => {
-    if (blocked() || P.choosing || bench || !vistas[CUR.W.NAME]) return;
+    const view = CUR.W === BW ? skylight : vistas[CUR.W.NAME];
+    if (blocked() || P.choosing || bench || !view) return;
     if (vista) return returnToPlayer();
     if (!P.ground) { notify('땅에 내려선 뒤 살펴보세요!'); return; }
     P.speed = 0; // 전망을 닫을 때 달리던 관성으로 절벽 쪽에 밀리지 않게 한다.
-    fly = -1; CAM.free = true; vista = vistas[CUR.W.NAME];
+    fly = -1; CAM.free = true; vista = view;
   };
   const updateGuide = initGuide(openGames, () => {
     if (!P.lock2) return duelGuide();
@@ -264,8 +287,9 @@ async function main() {
   const setView = window.setView;
   const FLY_T = 8;
   const flyAt = (t) => {
-    const n = VIEWS.length, f = (t / FLY_T) % n, i = f | 0, u = f - i, s = u * u * (3 - 2 * u);
-    const V = views(), a = V[i], b = V[(i + 1) % n];
+    const V = CUR.W === BW ? BLOCK_FLIGHT : views();
+    const n = V.length, f = (t / FLY_T) % n, i = f | 0, u = f - i, s = u * u * (3 - 2 * u);
+    const a = V[i], b = V[(i + 1) % n];
     CAM.x = a[0][0] + (b[0][0] - a[0][0]) * s; CAM.y = a[0][1] + (b[0][1] - a[0][1]) * s; CAM.z = a[0][2] + (b[0][2] - a[0][2]) * s;
     CAM.tx = a[1][0] + (b[1][0] - a[1][0]) * s; CAM.ty = a[1][1] + (b[1][1] - a[1][1]) * s; CAM.tz = a[1][2] + (b[1][2] - a[1][2]) * s;
     const gy = CUR.W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
@@ -280,7 +304,7 @@ async function main() {
     const time = now / 1000;
     const c0 = performance.now();
     CAM.fov = mobile && !CAM.free && R.w < R.h ? 1.12 : .95;
-    if (vista) overlookCamera(CAM, vista, R.w/R.h);
+    if (vista) overlookCamera(CAM, vista, vista === skylight ? 1 : R.w/R.h);
     if (fly >= 0) { fly += dt; flyAt(fly); }
     updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateGuide(); updateUI(); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);
@@ -289,15 +313,15 @@ async function main() {
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time, r); }
     // 유리 바로 위에서 전망을 켜도 토끼와 이름표가 아래 풍경을 가리지 않게 한다.
-    const glassView = vista === vistas.lodge;
+    const glassView = vista === vistas.lodge || vista === skylight;
     setRabbitCount(glassView ? 0 : nr);
     if (now - netT > 500) { netT = now; connection(NET); }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
     if (R.gl) R.draw(CAM, SUN, PLAYER, time, vp);
     else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
-    const inside = CUR.W === DW;
-    if (inside) updateExit(vp, DW.PORTAL);
+    const inside = !!CUR.W.INDOORS;
+    if (inside) updateExit(vp, CUR.W.PORTAL);
     placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,inside), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);
     let ln = 1;
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;

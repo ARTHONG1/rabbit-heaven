@@ -12,10 +12,13 @@ export const GATE = { x: -34, z: -76, ry: 0.9 };            // 시왕의 문
 export const BRIDGE = { x: 44, z0: -3, z1: -30.5, sag: 2.2, w: 2.6 }; // 현수선 사슬 다리
 export const PORTAL = { x: CONE.x, z: CONE.z, ry: Math.PI };
 export const SPAWN = { x: CONE.x, z: CONE.z - 9, ry: Math.PI }; // 포털로 처음 들어온 자리와 같음
+export const BLOCK_GATE = { x: 86, z: -60, ry: 0 }; // 감옥 문턱, +Z 쪽이 바깥
+export const BLOCK = { x: BLOCK_GATE.x, z: BLOCK_GATE.z - 9, y: 4.5, r: 8.4 };
 export const FALL_Y = LAVA_Y - 0.3; // 용암에 닿자마자 시작 자리로
 
 export const ISLANDS = [
   [0, 40, 54, 48], [-62, -30, 30, 28], [62, -54, 30, 30], [4, -112, 34, 30], [-40, -96, 18, 16], [76, 54, 18, 16],
+  [BLOCK.x, BLOCK.z, 17, 17],
 ];
 export const PATHS = [
   [[-30, 22], [-44, 6], [-54, -8], [-60, -14]],                 // 원뿔 → 육각 광장
@@ -23,6 +26,7 @@ export const PATHS = [
   [[22, -104], [40, -90], [54, -76], [60, -66]],                // 탑 → 업경대
   [[28, 26], [38, 20], [44, 15]],                                // 원뿔 → 사슬 다리 북쪽
   [[44, -35], [50, -41], [56, -46]],                            // 다리 남쪽 → 업경대
+  [[50, -41], [70, -39], [BLOCK_GATE.x, -45], [BLOCK_GATE.x, BLOCK_GATE.z]], // 못 바깥쪽 → 감옥
 ];
 
 function resample(pts, step = 1.5) {
@@ -95,6 +99,9 @@ export function heightExact(x, z) {
   const dm = Math.hypot(x - MIRROR.x, z - MIRROR.z);
   h = mix(h, MIRROR.y, smooth(MIRROR.r + 10, MIRROR.r + 3, dm));
   h = mix(h, MIRROR.y - 1.6, smooth(MIRROR.r + 0.5, MIRROR.r - 1, dm));
+  // 원형 기초와 문 앞 복귀 지점까지 평탄하게 다진다.
+  const yard = Math.hypot(x - BLOCK.x, z - clamp(z, BLOCK.z, BLOCK_GATE.z + 4));
+  h = mix(h, BLOCK.y, smooth(16, 10, yard));
   const L = land(x, z);
   return L >= 0.999 ? h : mix(UNDER_Y + 5 * fbm(x / 9, z / 9, 2), h, smooth(0.0, 0.35, L));
 }
@@ -141,8 +148,17 @@ export function groundY(x, z) {
   if (t >= 0) return Math.max(bridgeY(t), height(x, z));
   return height(x, z);
 }
-// 업경대 용암 못에는 들어갈 수 없음
-export function blocked(x, z) { return Math.hypot(x - MIRROR.x, z - MIRROR.z) < MIRROR.r - 0.3; }
+// 원형 외벽에 돌출한 문틀. 통로는 문턱 안쪽까지 비우되 카메라는 인방을 통과하지 못한다.
+function blockWall(x, z, h) {
+  const dx = Math.abs(x - BLOCK_GATE.x), dz = z - BLOCK_GATE.z;
+  if (dx > 10 || dz > 2 || dz < -19 || h > 12) return false;
+  if (dx <= 2.3 && dz >= -3 && h < 5.2) return false;
+  return (dx < 5.3 && dz >= -4 && h < 9.5) || Math.hypot(dx, z - BLOCK.z) < BLOCK.r + 1;
+}
+export function blocked(x, z) {
+  return Math.hypot(x - MIRROR.x, z - MIRROR.z) < MIRROR.r - 0.3 || blockWall(x, z, 0);
+}
+export function cameraBlocked(x, y, z) { return blockWall(x, z, y - BLOCK.y); }
 
 export const OBSTACLES = [];
 export const LANDMARKS = {};

@@ -1,5 +1,7 @@
 export const uiCSS=`
 :root{--gold:#ffda75;--mint:#80f4d1;--ink:#201b3e;--edge:clamp(12px,2.3vmin,30px);--light:#c6b5ff;--deck:linear-gradient(#403669f5,#211d3ef5);--rim:1.5px solid #d8ceff69;--shadow:inset 0 1px #fff2,0 3px 0 #130e2d9c,0 6px 18px #120b294d}
+body[data-realm=block]{--light:#ffc081;--deck:linear-gradient(#3e4c59f5,#151926f5)}
+body[data-realm=block] #vista svg{transform:rotate(180deg)}
 body[data-realm=lodge]{--light:#ffe7a2;--deck:linear-gradient(#634236f5,#322333f5)}
 #gate-sign{translate:-50% -50%;font-size:clamp(13px,1.7vmin,17px);letter-spacing:.08em;color:#fff2c6;background:#352132e8;padding:5px 14px;border:1px solid #ffdb88;border-radius:8px;box-shadow:0 3px 12px #30162b50}
 #gate-sign:after{content:'';position:absolute;top:100%;left:50%;margin-left:-5px;border:5px solid transparent;border-top-color:#ffdb88}

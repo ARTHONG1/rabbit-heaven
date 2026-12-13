@@ -177,7 +177,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   pass.end();
 
   // ── 물: 해상된 장면 복사본을 굴절에 사용 ──
-  if (R.realm.name !== 'lodge') {
+  if (!R.realm.W.INDOORS) {
     enc.copyTextureToTexture(R.copySrc, R.copyDst, R.copySize);
     pass = enc.beginRenderPass(R.waterDesc);
     pass.setBindGroup(0, R.frameBG);

@@ -1,8 +1,9 @@
+import { blockGPU } from './block-light.js';
 import { lodgeGPU } from './lodge-shading.js';
 
 
 // 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용
-export const OBJECT = (COMMON) => COMMON + lodgeGPU + /* wgsl */ `
+export const OBJECT = (COMMON) => COMMON + lodgeGPU + blockGPU + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
   @location(0) wp: vec3f,
@@ -248,13 +249,18 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       if (min(d.x, d.y) > 0.09) { discard; }
       rough = 0.4;
     }
-    case 21u, 22u, 23u, 24u, 25u, 26u: {
+    case 21u, 22u, 23u, 24u, 25u, 26u, 27u: {
       let v = normalize(F.cam.xyz-i.wp);
       let paint = lodgeSurface(i32(i.mat),alb,i.wp,n,v,pixel);
       alb = paint.rgb; rough = 1.0-paint.a;
       if (i.mat == 25u) { emit = alb; alb = vec3f(0.0); rough = 1.0; }
     }
     default: { alb *= tint; }
+  }
+  if (REALM == 4.0) {
+    if (i.mat == 25u) { return vec4f(throughGlass(emit,i.wp,normalize(F.cam.xyz-i.wp)),1.0); }
+    let lit = blockLight(i32(i.mat),vec4f(alb,1.0-rough),i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w);
+    return vec4f(lit+emit,1.0);
   }
   if (REALM == 3.0) {
     let paint = vec4f(alb,1.0-rough);

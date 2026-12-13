@@ -1,4 +1,5 @@
 // 생활동. 가구의 배치와 충돌을 같은 평면도에서 가져온다. 유리도 바닥 높이는 0.
+export const INDOORS=true;
 export const NAME = 'lodge', WORLD = 24, FLOOR_Y = 0, SEA_Y = -100, CLOUD_Y = -100;
 export const WATER_Y = -200, UNDER_Y = -120, GRASS_MIN = 1e9;
 export const SPAWN = { x: 0, z: 15, ry: Math.PI }, ARRIVE = SPAWN;
