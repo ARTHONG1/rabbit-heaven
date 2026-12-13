@@ -1,26 +1,44 @@
 // WebGPU 공통 도우미
 export let device, ctx, format;
 
-export async function initGPU(canvas) {
+// 일부 드라이버는 어댑터/장치 요청을 거절하지도, 완료하지도 않는다.
+// 제한 시간이 지나면 기존 WebGL 경로로 넘기고, 늦게 온 장치는 캔버스에 연결하지 않는다.
+async function requestGPU() {
   if (!navigator.gpu) throw new Error('no-webgpu');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('no-adapter');
   const feats = [];
   if (adapter.features.has('timestamp-query')) feats.push('timestamp-query');
   if (adapter.features.has('float32-filterable')) feats.push('float32-filterable');
-  device = await adapter.requestDevice({
+  const gpuDevice = await adapter.requestDevice({
     requiredFeatures: feats,
     requiredLimits: {
       maxBufferSize: Math.min(adapter.limits.maxBufferSize, 1 << 30),
       maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 1 << 30),
     },
   });
+  return { device: gpuDevice, feats, info: adapter.info || {} };
+}
+
+export async function initGPU(canvas) {
+  const pending = requestGPU();
+  let timer, gpu;
+  try {
+    gpu = await Promise.race([pending, new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), 5000);
+    })]);
+  } finally { clearTimeout(timer); }
+  if (!gpu) {
+    pending.then(late => late.device.destroy(), () => {});
+    throw new Error('webgpu-timeout');
+  }
+  device = gpu.device;
   device.lost.then((info) => console.error('GPU device lost', info.message));
   device.addEventListener('uncapturederror', (e) => console.error('GPU error', e.error.message));
   ctx = canvas.getContext('webgpu');
   format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: 'opaque' });
-  return { device, feats, info: adapter.info || {} };
+  return gpu;
 }
 
 export function buf(data, usage) {

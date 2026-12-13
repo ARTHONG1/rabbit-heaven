@@ -1,4 +1,5 @@
 // 토끼 플레이어: 입력, 이동, 충돌, 깡충 애니메이션, 3인칭 카메라
+import { loadLevel, multiplier, rabbitScale, hopRate } from './growth.js';
 import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
@@ -6,7 +7,7 @@ import { EXPRESS_MS } from './signals.js';
 import { MAXR } from './net.js';
 
 const keys = new Set();
-export const P = { ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
+export const P = { level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false, tap:false };
 const fingers = new Map();
 export function clearInput() {
@@ -87,7 +88,7 @@ export function updatePlayer(dt) {
   const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
   let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
   const ml = Math.hypot(mx, mz);
-  const target = ml > 0 ? (run ? 7.5 : 3.6) : 0;
+  const target = ml > 0 ? (run ? 7.5 : 3.6) * multiplier(P.level) : 0;
   if (ml > 0) {
     mx /= ml; mz /= ml;
     const want = Math.atan2(mx, mz);
@@ -135,7 +136,7 @@ export function updatePlayer(dt) {
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
   // 걷는 동안 깡충 위상
-  P.hop += dt * (P.speed > 0.2 ? 1.48 + P.speed * 0.23 : 0);
+  P.hop += dt * hopRate(P.speed, P.level);
 }
 
 // 부위 인스턴스 기록 (사전 할당 배열에 직접). seed = 외형 번호(털·목도리·크기)
@@ -180,16 +181,19 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   const tp=time+((actor.id ?? 0)%101)*.37;
   slot=near?detailCount++:slot-detailCount;
   sR=Math.sin(ry); cR=Math.cos(ry);
+  speed /= multiplier(actor.level);
   const moving=Math.min(1, speed/3), idle=1-moving;
   const ph=hop*2*Math.PI;
   const air=ground?moving*Math.max(0,Math.sin(ph)):1;
   const push=ground?moving*Math.cos(ph):0;
   const breathe=.012*Math.sin(tp*3.35)*idle;
   const sq=1+squash+breathe-.084*moving+.047*air;
-  const S=.9+.1*(look>>6);
+  const S=rabbitScale(look,actor.level);
+  // 부호와 가수(외형·관절)는 그대로 두고 지수에 성장 단계를 담는다.
+  const glow=2 ** actor.level;
   xR=x+cR*sway*S; zR=z-sR*sway*S;
   byR=y+S*(bob+(ground?air*(.146+.011*speed):0));
-  put(parts.body.arr,slot,xR,byR,zR,ry,S/Math.sqrt(sq),S*sq,S*(1+.092*air),look);
+  put(parts.body.arr,slot,xR,byR,zR,ry,S/Math.sqrt(sq),S*sq,S*(1+.092*air),tilt(look,0,0)*glow);
 
   // 무언가를 듣고 고개를 돌릴 때 양쪽 귀의 뿌리도 함께 회전한다.
   const listen=idle*Math.max(0,Math.sin(tp*1.13))**4;
@@ -197,7 +201,7 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   const nod=.037*Math.sin(tp*2.1)*idle+.15*listen+.28*bow-.095*push;
   const hy=1.026*sq-.048*bow-.033*listen, hz=.354+.097*moving+.103*bow;
   let h=at(0,hy*S,hz*S);
-  put(parts.head.arr,slot,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,0,nod));
+  put(parts.head.arr,slot,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,0,nod)*glow);
   const rootZ=-.087*Math.cos(nod)+.155*Math.sin(nod);
   const rootY=hy+.155*Math.cos(nod)+.087*Math.sin(nod);
   for(let e=0;e<2;e++) {
@@ -208,15 +212,15 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
     h=at(S*(side*.088*Math.cos(turn)+rootZ*Math.sin(turn)),rootY*S,
       S*(hz+rootZ*Math.cos(turn)-side*.088*Math.sin(turn)));
     put(parts.ear.arr,idx,h[0],h[1],h[2],ry+turn+side*(.24+.27*flick+.25*listen),S,S,S,
-      tilt(look,-side*spread,fold));
+      tilt(look,-side*spread,fold)*glow);
 
     // 앞발을 내밀어 착지한 뒤 뒷발을 모아 지면을 밀어낸다.
     const angle=e?pawR:pawL, raise=Math.min(1,angle);
     const reach=.48*air-.2*push;
     h=at((.123+.126*raise)*side*S,(.45+.21*raise-.038*air+.025*push*push)*S,(.318+.07*raise-.035*push)*S);
-    put(parts.front.arr,idx,h[0],h[1],h[2],ry+side*.06,S,S,S,tilt(look,side*angle,-reach));
+    put(parts.front.arr,idx,h[0],h[1],h[2],ry+side*.06,S,S,S,tilt(look,side*angle,-reach)*glow);
     h=at(.242*side*S,(.38+.037*air)*S,(-.201-.088*air-.065*push)*S);
-    put(parts.back.arr,idx,h[0],h[1],h[2],ry+side*.072,S,S,S,tilt(look,0,.47*air+.12*push));
+    put(parts.back.arr,idx,h[0],h[1],h[2],ry+side*.072,S,S,S,tilt(look,0,.47*air+.12*push)*glow);
   }
 }
 function countParts(parts,n) {
@@ -235,10 +239,12 @@ export function updateCamera(dt) {
   if (CAM.free) return;
   // 가까이 볼 때 얼굴에 시선을 맞추고, 기본 탐험 시야는 유지한다.
   const close=Math.max(0,(DEFAULT_DIST-CAM.dist)/(DEFAULT_DIST-CLOSE_DIST));
-  const tx = P.x, ty = P.y + 1.3 + close*(.895*(.9+.1*(LOOK>>6))-1.3), tz = P.z;
+  // 기본 거리에서는 커진 모습이 보이게 하고, 최대 확대 때만 몸 전체를 따라 물러난다.
+  const scale=multiplier(P.level), dist=CAM.dist*(1+(scale-1)*(.3+.7*close));
+  const tx = P.x, ty = P.y + scale*(1.3 + close*(.895*(.9+.1*(LOOK>>6))-1.3)), tz = P.z;
   const cp = Math.cos(CAM.pitch);
-  let x = tx + Math.sin(CAM.yaw) * cp * CAM.dist, z = tz + Math.cos(CAM.yaw) * cp * CAM.dist;
-  let y = ty + Math.sin(CAM.pitch) * CAM.dist;
+  let x = tx + Math.sin(CAM.yaw) * cp * dist, z = tz + Math.cos(CAM.yaw) * cp * dist;
+  let y = ty + Math.sin(CAM.pitch) * dist;
   y = Math.max(y, CUR.W.groundY(x, z) + 0.6, CUR.W.FLOOR_Y + 1);
   const k = Math.min(1, dt * 12);
   CAM.x += (x - CAM.x) * k; CAM.y += (y - CAM.y) * k; CAM.z += (z - CAM.z) * k;

@@ -1,4 +1,4 @@
-import { nearby, InviteLimit, INVITE_MS, INBOX, inboxEnabled } from './invite.js';
+import { nearby, InviteLimit, INVITE_MS } from './invite.js';
 import { initCarrot } from './carrot.js';
 import { carrotBadge } from './carrot-art.js';
 import { art, HANDS } from './game-art.js';
@@ -22,8 +22,7 @@ const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 �
 const GONE_SEC = 15;
 const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
-let receiving = true;
-try { receiving = inboxEnabled(localStorage.getItem(INBOX)); } catch {}
+let receiving = true; // 예전 OFF 저장값과 무관하게 접속할 때마다 켠다.
 let carrot, S = null, search = null;
 let el = {}, lastHb = 0, lastNear = 0;
 const now = () => performance.now();
@@ -172,15 +171,9 @@ function ui() {
   document.body.appendChild(el.wrap);
   el.card = el.wrap.querySelector('.card'); el.tag = el.wrap.querySelector('.tag');
   for (const key of ['h','p','c','extra','b']) el[key] = el.wrap.querySelector('#ok-' + key);
-  el.inbox = button('초대 받기', () => {
-    setInbox(!receiving);
-    try { localStorage.setItem(INBOX, receiving ? '1' : '0'); } catch {}
-  }, '', el.card.querySelector('header'));
+  el.inbox = button('초대 받기', () => setInbox(!receiving), '', el.card.querySelector('header'));
   el.inbox.id = 'inbox'; el.inbox.hidden = true; el.inbox.setAttribute('role','switch');
   setInbox(receiving);
-  addEventListener('storage', e => {
-    if (e.key === INBOX || e.key === null) setInbox(inboxEnabled(e.newValue));
-  });
   el.wrap.onkeydown = (e) => {
     e.stopPropagation(); // 게임 단축키와 방향키·공백 입력이 겹치지 않게
     if (e.key === 'Escape') escapeDuel();

@@ -7,10 +7,11 @@ test('all five duels use automatic matching alongside direct invitations', () =>
   const duels = Object.keys(games).filter(id => games[id].players.includes('2인'));
   assert.deepEqual(duels.sort(), ['gugu','memory','omok','point','rps']);
   const text = matching.join(' ');
+  assert.match(text, /왕관.*1단계 오르고.*1단계 내려.*크기와 이동 속도.*10%.*10단계면 두 배/);
   assert.match(text, /게임하기\(E\).*함께 하기.*대기 인원.*혼자 하기/);
   assert.match(text, /같은 게임.*4\.5m.*1초.*자동 매칭.*3초.*취소/);
   assert.match(text, /3분.*바꾸.*취소.*같은 친구.*15초/);
-  assert.match(text, /직접 초대.*4\.5m.*신청.*20초.*수락.*거절.*초대 받기.*처음에 켜져.*끄면.*자동 매칭.*공개 모집/);
+  assert.match(text, /직접 초대.*4\.5m.*신청.*20초.*수락.*거절.*초대 받기.*접속할 때마다 켜져.*끄면.*이번 접속 동안만.*자동 매칭.*공개 모집/);
 });
 
 test('memory explains shared turns and keeps solo records separate from duel results', () => {

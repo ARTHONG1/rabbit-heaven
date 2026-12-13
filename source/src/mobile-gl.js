@@ -23,12 +23,13 @@ uniform bool ground;
 out vec3 world, norm, albedo;
 out vec2 local;
 flat out int mat;
+flat out float glow;
 const vec3 coats[8] = vec3[8](vec3(.8,.69,.55),vec3(.94,.92,.89),vec3(.36,.35,.345),
   vec3(.44,.206,.092),vec3(.084,.063,.055),vec3(.74,.404,.153),vec3(.74,.504,.425),vec3(.31,.319,.39));
 mat2 rotation(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
 void main(){
   vec3 p=pos, n=normal, c=data.rgb;
-  local=p.xy;
+  local=p.xy; glow=0.;
   if(ground){
     n=normalize(n);
     mat=-1;
@@ -50,7 +51,9 @@ void main(){
   }else{
     mat=int(data.w+.5);
     float seed=scaleSeed.w;
-    int bits=int(max(0.,-seed-1024.)*8192.);
+    // player.js와 같은 23비트 관절 정보와 성장 단계(지수)를 복원한다.
+    int bits=floatBitsToInt(-seed)&0x7fffff;
+    if(seed<=-1024.) glow=float((floatBitsToInt(-seed)>>23)-137)*.1;
     int look=seed<=-1024. ? bits>>17 : int(seed);
     if(mat==6 || (mat>=14 && mat<=16)){
       vec3 base=coats[look&7]*(1.+vec3(.08,-.03,-.13)*c.b);
@@ -85,6 +88,7 @@ const fragment = common + `
 in vec3 world, norm, albedo;
 in vec2 local;
 flat in int mat;
+flat in float glow;
 uniform vec3 player;
 uniform bool preview;
 out vec4 color;
@@ -135,6 +139,7 @@ void main(){
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
   }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
     c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
+    if(mat==6 || (mat>=14 && mat<=16)) c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
   }else if(mat==7 || mat==11){
     c+=vec3(.44)*pow(max(0.,dot(reflect(-sun.xyz,n),v)),24.);
     if(mat==11 && realm==2) c+=vec3(.095,.23,.22);

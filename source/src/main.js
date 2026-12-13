@@ -26,6 +26,7 @@ import { initMemory } from './memory.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
+import { rabbitScale } from './growth.js';
 import { P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
 import { initExpressions } from './expressions.js';
 import { sendExpression, REMOTE, MAXR, NET, netUpdate, startNet, netRealm } from './net.js';
@@ -265,10 +266,10 @@ async function main() {
     if (R.gl) R.draw(CAM, SUN, PLAYER, time, vp);
     else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
-    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait);
+    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);
     let ln = 1;
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait); }
+      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * rabbitScale(r.look,r.level), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait, r.level); }
     finishLabels(ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();

@@ -119,3 +119,19 @@ test('idle selection and cancellation use the existing position broadcast', asyn
   a.NET.wait=''; sim.run(200);
   assert.equal(friend.wait,''); assert.equal(friend.nick,nick);
 });
+
+test('growth reaches late arrivals and resets without changing movement or match fields', async t => {
+  const sim=simulate(t);
+  sim.player.level=10; sim.player.speed=15;
+  await sim.enter(1); sim.run(3000);
+  const [a]=sim.clients; a.NET.wait='rps';
+  await sim.enter(1); sim.run(4900);
+  const friend=sim.clients[1].REMOTE.find(r=>r.alive && r.id===a.NET.id);
+  assert.equal(friend.level,10); assert.equal(friend.tspeed,15);
+  assert.equal(friend.wait,'rps'); assert.equal(friend.look,0);
+  assert.equal(sim.run(2000),16);
+  sim.player.speed=0; sim.player.level=1; sim.run(200);
+  assert.equal(friend.level,1);
+  sim.player.level=0; sim.run(200);
+  assert.equal(friend.level,0); assert.equal(friend.wait,'rps');
+});

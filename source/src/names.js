@@ -50,6 +50,8 @@ export function createLabels(n) {
   css.textContent = '.nm{position:fixed;left:0;top:0;pointer-events:none;white-space:nowrap;font-size:12px;padding:2px 8px;border-radius:999px;background:#14121ab3;color:#f6ecd8;will-change:transform;display:none}.nm.me{color:#ffd98a}';
   css.textContent += `
 .nm{--pill-h:27px}
+.nm .crown{display:inline-block;margin:0 5px 0 -5px;padding:1px 5px;border-radius:12px;color:#462711;background:linear-gradient(#fff4b9,#ffca55);box-shadow:0 0 5px #ffc33961;font:800 12px/1.2 system-ui,sans-serif}
+.nm .crown[hidden]{display:none}
 .nm .wait-badge{position:absolute;left:50%;bottom:calc(100% + 5px);transform:translateX(-50%);box-sizing:border-box;height:var(--pill-h);padding:0 9px;border-radius:999px;border:2px solid #fffc;box-shadow:0 2px 5px #180d364d;background:var(--pill);color:var(--text);font:800 13px/1 system-ui,sans-serif}
 .nm .wait-badge:not([hidden]){display:flex;align-items:center;gap:5px}
 .nm .wait-badge::after{content:'대기';font-size:10px;font-weight:700;opacity:.8}
@@ -74,20 +76,21 @@ export function createLabels(n) {
     const d = document.createElement('div'); d.className = 'nm' + (i ? '' : ' me'); document.body.appendChild(d);
     const name=document.createElement('span'), bubble=document.createElement('span');
     const pill = document.createElement('span'); pill.className = 'wait-badge'; pill.hidden = true;
-    bubble.className='ex-bubble'; bubble.hidden=true; d.append(name,pill,bubble);
-    POOL.push({ d, name, bubble, pill, game: '', nextGame: '', score: 0, same: false,
+    const crown=document.createElement('span'); crown.className='crown'; crown.hidden=true;
+    bubble.className='ex-bubble'; bubble.hidden=true; d.append(crown,name,pill,bubble);
+    POOL.push({ d, name, crown, level:0, bubble, pill, game: '', nextGame: '', score: 0, same: false,
       sticker:0, code: -1, show: false, on: false, x: 0, y: 0 });
   }
 }
 // i번째 이름표를 (x,y,z) 위에 놓는다. vp: 열 우선 뷰·투영 행렬
 let visibleStickers=0;
-export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, wait = '') {
+export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, wait = '', level = 0) {
   if (!i) { visibleStickers = waitCount = 0; myWait = wait; }
   const L = POOL[i]; if (!L) return;
   L.nextGame = '';
   const dx = x - cx, dy = y - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
   const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-  const hasName = code > 0 || ex > 0;
+  const hasName = code > 0 || ex > 0 || level > 0;
   let show = (hasName || waitTitles.has(wait)) && w > 0.1 && d2 < 900;
   if (show) {
     const sx = ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * 0.5 + 0.5) * innerWidth;
@@ -100,6 +103,11 @@ export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, w
     if (show && (Math.abs(sx - L.x) > 0.4 || Math.abs(sy - L.y) > 0.4)) {
       L.x = sx; L.y = sy; L.d.style.transform = `translate(-50%,-100%) translate(${sx | 0}px,${sy | 0}px)`;
     }
+  }
+  if (show && L.level !== level) {
+    L.level = level; L.crown.hidden = !level;
+    L.crown.textContent = level ? `👑 ${level}` : '';
+    L.crown.setAttribute('aria-label', `왕관 ${level}단계`);
   }
   if (show && (L.code !== code || L.school !== schoolId)) {
     L.code = code; L.school = schoolId;

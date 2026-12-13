@@ -10,12 +10,13 @@ struct VO {
   @location(3) @interpolate(flat) mat: u32,
   @location(4) lp: vec3f,
   @location(5) seed: f32,
+  @location(6) @interpolate(flat) glow: f32,
 };
 
 // player.js의 tilt와 같은 순서로 복원한다. 관절은 로컬 X, Z, 월드 Y 순서.
 fn joint(q: vec3f, seed: f32) -> vec3f {
   if (seed > -1024.0) { return q; }
-  let bits = u32((-seed-1024.0)*8192.0);
+  let bits = bitcast<u32>(seed) & 0x7fffffu;
   let roll = (f32((bits >> 8u) & 511u)-256.0)/80.0;
   let pitch = (f32(bits & 255u)-128.0)*.01;
   let y = q.y*cos(pitch)-q.z*sin(pitch);
@@ -54,7 +55,10 @@ fn wind(wp: vec3f, h: f32, amt: f32) -> vec3f {
               @location(4) pr: vec4f, @location(5) ss: vec4f) -> VO {
   var o: VO;
   let mat = u32(m + 0.5);
-  let look = select(ss.w, floor((-ss.w-1024.0)/16.0), ss.w <= -1024.0);
+  // player.js: 가수 상위 6비트는 외형, 1024(2^10)의 지수에서 증가한 만큼이 성장 단계.
+  let bits = bitcast<u32>(-ss.w);
+  let look = select(ss.w, f32((bits >> 17u) & 63u), ss.w <= -1024.0);
+  o.glow = select(0.0, (f32(bits >> 23u) - 137.0) * .1, ss.w <= -1024.0);
   var wp = place(faceMotion(p,mat,look), pr, ss);
   if (mat == 3u || mat == 8u) { wp += wind(wp, max(p.y, 0.0) / 6.0, select(0.5, 0.25, mat == 8u) * ss.y); }
   o.pos = F.vp * vec4f(wp, 1.0);
@@ -154,6 +158,7 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
       rough = .98; sss = .19 + .17*edge;
       let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
       emit += sqrt(alb)*vec3f(.065,.06,.055)*rim;
+      emit += vec3f(1.0,.64,.22)*i.glow*(.13+1.65*rim);
       // 부드러운 보조광: 유배지에서도 얼굴과 가슴의 볼륨은 읽히게 한다.
       if (REALM > .5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
     }

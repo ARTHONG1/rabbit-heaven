@@ -1,3 +1,4 @@
+import { validLevel, hopRate } from './growth.js';
 import { byId } from './schools.js';
 import { school } from './ranking.js';
 // 다른 접속자 토끼 동기화: 공개 MQTT(WebSocket) 중계, 가입·서버 불필요
@@ -18,7 +19,7 @@ export const MAXR = 110;         // 동시에 그리는 다른 토끼 수 (동�
 
 // 원격 토끼 풀 (사전 할당)
 export const REMOTE = [];
-for (let i = 0; i < MAXR; i++) REMOTE.push({ ex: 0, exAt: -Infinity, id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, nick: 0, hop: 0, seen: 0, alive: false, fresh: true });
+for (let i = 0; i < MAXR; i++) REMOTE.push({ level: 0, ex: 0, exAt: -Infinity, id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, nick: 0, hop: 0, seen: 0, alive: false, fresh: true });
 export const NET = { state: '연결 중', wait: '', channel: '', count: 0, room: 0, id: (Math.random() * 0xffffffff) >>> 0 };
 
 const te = new TextEncoder();
@@ -115,6 +116,11 @@ function onPacket(t, body) {
     const id = dv.getUint32(0, true); if (id === NET.id) return;
     // 6바이트: 4바이트 임시 ID + 구분자. 학교·위치·닉네임을 보내지 않는다.
     if (p.length === 6) {
+      // 성장 신호는 이미 같은 방에서 확인한 토끼에만 적용한다.
+      if (t === 0x30 && p[4] === GROWTH && validLevel(p[5])) {
+        for (const r of REMOTE) if (r.alive && r.id === id) { r.level = p[5]; break; }
+        return;
+      }
       if (!joined && t === 0x30 && p[4] === 82 && p[5] === 1 && id < NET.id && ahead.size < CAP * ROOMS) ahead.add(id);
       return;
     }
@@ -132,7 +138,7 @@ function onPacket(t, body) {
     if (!joined) ahead.delete(id); // 먼저 입장한 토끼를 두 번 세지 않는다.
     let r = null, free = null, old = null;
     for (const q of REMOTE) { if (q.alive && q.id === id) { r = q; break; } if (!q.alive && !free) free = q; if (!old || q.seen < old.seen) old = q; }
-    if (!r) { r = free || old; r.ex = 0; r.exAt = -Infinity; r.id = id; r.alive = true; r.fresh = true; }
+    if (!r) { r = free || old; r.level = 0; r.ex = 0; r.exAt = -Infinity; r.id = id; r.alive = true; r.fresh = true; }
     r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; const appearance = dv.getUint32(24, true);
     r.look = appearance & 1023; r.school = byId.has(appearance >>> 10) ? appearance >>> 10 : 0; const info = dv.getUint32(28, true);
     r.nick = info % 10000000; r.wait = waitKind(info); r.seen = performance.now();
@@ -201,6 +207,10 @@ export function netRealm(name) {
   if (ws && ws.readyState === 1 && NET.state === '온라인') joinRoom(1); else roomTopic = null;
 }
 
+// 구버전의 위치·학교·매칭 형식은 유지한다. 단계 변경 직후와 새로 온 친구를 위해 2초마다 알린다.
+const GROWTH = 71; // 'G' (입장 대기 'R'과 구분)
+const growthSignal = new Uint8Array([...byeB, GROWTH, 0]);
+let growthT = 0;
 let lastWait = '', pubT = 0, lx = 1e9, lz = 1e9, lry = 0;
 // 이동 중 최대 4회/초, 24명 이상일 때 최대 2회/초, 정지 시 2초마다. 대결 신호는 지연시키지 않는다.
 export function netUpdate(dt, now, P, look) {
@@ -209,10 +219,17 @@ export function netUpdate(dt, now, P, look) {
     if (!joined) probeRoom(now);
     const moved = Math.abs(P.x - lx) + Math.abs(P.z - lz) + Math.abs(P.ry - lry) > 0.05 || P.speed > 0.1 || !P.ground;
     const interval = !moved ? 2000 : NET.count >= 23 ? 500 : 250;
-    if (joined && (!pubT || now - pubT >= interval || (NET.wait !== lastWait && now - pubT >= 120)) && ws.bufferedAmount < 8192) {
+    const level = validLevel(P.level) ? P.level : 0;
+    const changed = growthSignal[5] !== level;
+    if (joined && (!pubT || now - pubT >= interval || ((changed || NET.wait !== lastWait) && now - pubT >= 120)) && ws.bufferedAmount < 8192) {
+      const first = !pubT;
       pubT = now; lx = P.x; lz = P.z; lry = P.ry;
       outU[0] = NET.id; outF[1] = P.x; outF[2] = P.y; outF[3] = P.z; outF[4] = P.ry; outF[5] = P.speed; outU[6] = (look & 1023) | ((school.public ? school.id : 0) << 10); lastWait = NET.wait; outU[7] = packNick(NICK.code, lastWait);
       send(pkt(0x30, roomTopic, outB));
+      if (changed || (level && (first || now - growthT >= 2000))) {
+        growthSignal[5] = level; growthT = now;
+        send(pkt(0x30, roomTopic, growthSignal));
+      }
     }
     if (now - pingT > 20000) { pingT = now; send(new Uint8Array([0xc0, 0])); }
   }
@@ -226,7 +243,7 @@ export function netUpdate(dt, now, P, look) {
     r.x += (r.tx - r.x) * k; r.y += (r.ty - r.y) * k; r.z += (r.tz - r.z) * k;
     let d = r.try - r.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); r.ry += d * k;
     r.speed += (r.tspeed - r.speed) * k;
-    r.hop += dt * (r.speed > 0.2 ? 1.48 + r.speed * 0.23 : 0);
+    r.hop += dt * hopRate(r.speed, r.level);
     n++;
   }
   NET.count = n;

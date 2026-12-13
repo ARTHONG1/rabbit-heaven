@@ -1,4 +1,5 @@
 // 승패에 따른 이동: 이기면 한 단계 위로(유배지→지옥도→천국도), 지면 한 단계 아래로(천국도→지옥도→유배지→게임 아웃)
+import { applyResult } from './growth.js';
 import { icons } from './expression-art.js';
 import { CUR } from './realm.js';
 import { P } from './player.js';
@@ -21,6 +22,7 @@ function celebrate() {
   setTimeout(()=>layer.remove(),1800);
 }
 export function fate(win) {
+  applyResult(P,win);
   const here = CUR.W.NAME, to = win ? UP[here] : DOWN[here];
   if (win) celebrate();
   if (to === here) return '천국도에서 계속 놀 수 있어요!';
