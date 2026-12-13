@@ -206,10 +206,13 @@ void main(){
     if(opening.z>0. && d.y<0.){
       vec2 p=eye.xz+d.xz*((sea-eye.y)/d.y)-opening.xy;
       if(all(lessThanEqual(abs(p),opening.zw))){
-        float sheen=pow(1.+d.y,3.);
-        float stripe=1.-smoothstep(.06,.34,abs(p.x+.52*p.y-1.7));
-        float reflection=pow(max(0.,dot(d,normalize(vec3(-eye.x,-6.8-eye.y,-5.-eye.z)))),24.);
-        color=vec4(mix(vec3(.62,.83,1.),vec3(1.,.85,.58),reflection),.08+.28*sheen+.08*stripe+.24*reflection);
+        vec2 q=abs(p)/opening.zw;
+        float rim=smoothstep(.92,1.,max(q.x,q.y));
+        vec2 ceiling=p+opening.xy-d.xz*(9.79/d.y);
+        vec2 cell=abs(fract(ceiling/vec2(12.,10.)+vec2(.5,0.))-.5);
+        float panel=(1.-smoothstep(.34,.39,max(cell.x,cell.y)))*smoothstep(.0,.015,cell.x);
+        float sheen=max(0.,1.+d.y);
+        color=vec4(mix(vec3(.24,.47,.53),vec3(.77,.92,.91),panel*.7),.13+.11*panel+.16*rim+.52*smoothstep(.10,.66,1.0+d.y)*sheen);
       }
     }
     return;

@@ -118,7 +118,7 @@ fn aces(x: vec3f) -> vec3f {
   return clamp(m2 * (a / b), vec3f(0.0), vec3f(1.0));
 }
 
-// 세계별 색보정 + 렌즈 효과. U.mode = 세계(0 천국, 1 지옥, 2 유배지) + 4×가벼움 단계
+// 세계별 색보정 + 렌즈 효과. U.mode = 세계(0 천국, 1 지옥, 2 유배지, 3 생활동) + 4×가벼움 단계
 @fragment fn tonemap(i: VO) -> @location(0) vec4f {
   let realm = U.mode - 4.0 * floor(U.mode / 4.0);
   let lite = U.mode >= 3.5;
@@ -137,7 +137,8 @@ fn aces(x: vec3f) -> vec3f {
   // 원본 장면의 밝기 배율은 유지하고, 화면 중심으로 끌어 늘리지 않은 국소 블룸만 더한다.
   var base = 0.90;
   var glow = 0.105;
-  if (realm > 1.5) { base = 0.92; glow = 0.12; }       // 유배지 가로등
+  if (realm > 2.5) { base = 1.19; glow = 0.07; } // 생활동 확산광
+  else if (realm > 1.5) { base = 0.92; glow = 0.12; }       // 유배지 가로등
   else if (realm > 0.5) { base = 0.88; glow = 0.14; }  // 지옥도 용암
   c = c * base + b * glow;
   c *= U.exposure;
@@ -151,16 +152,18 @@ fn aces(x: vec3f) -> vec3f {
     c = mix(c * vec3f(0.9, 0.8, 0.85), c * vec3f(1.1, 0.95, 0.8), smoothstep(0.05, 0.6, l));
     c = max(mix(vec3f(l), c, 1.35), vec3f(0.0));
     c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;
+  } else if (realm > 2.5) {
+    c = mix(vec3f(l), c, .91) * vec3f(.967,1.014,1.038);
   } else {                  // 유배지: 청록 그림자 / 나트륨 주황 하이라이트 (영화 같은 투톤), 살짝 바랜 검정
     c = mix(c * vec3f(0.82, 0.97, 1.1), c * vec3f(1.08, 0.98, 0.86), smoothstep(0.08, 0.55, l));
     c = max(mix(vec3f(l), c, 1.2), vec3f(0.0));
     c = c * 0.96 + vec3f(0.006, 0.01, 0.014);
   }
-  c *= 1.0 - dot(d, d) * select(0.3, 0.55, realm > 0.5);
+  c *= 1.0 - dot(d, d) * select(0.3, 0.55, realm > 0.5 && realm < 2.5);
   c = pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.2));
   // 필름 그레인(움직이는 노이즈) + 밴딩 방지
   let n = fract(sin(dot(i.pos.xy + fract(U.texel.x * 1e5) * 0.0, vec2f(12.9898, 78.233)) + U.exposure * 0.0) * 43758.5453) - 0.5;
-  let gr = select(1.0, select(6.0, 9.0, realm > 1.5), realm > 0.5 && !lite);
+  let gr = select(1.0, select(6.0, 9.0, realm > 1.5), realm > 0.5 && realm < 2.5 && !lite);
   return vec4f(c + n * gr / 255.0, 1.0);
 }
 `;

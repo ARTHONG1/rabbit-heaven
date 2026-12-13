@@ -1,4 +1,5 @@
-// 산장의 두 렌더러가 같은 선형 RGB와 미터 단위 결을 사용한다.
+import { GLASS, LOUNGE } from '../lodge-world.js';
+// 생활동의 두 렌더러가 같은 선형 RGB와 미터 단위 결을 사용한다.
 // 함수 본문은 양쪽 공통 연산만 사용하고 선언과 벡터 생성자만 바꾼다.
 const surface = /* glsl */ `
   vec2 uv = vec2(p.x+p.z, p.y);
@@ -53,47 +54,69 @@ const lighting = /* glsl */ `
   float ceiling = smoothstep(6.7,10.0,p.y);
   float corner = 1.0-smoothstep(.0,1.7,wall);
   float occlusion = 1.0-.27*corner*abs(n.y)-.33*(1.0-abs(n.y))*(floorGlow+ceiling);
-  vec3 bounce = mix(vec3(.42,.26,.18),vec3(.57,.52,.49),.5+.5*n.y);
-  bounce += vec3(.19,.10,.043)*(floorGlow*max(-n.y,0.0)+ceiling*.72);
-  // 창 쪽 차가운 달빛과 입구의 부드러운 역광.
-  float moon = smoothstep(10.0,18.0,q.x)*(1.0-smoothstep(1.0,5.0,abs(p.y-4.0)));
-  bounce += vec3(.19,.31,.58)*moon*(.65+.35*n.x*sign(p.x));
-  bounce += vec3(.3,.23,.19)*smoothstep(10.0,20.0,p.z)*(1.0-smoothstep(.0,6.5,q.x));
-  // 양쪽 장스탠드, 침대 협탁, 식탁 펜던트, 거실 샹들리에.
+  // 넓은 천장 면광원 + 목재 띠에 부딪혀 되돌아오는 간접광.
+  vec3 bounce = mix(vec3(.39,.338,.267),vec3(.615,.68,.715),.5+.5*n.y);
+  bounce += vec3(.12,.088,.05)*(floorGlow*max(-n.y,0.0)+ceiling*.72);
   float side = sign(p.x);
-  vec3 lamp = vec3(4.7*side,2.92,-.15)-p;
-  vec3 bedside = vec3((13.25+3.35*sign(q.x-13.25))*side,2.1,-19.0)-p;
-  vec3 dining = vec3(12.0*side,5.0,5.0)-p;
-  vec3 center = vec3(0.0,6.8,-5.0)-p;
-  float pools = pool(lamp,n,2.8)+pool(bedside,n,2.4)+pool(dining,n,5.1)+pool(center,n,7.2);
-  vec3 warm = vec3(1.0,.655,.35);
-  vec3 light = bounce+warm*pools;
-  vec3 fire = vec3(0.0,1.25,-18.2)-p;
-  float flicker = .97+.045*sin(time*4.1)+.024*sin(time*9.3);
-  light += vec3(2.1,.57,.12)*pool(fire,n,4.4)*flicker;
-  vec2 glass = max(abs(p.xz-vec2(.0,9.0))-vec2(4.0,3.0),vec2(0.0));
-  light += vec3(.74,.18,.05)*(.55-.45*n.y)/(1.0+dot(glass,glass)+p.y*p.y*.48);
+  vec2 lounge = p.xz-vec2(${LOUNGE.x},${LOUNGE.z});
+  vec3 lamp = vec3(5.1-lounge.x,1.27-p.y,4.99*sign(lounge.y)-lounge.y);
+  vec3 bedside = vec3(0.0,5.65-p.y,-20.28-p.z);
+  if (p.x>12.0 && p.z > -14.8 && p.z < -2.0) { bedside = vec3(17.55-p.x,5.65-p.y,0.0); }
+  vec3 dining = vec3(12.0*side,9.76,5.0*sign(p.z))-p;
+  vec3 center = vec3(0.0,9.76,5.0*sign(p.z))-p;
+  vec3 warm = vec3(1.0,.79,.51);
+  float pools = pool(lamp,n,1.6)+pool(bedside,n,2.15);
+  float wash = smoothstep(5.0,8.2,p.y)*(1.0-smoothstep(.0,2.9,wall));
+  vec3 light = bounce+warm*(pools+.68*wash);
+  light += vec3(.84,.896,.91)*(pool(dining,n,6.7)+pool(center,n,6.8));
+  float niche = max(.0,1.0-abs(p.z+20.0)*.38)*smoothstep(1.0,7.7,p.y);
+  light += warm*niche*.48;
+  vec3 windowLight = vec3(-16.8-p.x,4.5-p.y,-.51*lounge.y);
+  light += vec3(.55,.78,1.0)*pool(windowLight,n,4.45);
+  if (p.y < -.36) {
+    float depth = length(p.xz-vec2(0.0,${GLASS.z}.0));
+    light = vec3(.46,.52,.59)+vec3(.6,.22,.09)/(1.0+abs(depth-3.38));
+    occlusion = .72+.24*n.y;
+  }
+  vec2 glass = max(abs(p.xz-vec2(.0,${GLASS.z}.0))-vec2(${GLASS.rx}.0,${GLASS.rz}.0),vec2(0.0));
+  light += vec3(.18,.42,.46)*(.55-.45*n.y)/(1.0+dot(glass,glass)+p.y*p.y*.48);
   if (m == 6 || m == 10 || (m >= 14 && m <= 19)) {
     // 털의 명암과 눈의 반짝임. 등불 밑에서도 흰 털은 날리지 않는다.
     float key = max(0.0,dot(n,vec3(-.49,.71,.5)));
     return c*(.24+.36*key+.68*light/(1.0+.37*light))+vec3(.1,.083,.064)*rim;
   }
-  if (p.y < .25 && n.y > .65) {
+  if (p.y >= .0 && p.y < .74 && n.y > .65) {
     vec3 delta = p-playerPos;
     occlusion *= .42+.58*smoothstep(.0,.69,dot(delta,delta));
-    vec2 sofa = max(abs(vec2(q.x,p.z)-vec2(4.7,-5.0))-vec2(.97,3.45),vec2(0.0));
-    vec2 bed = max(abs(vec2(q.x,p.z)-vec2(13.25,-17.0))-vec2(2.3,3.05),vec2(0.0));
-    occlusion *= .47+.53*smoothstep(.0,.83,min(dot(sofa,sofa),dot(bed,bed)));
+    vec2 sofa = max(abs(vec2(lounge.x-.6,abs(lounge.y)-4.99))-vec2(3.45,.97),vec2(0.0));
+    vec2 rear = max(abs(lounge+vec2(4.45,0.0))-vec2(.99,3.48),vec2(0.0));
+    vec2 tableDist = max(abs(p.xz-vec2(-12.0,5.8))-vec2(1.97,3.17),vec2(0.0));
+    vec2 island = max(abs(p.xz-vec2(11.8,2.0))-vec2(.93,3.12),vec2(0.0));
+    float nearest = min(min(dot(sofa,sofa),dot(rear,rear)),min(dot(tableDist,tableDist),dot(island,island)));
+    occlusion *= .49+.51*smoothstep(.0,1.15,nearest);
   }
   // 광원 반사와 황동 위에 맺히는 천장·창틀 띠.
   vec3 result = c*light*occlusion;
+  // 거울의 시선 방향에 따라 반대편 목재·천장 면광원의 흐린 상이 움직인다.
+  if (m == 24 && c.b > .42 && abs(n.y)<.1) {
+    vec3 room = mix(vec3(.29,.23,.17),vec3(.44,.56,.63),smoothstep(-.23,.07,r.y));
+    float strip = abs(fract((r.x+r.z)*3.7)-.5);
+    room += vec3(.68,.69,.62)*smoothstep(.11,.17,r.y)*(1.0-smoothstep(.28,.48,strip));
+    return mix(room,c,.18);
+  }
   if (m == 23) { result += sqrt(c)*rim*.21; }
   if (gloss > .25) {
     float reflection = lodgeGlint(lamp,r)+lodgeGlint(center,r)+lodgeGlint(dining,r)+lodgeGlint(bedside,r);
     float band = 1.0-smoothstep(.015,.19,abs(r.y-.29));
     vec3 env = warm*(.12+.44*band+reflection*1.75)+vec3(.11,.16,.24)*max(r.y,0.0);
     if (m == 24) { result += env*c*(1.1+rim)+warm*.14*rim; }
-    else { result += env*gloss*gloss*(.17+.54*rim); }
+    else if (m == 22 && p.y < .01 && n.y > .9) {
+      // 아트리움의 무광 타일에는 천장 패널의 흐린 윤곽만 비친다.
+      vec2 atCeiling = p.xz+r.xz*(9.79/max(.08,r.y));
+      vec2 cell = abs(fract(atCeiling/vec2(12.0,10.0)+vec2(.5,.0))-.5);
+      float panel = 1.0-smoothstep(.26,.48,max(cell.x,cell.y));
+      result += vec3(.079,.102,.11)*panel*(.46+rim)*occlusion;
+    } else { result += env*gloss*gloss*(.17+.54*rim); }
   }
   return result;
 `;

@@ -1,9 +1,10 @@
 // 섬 사이의 구름/용암 틈. 같은 카메라에서 아래 세계의 좌표계로 옮겨 그린다.
+import { GLASS } from './lodge-world.js';
 import { device, buf, ubuf } from './gpu.js';
 import { lookAt, mul, invert } from './math.js';
 
 export const vistas = {
-  lodge: { below:'hell', label:'지옥도', eye:[0,5.5,9.44], target:[0,-32,6.44], scale:.32, centerZ:-16, rx:4, rz:3, plane:0 },
+  lodge: { below:'hell', label:'지옥도', eye:[0,5.5,GLASS.z+.44], target:[0,-32,GLASS.z-2.56], scale:.32, centerZ:-16, rx:GLASS.rx, rz:GLASS.rz, plane:0 },
   heaven: { below:'hell', label:'지옥도', eye:[0,20,-38], target:[0,-72,-67], scale:.32, centerZ:-16, rx:23, rz:20 },
   hell: { below:'exile', label:'유배지', eye:[0,21,-22], target:[0,-72,-63], scale:.52, centerZ:0, rx:23, rz:19 },
 };
@@ -89,13 +90,15 @@ export function openingShader(name) {
   if (name === 'lodge') return /* wgsl */ `
   if (d.y < -0.002 && F.cam.y > 0.0) {
     let hit = F.cam.xz - d.xz * (F.cam.y / d.y);
-    let q = abs(hit - vec2f(0.0,9.0));
-    if (q.x < 4.02 && q.y < 3.02) {
-      let rim = smoothstep(.90, 1.0, max(q.x / 4.0, q.y / 3.0));
-      let bounce = hit - d.xz * (9.6 / d.y);
-      let band = abs(fract((bounce.x + bounce.y * .36) * .24) - .5);
-      let glint = (1.0 - smoothstep(.02, .09, band)) * .14;
-      return vec4f(vec3f(.48,.8,.96), .075 + glint + .32 * rim + .22 * pow(1.0+d.y, 4.0));
+    let size = vec2f(${v.rx}.0,${v.rz}.0);
+    let q = abs(hit - vec2f(0.0,${v.z.toFixed(2)})) / size;
+    if (max(q.x,q.y) <= 1.0) {
+      let rim = smoothstep(.92,1.0,max(q.x,q.y));
+      let ceiling = hit - d.xz * (9.79 / d.y);
+      let cell = abs(fract(ceiling / vec2f(12.0,10.0) + vec2f(.5,0.0))-.5);
+      let panel = (1.0-smoothstep(.34,.39,max(cell.x,cell.y))) * smoothstep(.0,.015,cell.x);
+      let sheen = max(0.0,1.0+d.y);
+      return vec4f(mix(vec3f(.24,.47,.53),vec3f(.77,.92,.91),panel*.7), .13+.11*panel+.16*rim+.52*smoothstep(.10,.66,1.0+d.y)*sheen);
     }
   }`;
   return /* wgsl */ `

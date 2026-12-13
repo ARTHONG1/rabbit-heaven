@@ -69,8 +69,12 @@ export const EXILE_VIEWS = [
 ];
 
 const LODGE_VIEWS = [
-  [[0,3.2,17],[0,3,-9]], [[-6,3.2,10],[-13,2,3]], [[-6,2,1],[0,2,-8]],
-  [[0,2.25,-10],[0,3,-20]], [[13,2.8,-10.8],[13,1.6,-17]], [[7,3,-1],[13,2,6]],
+  [[1,5.9,18.2],[0,1.5,-3]],             // 계단과 유리 바닥
+  [[-5,3.65,11],[-11.5,1.66,5.1]],      // 식탁
+  [[-2.2,3.72,-.85],[-12.4,2.1,-7.3]],  // 산과 호수 쪽 소파
+  [[0,5.45,1.75],[-1.1,2,-18]],         // 정면 침대 열
+  [[-1.8,2.64,-13.55],[-9,1.86,-18.85]], // 침구와 화장대
+  [[4,3.45,-3.1],[11.9,1.63,-9.52]],   // 운동 공간과 옆쪽 침대
 ];
 const views = () => CUR.W === DW ? LODGE_VIEWS : CUR.W === LW ? HELL_VIEWS : CUR.W === PW ? EXILE_VIEWS : VIEWS;
 
@@ -160,7 +164,7 @@ async function main() {
     const T = arrivalPoint ?? K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = arrivalPoint ? 0 : 9;
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
-    if (CUR.W === DW || leavingLodge) CAM.pitch = leavingLodge ? .32 : .21;
+    if (CUR.W === DW || leavingLodge) CAM.pitch = leavingLodge ? .32 : .235;
     updateCamera(1);
     cool = 3; side = 0; R.shadowDirty = true;
     arrival(to);
@@ -268,8 +272,9 @@ async function main() {
   };
 
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
-  // 첫 접속과 다시 도전은 천국도 토끼굴 앞에서 시작한다.
-  await warp(start.W.NAME, true);
+  // 명시적인 혼자 보기 링크만 생활동에서 시작한다.
+  const previewLodge = params.has('solo') && params.has('lodge');
+  await warp(previewLodge ? DW.NAME : start.W.NAME, true);
   initSchoolUI();
   startNet();
   const frame = (now) => {
