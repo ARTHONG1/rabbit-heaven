@@ -25,7 +25,9 @@ export const guideCSS = `
 #guide .entry svg{flex:none;width:29%;filter:drop-shadow(0 3px #35234530)}#guide .entry strong{font-size:1.2em;font-weight:950;letter-spacing:-.04em}
 #guide .entry small,#guide .summary{display:block;font-size:.83em;margin-top:3px}#guide .summary{font-weight:700}
 #guide .entry i{background:#443375;border-radius:12px;padding:2px 6px;font-size:12px;font-style:normal;color:white;white-space:nowrap}
-#guide .entry .level{color:#643d68}#guide .shelf>:last-child{grid-column:1/-1;justify-content:center}#guide .entry:last-child svg{width:56px}
+#guide .entry .level{color:#643d68}#guide [data-go=memory]{--card:#ffcfac}#guide .secret{display:grid;place-items:center}
+#guide .sample-card{display:grid;justify-items:center;width:min(28%,80px);padding:4px;border-radius:12px;background:#ffefc6}
+#guide .sample-card svg{display:block;width:100%;color:#715aa9}#guide .sample-card small{color:#392942;font-size:13px}
 #guide .secret{padding:12px 6px;background:#17113366;border:1px dashed #afa7e2;border-radius:15px;font-size:.9em;color:#ede5ff}
 #guide nav{margin:14px 0}#guide nav button{font-size:.92em}
 #guide article{background:#17133399;padding:clamp(12px,2.5vmin,22px);border-radius:18px;line-height:1.6}
@@ -37,7 +39,7 @@ export const guideCSS = `
 #guide .hand svg{width:72px;display:block}#guide .demo-board{width:min(100%,325px);display:block;margin:6px auto}
 #guide .bids-example{display:flex;justify-content:center;gap:5px;font-size:.9em}#guide .bids-example span{padding:4px 7px;border-radius:12px;background:#534585;white-space:nowrap}#guide .bids-example .active{background:var(--mint);color:var(--ink)}
 @media(prefers-reduced-motion:no-preference){#guide .picture{animation:lesson-in .32s ease-out}@keyframes lesson-in{from{opacity:.5;transform:translateY(-6px)}}}
-@media(max-width:620px){#guide .entry{flex-direction:column;text-align:center;padding:8px 3px;gap:2px}#guide .entry svg{width:clamp(48px,10dvh,78px)}#guide .shelf{gap:12px 9px}#guide .entry:last-child{flex-direction:row;gap:10px}#guide .entry i{display:block;width:max-content;margin:auto}#guide .entry strong{font-size:1.13em}
+@media(max-width:620px){#guide .entry{flex-direction:column;text-align:center;padding:8px 3px;gap:2px}#guide .entry svg{width:clamp(48px,10dvh,78px)}#guide .shelf{gap:12px 9px}#guide .entry i{display:block;width:max-content;margin:auto}#guide .entry strong{font-size:1.13em}
  #guide nav,#guide .pager{gap:5px}#guide nav button,#guide .pager button{font-size:14px;padding:5px 8px}#guide h2{font-size:1.35em}#guide .intro{font-size:14px}#guide article{padding:12px 8px}#guide .bids-example{font-size:13px}}
 @media(max-width:360px){#guide nav button,#guide .pager button{padding:5px;font-size:13px}#guide .bids-example span{padding:4px}#guide .entry svg{width:46px}}
 @media(max-height:500px){#guide header{position:sticky;top:-12px;background:#493976;z-index:1;border-radius:18px;padding:2px 4px}#guide h2{font-size:1.25em}#guide nav,#guide .intro,#guide .pager,#guide footer{margin:6px 0}#guide .entry{flex-direction:row;padding:5px}#guide .entry svg{width:46px}}

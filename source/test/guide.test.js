@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {games, outcome} from '../src/guide-pages.js';
 
 test('each game has rules, illustrated steps and a result without loading a video', () => {
-  for (const id of ['omok','gugu','rps','point','magic']) {
+  for (const id of ['omok','gugu','rps','point','memory','magic']) {
     const game = games[id];
     assert.ok(game.goal && game.tip && outcome(game));
     assert.ok(game.level >= 1 && game.level <= 5);

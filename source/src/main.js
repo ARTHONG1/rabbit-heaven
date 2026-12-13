@@ -20,6 +20,7 @@ import { NICK, nickText, ensureNick, createLabels, placeLabel, hideLabelsFrom } 
 import { initGuide } from './guide.js';
 import { initOmok, omokUpdate, duelGuide } from './omok.js';
 import { initGugu, guguActive } from './gugu.js';
+import { initMemory } from './memory.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
@@ -183,7 +184,8 @@ async function main() {
   const blocked = () => P.lock || P.lock2 || P.out || P.help || P.travel;
   const updateExpressions = initExpressions(P, () => blocked() || CAM.free, sendExpression);
   const solo = initGugu(() => blocked() || CAM.free || P.choosing);
-  const openGames = initOmok(solo);
+  const memory = initMemory();
+  const openGames = initOmok(solo, memory.launch);
   initMagic(); // 유배지 히든 마방진
   let fly = -1, bench = null, hud = false;
   let vista = null;
@@ -198,7 +200,11 @@ async function main() {
     P.speed = 0; // 전망을 닫을 때 달리던 관성으로 절벽 쪽에 밀리지 않게 한다.
     fly = -1; CAM.free = true; vista = vistas[CUR.W.NAME];
   };
-  const updateGuide = initGuide(openGames, () => P.lock2 ? (guguActive() ? 'gugu' : magicActive() ? 'magic' : 'busy') : duelGuide());
+  const updateGuide = initGuide(openGames, () => {
+    if (!P.lock2) return duelGuide();
+    if (memory.active()) return 'memory';
+    return guguActive() ? 'gugu' : magicActive() ? 'magic' : 'busy';
+  });
   const updateUI = initUI(returnToPlayer, openGames, toggleVista);
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET; window.__REMOTE = REMOTE;

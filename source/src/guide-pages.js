@@ -1,5 +1,6 @@
 import { art } from './game-art.js';
 import { PointGame } from './point-game.js';
+import { faces, memoryBadge, paw } from './memory-art.js';
 
 // 도감의 그림과 설명은 전부 로컬 데이터. 영상은 사용자가 링크를 누를 때만 연다.
 export const bookIcon = `<svg viewBox="0 0 64 64" aria-hidden="true" stroke="#30214d" stroke-width="3" stroke-linejoin="round">
@@ -36,6 +37,9 @@ function example(step) {
   return board(marks,['A와 B의 가운데 C','세 자리의 점수 비교','A에 흑돌','B에 백돌','C에도 백돌'][step])+
     (step ? `<div class="bids-example">${spots.map(({label,me,other},k)=>`<span class="${step===k+2?'active':''}">${label} · ${me} ${me>other?'&gt;':'&lt;'} ${other}</span>`).join('')}</div>` : '');
 }
+function cards(...animals) {
+  return tile(animals.map((a,i)=>`<span class="sample-card">${a ? faces[a] : paw}<small>${i+1}</small></span>`).join(''));
+}
 export const games = {
   omok:{ name:'오목', level:2, players:'2인', art:art('omok'), goal:'내 돌 다섯 개를 한 줄로 이어요.',
     rules:[['번갈아 한 알씩','신청한 친구가 흑돌로 먼저 시작해요. 15×15 판에서 빈 교차점을 눌러요.'],['다섯 돌을 이으면 승리','가로, 세로, 대각선 중 한 방향으로 같은 색 돌을 5개 이상 이어요. 판이 꽉 차도 승자가 없으면 비겨요.']],
@@ -55,6 +59,11 @@ export const games = {
     tip:'친구의 돌이 네 개 이어져 있다면 어디를 막아야 할까요? 그 자리를 골랐다면 점수도 넉넉히 내 보세요.',
     reward:rewards+' 기권을 확정하면 져요. 연결이 끊기면 승패를 정하지 않아요.',
     video:{ url:'https://www.youtube.com/watch?v=LCjzBZS0bXc&t=1137s', title:'데블스 플랜 · 포인트 오목 전략 해설', meta:'안될과학 · 18:57부터', description:'출연진이 어디에 왜 점수를 썼는지 이야기해요. 방송 결과도 나와요! ACE 플랜의 규칙은 방송과 조금 달라요. 우리 규칙은 ‘게임 방법’에서 확인하세요.' } },
+  memory:{ name:'동물 메모리', level:1, players:'혼자', art:memoryBadge, goal:'같은 동물 8쌍을 찾아요.',
+    rules:[['두 장을 골라요','동물 8마리가 두 장씩 숨어 있어요. 카드 16장 중 두 장을 뒤집으면 한 번 시도한 거예요.'],['위치를 기억해요','같은 동물이면 초록색으로 남아요. 다르면 잠시 후 다시 뒤집혀요. 시간제한 없이 8쌍을 모두 찾아요!']],
+    demo:[['첫 번째 카드를 뒤집어요',cards('토끼',null,null),'1번은 토끼예요. 다른 토끼는 어디 있을까요?'],['두 동물이 달라요',cards('토끼','여우',null),'2번은 여우네요. 두 장이 다시 덮여도 자리는 그대로예요.'],['토끼 한 쌍을 찾았어요!',cards('토끼',null,'토끼'),'3번도 토끼라서 기억해 둔 1번과 짝을 맞췄어요.']],
+    tip:'한 줄씩 차례로 뒤집어 보세요. 카드 뒷면의 숫자와 동물 이름을 함께 기억하면 쉬워요.',
+    reward:'적게 시도할수록 좋은 기록이에요. 이 브라우저에 최고 기록이 남고, 다른 세계로 이동하지 않아요.' },
   magic:{ name:'마방진', level:3, players:'혼자', art:bookIcon, goal:'모든 줄의 합을 15로 맞춰요.',
     rules:[['1부터 9까지 한 번씩','비밀 석판을 열고 3×3 판의 빈칸을 눌러 숫자를 넣어요. 미리 채워진 네 칸은 바꿀 수 없어요.'],['5분 안에 완성해요','가로 세 줄, 세로 세 줄, 대각선 두 줄을 각각 더해 모두 15로 만들어요.']],
     demo:[['빈칸에 들어갈 숫자는?',tile('2 + 7 + ? = 15'),'2와 7을 더하면 9예요. 15에서 9를 빼 보세요.'],['정답은 6!',tile('2 + 7 + 6 = 15'),'이제 세로와 대각선의 합도 확인해 보세요.']],

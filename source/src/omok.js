@@ -1,4 +1,5 @@
 import { art, HANDS } from './game-art.js';
+import { memoryBadge } from './memory-art.js';
 // 오목 배틀: 가까운 토끼에게 신청(E) → 상대가 수락해야 시작, 거절·시간 초과·취소면 끝
 // 메시지는 개인 수신함으로 짧은 JSON. 수마다 전체 수 목록을 보내고 3초마다 다시 보내 유실을 복구
 import { P, CAM } from './player.js';
@@ -49,6 +50,12 @@ const CSS = `
 #ok .tile svg{width:min(92%,clamp(72px,16vmin,138px))}
 #ok .tile:disabled{cursor:default}
 #ok .tile:disabled:not(.selected){filter:saturate(.3);opacity:.58}
+#ok .card .solos{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin-bottom:3px}
+#ok .card .solos button{display:flex;justify-content:center;align-items:center;gap:6px}
+#ok .card .solos svg{width:clamp(28px,5vmin,42px);flex:none}
+#ok .card .solos .memory{background:#ffcfac;color:var(--ink);border:2px solid #ffecd4;box-shadow:0 5px #c16d83,0 7px #201b3e}
+@media(max-width:475px){#ok .solos span{display:grid;gap:2px}#ok .solos small{font-size:12px}}
+@media(max-height:430px) and (min-width:560px){#ok .card .solos{width:auto;flex:1}#ok .card .solos svg{display:none}}
 #ok .card .tile.selected{outline:3px solid var(--mint);outline-offset:3px}
 #ok .card :is(button,canvas):focus-visible{outline:3px solid white;outline-offset:5px}
 @media (hover:hover) and (prefers-reduced-motion:no-preference){
@@ -387,7 +394,11 @@ function render() {
     el.h.textContent = '어떤 게임을 할까요?';
     choices(false);
     updateOpponent(nearby());
-    button('혼자 하기 · 19단', () => { close(); el.solo(); }, 'mint');
+    const solos = document.createElement('div'); solos.className = 'solos'; el.b.append(solos);
+    for (const [title, icon, style, launch] of [['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory]]) {
+      const b = button(title, () => { close(); launch(); }, style, solos);
+      b.innerHTML = `${icon}<span><small>혼자 하기</small> ${title}</span>`;
+    }
     button('게임 도감', null).dataset.guide = '';
     button('닫기', close);
   } else if (S.phase === 'asking' || S.phase === 'asked') {
@@ -523,8 +534,8 @@ export function omokUpdate(t) {
   if (r) { el.near.textContent = `${name(r.nick)}와 대결`; el.near.style.display = 'inline-flex'; }
   else el.near.style.display = 'none';
 }
-export function initOmok(solo) {
-  ui(); el.solo = solo;
+export function initOmok(solo, memory) {
+  ui(); el.solo = solo; el.memory = memory;
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !e.ctrlKey) openGames();
     if (e.code === 'Escape') escapeDuel();

@@ -65,7 +65,7 @@ export function initGuide(openGames, context) {
   }
   function render(target) {
     const g = games[key];
-    const warning = ['point','magic','gugu'].includes(key) ? '남은 시간은 계속 줄어요!' : '게임은 계속 진행돼요!';
+    const warning = key === 'memory' ? '시간제한이 없어요!' : ['point','magic','gugu'].includes(key) ? '남은 시간은 계속 줄어요!' : '게임은 계속 진행돼요!';
     const heading = `<header>${g && !origin?btn('list','‹ 목록'):bookIcon}<h2 id="guide-heading" tabindex="-1">${g?.name||'게임 도감'}</h2>${btn('close','×','aria-label="도감 닫기"')}</header>`;
     dialog.innerHTML = heading + (!g ? library() : `
       <div class="intro">${origin?`<b>${warning}</b> · `:''}${g.players} &nbsp; ${stars(g)}</div>
