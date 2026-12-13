@@ -1,4 +1,4 @@
-import { nearby, InviteLimit, INVITE_MS, INBOX } from './invite.js';
+import { nearby, InviteLimit, INVITE_MS, INBOX, inboxEnabled } from './invite.js';
 import { initCarrot } from './carrot.js';
 import { carrotBadge } from './carrot-art.js';
 import { art, HANDS } from './game-art.js';
@@ -22,8 +22,8 @@ const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 �
 const GONE_SEC = 15;
 const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
-let receiving = false;
-try { receiving = localStorage.getItem(INBOX) === '1'; } catch {}
+let receiving = true;
+try { receiving = inboxEnabled(localStorage.getItem(INBOX)); } catch {}
 let carrot, S = null, search = null;
 let el = {}, lastHb = 0, lastNear = 0;
 const now = () => performance.now();
@@ -179,7 +179,7 @@ function ui() {
   el.inbox.id = 'inbox'; el.inbox.hidden = true; el.inbox.setAttribute('role','switch');
   setInbox(receiving);
   addEventListener('storage', e => {
-    if (e.key === INBOX || e.key === null) setInbox(e.newValue === '1');
+    if (e.key === INBOX || e.key === null) setInbox(inboxEnabled(e.newValue));
   });
   el.wrap.onkeydown = (e) => {
     e.stopPropagation(); // 게임 단축키와 방향키·공백 입력이 겹치지 않게

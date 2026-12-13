@@ -10,7 +10,7 @@ test('all five duels use automatic matching alongside direct invitations', () =>
   assert.match(text, /게임하기\(E\).*함께 하기.*대기 인원.*혼자 하기/);
   assert.match(text, /같은 게임.*4\.5m.*1초.*자동 매칭.*3초.*취소/);
   assert.match(text, /3분.*바꾸.*취소.*같은 친구.*15초/);
-  assert.match(text, /직접 초대.*4\.5m.*신청.*20초.*수락.*거절.*초대 받기.*꺼져.*자동 매칭.*공개 모집/);
+  assert.match(text, /직접 초대.*4\.5m.*신청.*20초.*수락.*거절.*초대 받기.*처음에 켜져.*끄면.*자동 매칭.*공개 모집/);
 });
 
 test('memory explains shared turns and keeps solo records separate from duel results', () => {

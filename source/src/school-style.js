@@ -4,8 +4,8 @@ export const schoolCSS = `
 #me #school-btn:hover{background:#ffffff12}
 #me #me-n,#me #net{display:block;overflow:hidden;text-overflow:ellipsis}
 #me #me-n::after{content:attr(data-school);box-sizing:border-box;display:inline-block;vertical-align:middle;margin-left:6px;padding:2px 7px;border-radius:10px;background:#0d193f99;color:var(--mint);font-size:.76em;max-width:7em;overflow:hidden;text-overflow:ellipsis}
-#me #ranking-btn{display:grid;place-items:center;flex:none;width:clamp(44px,2.7em,54px);aspect-ratio:1;border-radius:50%;background:linear-gradient(#6961a4,#39386c);border:1.5px solid #ffdf88;padding:5px;box-shadow:var(--shadow)}
-#me #ranking-btn svg{width:100%;height:auto;rotate:0deg;scale:1}
+#me #ranking-btn{display:grid;place-items:center;flex:none;min-width:48px;min-height:46px;border-radius:17px;background:linear-gradient(#6961a4,#39386c);border:1.5px solid #ffdf88;padding:3px 6px 4px;color:#ffe699;font-size:12px;line-height:1.15;font-weight:850;box-shadow:var(--shadow)}
+#me #ranking-btn svg{width:24px;height:24px;rotate:0deg;scale:1}
 #play-ui.view #me #ranking-btn{display:none}
 #play-ui.view #me #school-btn{pointer-events:none}
 #play-ui #me{max-width:calc(50% - 12em - var(--edge));box-sizing:border-box}
@@ -34,7 +34,11 @@ export const schoolCSS = `
 #school-dialog p{margin:10px 0 16px;color:#ece7ff;font-size:.93em}
 #school-dialog small{display:block;font-size:13px;color:#d9d4f5;font-weight:600}
 #school-dialog button{border:1.5px solid #aea4de;background:linear-gradient(#5a508a,#403868);border-radius:15px;box-shadow:inset 0 2px #fff2,0 3px #171332;font-weight:850;padding:8px 12px;min-height:44px}
-#school-dialog header button{width:44px;border-radius:50%;padding:0;font-size:26px;line-height:1}
+#school-dialog header button{flex:none;padding:6px 10px;font-size:14px;line-height:1.2}
+#school-dialog .preview:not([hidden]){display:flex;align-items:center;gap:5px;margin-left:auto;color:#ffe699;border-color:#ffdf8880}
+#school-dialog .preview svg{width:24px}
+#school-dialog .dismiss:not(.back){width:44px;border-radius:50%;padding:0;font-size:26px}
+@media(max-width:385px){#school-dialog header,#school-dialog h2{gap:5px}#school-dialog h2{font-size:1.3em}#school-dialog h2 svg{width:32px}#school-dialog header button{padding-inline:7px}}
 #school-dialog label{min-height:44px;cursor:pointer}
 #school-dialog .finder label{min-height:32px}
 #school-search{width:100%;display:block;margin:5px 0 0;padding:12px;border:2px solid #cbbefa;background:#fffcf4;border-radius:15px;color:#211b3c;font:inherit;font-size:16px;box-shadow:inset 0 2px #25184120}
@@ -42,7 +46,8 @@ export const schoolCSS = `
 #school-dialog :is(input,.leaders):focus-visible{outline:3px solid var(--mint);outline-offset:2px}
 #school-dialog .matches:not(:empty){font-size:13px;margin:10px 0 5px;color:var(--gold)}
 #school-results,#school-dialog .leaders{max-height:clamp(120px,24dvh,210px);overflow:auto;border-radius:14px;background:#19133099;scroll-padding:4px}
-#school-results button{display:block;width:100%;text-align:left;background:none;box-shadow:none;border:0;border-bottom:1px solid #c6b9fa33;border-radius:0;translate:none;outline-offset:-3px}
+#school-results button b{flex:none;background:#80f4d11a;color:var(--mint);border-radius:12px;padding:4px 10px;font-size:13px}
+#school-results button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;box-shadow:none;border:0;border-bottom:1px solid #c6b9fa33;border-radius:0;translate:none;outline-offset:-3px}
 #school-results button:is(:focus-visible,:hover){background:#5c508c}
 #school-dialog .picked{width:100%;border-color:var(--mint);background:#1c203dcc;padding:13px;text-align:left;color:var(--mint)}
 #school-dialog .picked b{flex:none;color:#fff;font-size:.85em;text-decoration:underline;text-underline-offset:4px}

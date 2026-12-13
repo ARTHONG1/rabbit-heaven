@@ -1,6 +1,8 @@
 // 접속 번호가 아닌 현재 방의 세션 ID로만 상대를 고정한다.
 export const INVITE_MS = 20000;
 export const INBOX = 'rabbit-heaven-invitations';
+// 저장된 설정이 없으면 수신. 이전 버전에서 직접 끈 설정은 유지한다.
+export const inboxEnabled = value => value === null || value === '1';
 export function nearby(players, pos, t, id, range = 4.5) {
   let best, distance = range ** 2;
   for (const r of players) {

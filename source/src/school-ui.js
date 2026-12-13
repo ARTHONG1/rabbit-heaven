@@ -23,7 +23,7 @@ function initBadge() {
   const profile = name.parentElement;
   const edit = document.createElement('button'); edit.id = 'school-btn';
   profile.replaceWith(edit); edit.append(...profile.childNodes);
-  edit.insertAdjacentHTML('afterend', `<button id="ranking-btn" aria-haspopup="dialog" aria-label="학교 순위" title="학교 순위">${trophy}</button>`);
+  edit.insertAdjacentHTML('afterend', `<button id="ranking-btn" aria-haspopup="dialog" aria-label="학교 순위판" title="학교 순위판">${trophy}순위판</button>`);
   edit.setAttribute('aria-haspopup', 'dialog');
   function refresh() {
     const current = byId.get(school.id);
@@ -74,7 +74,7 @@ function initEntry(panel, close, refresh) {
       list.length > 30 ? '30곳만 표시해요. 지역을 함께 입력해 보세요.' : `${list.length}곳 · 지역을 확인하고 선택하세요.`;
     results.replaceChildren(...list.slice(0, 30).map((item, i) => {
       const btn = document.createElement('button'); btn.tabIndex = i ? -1 : 0;
-      btn.append(identity(item));
+      btn.append(identity(item), text('b', '선택'));
       btn.onclick = () => { choose(item); picked.focus(); };
       return btn;
     }));
@@ -101,21 +101,21 @@ function initEntry(panel, close, refresh) {
   }
   join.onclick = () => apply(choice);
   find('.guest').onclick = () => apply(null);
-  return () => {
+  function reset() {
     choose(byId.get(school.id) || saved);
     share.checked = !!school.public;
     remember.checked = !!saved;
     join.textContent = school.id ? '변경 저장' : '입장하기';
     find('.guest').textContent = school.id ? '학교 선택 해제' : '학교 없이 입장';
-  };
+  }
+  return {reset, selected: () => choice};
 }
 
-function renderRanking(panel, {at, rows, stale}) {
+function renderRanking(panel, {at, rows, stale}, mine) {
   const date = new Date(at).toLocaleString('ko-KR', {month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const status = text('p', `${stale ? '이전 기록 · ' : ''}${date} 기준`);
   if (stale) status.className = 'stale';
   panel.replaceChildren(status);
-  const mine = byId.get(school.id);
   const totals = new Map();
   for (const {rank} of rows) totals.set(rank, (totals.get(rank) || 0) + 1);
   function line(item, row) {
@@ -128,10 +128,11 @@ function renderRanking(panel, {at, rows, stale}) {
     return el;
   }
   if (mine) {
-    panel.append(text('h3', `우리 학교${school.public ? '' : ' · 나만 보기'}`), line(mine, rows.find(row => row.id === mine.id)));
-  } else panel.append(text('p', '프로필에서 학교를 선택하면 우리 학교 순위도 보여요.'));
+    const label = mine.id !== school.id ? '선택한 학교 · 미리 보기' : school.public ? '우리 학교' : '우리 학교 · 나만 보기';
+    panel.append(text('h3', label), line(mine, rows.find(row => row.id === mine.id)));
+  } else panel.append(text('p', '학교를 선택하면 공개하지 않아도 우리 학교 순위를 볼 수 있어요.'));
   panel.append(text('h3', '전국 TOP 100 · 누적 승리 수'));
-  if (!rows.length) return panel.append(text('p', '아직 승리 기록이 없어요.'));
+  if (!rows.length) return panel.append(text('p', '아직 승리 기록이 없어요. 서로 다른 학교에서 순위에 참여해 대결하면 이긴 학교에 1승이 쌓여요.'));
   const list = document.createElement('div'); list.className = 'leaders'; list.tabIndex = 0;
   for (const row of rows.slice(0, 100)) {
     const item = byId.get(row.id);
@@ -145,38 +146,55 @@ export function initSchoolUI() {
   const {edit, refresh, rank} = initBadge();
   const dialog = document.createElement('dialog'); dialog.id = 'school-dialog';
   dialog.setAttribute('aria-labelledby', 'school-title');
-  dialog.innerHTML = `<header><h2 id="school-title" tabindex="-1" autofocus></h2><button aria-label="닫기">×</button></header>
+  dialog.innerHTML = `<header><h2 id="school-title" tabindex="-1" autofocus></h2>
+    <button class="preview">${trophy}순위판</button><button class="dismiss" aria-label="닫기">×</button></header>
     <section></section><section aria-live="polite"></section>`;
   document.body.append(dialog);
   const [entry, board] = dialog.querySelectorAll('section');
   const title = dialog.querySelector('h2');
-  const reset = initEntry(entry, close, refresh);
-  let request = 0;
+  const preview = dialog.querySelector('.preview'), dismiss = dialog.querySelector('.dismiss');
+  const {reset, selected} = initEntry(entry, close, refresh);
+  let request = 0, previewing = false;
   function close() {
     request++; dialog.close(); clearInput(); P.lock2 = !!P.out;
   }
   function open(ranking) {
     if (P.lock || P.lock2 || P.out || P.choosing || P.help || P.travel || CAM.free || document.querySelector('dialog[open]')) return;
-    entry.hidden = ranking; board.hidden = !ranking;
-    title.innerHTML = ranking ? trophy + '학교 순위' : campus + '우리 학교';
     if (!ranking) reset();
     clearInput(); P.lock2 = true;
-    dialog.showModal(); dialog.scrollTop = 0;
-    if (ranking) showRanking();
+    display(ranking);
+    dialog.showModal();
   }
-  async function showRanking() {
+  function display(ranking, fromEntry = false) {
+    previewing = fromEntry;
+    entry.hidden = preview.hidden = ranking;
+    board.hidden = !ranking;
+    title.innerHTML = ranking ? trophy + '학교 순위판' : campus + '우리 학교';
+    dismiss.classList.toggle('back', fromEntry);
+    dismiss.textContent = fromEntry ? '← 돌아가기' : '×';
+    dismiss.setAttribute('aria-label', fromEntry ? '학교 선택으로 돌아가기' : '닫기');
+    dialog.scrollTop = 0;
+    if (ranking) showRanking(fromEntry ? selected() : byId.get(school.id));
+  }
+  async function showRanking(mine) {
     const ticket = ++request;
     board.replaceChildren(text('p', '학교 순위를 불러오는 중…'));
     try {
       const data = await loadRanking();
-      if (ticket === request) renderRanking(board, data);
+      if (ticket === request) renderRanking(board, data, mine);
     } catch {
       if (ticket === request) board.replaceChildren(text('p', '순위를 불러오지 못했어요. 잠시 후 다시 열어 주세요.'));
     }
   }
   dialog.onkeydown = dialog.onkeyup = e => e.stopPropagation();
-  dialog.oncancel = e => { e.preventDefault(); close(); };
-  dialog.querySelector('header button').onclick = close;
+  // 순위 미리 보기에서는 저장이나 입장 없이 작성 중이던 화면으로 돌아간다.
+  preview.onclick = () => { display(true, true); title.focus(); };
+  dismiss.onclick = () => {
+    if (!previewing) return close();
+    request++;
+    display(false); preview.focus();
+  };
+  dialog.oncancel = e => { e.preventDefault(); dismiss.click(); };
   edit.onclick = () => open(false);
   rank.onclick = () => open(true);
   if (!new URLSearchParams(location.search).has('solo')) open(false);

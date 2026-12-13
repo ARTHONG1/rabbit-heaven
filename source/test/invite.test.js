@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nearby, InviteLimit} from '../src/invite.js';
+import {nearby, InviteLimit, inboxEnabled} from '../src/invite.js';
+
+test('invitations default to on for new or reset settings and respect a saved opt-out', () => {
+  assert.equal(inboxEnabled(null), true);
+  assert.equal(inboxEnabled('0'), false);
+  assert.equal(inboxEnabled('1'), true);
+});
 
 test('one nearby button, stable tie, no fallback when selected rabbit leaves',()=>{
   const pos={x:0,z:0}, a={id:0,alive:true,seen:1,tx:4.5,tz:0}, b={...a,id:3};
