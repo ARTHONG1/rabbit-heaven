@@ -4,14 +4,6 @@ const colors = ['#80f4d1', '#ffaca8', '#ffda75'];
 const labels = ['A','B','C'];
 const coord = i => `${Math.floor(i / SIZE) + 1}행 ${i % SIZE + 1}열`;
 export const pointCSS = `
-#ok .choices.games{grid-template-columns:repeat(4,minmax(0,1fr))}
-#ok .games .tile{font-size:clamp(16px,3.5vw,23px)}
-#ok .games .tile:nth-child(4){--tile:#cab6ff;--base:#8860c7}
-@media(max-width:559px) and (orientation:portrait){
-  #ok .choices.games{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
-  #ok .games .tile{padding:6px 1px;gap:2px;font-size:18px}
-  #ok .games .tile svg{width:min(13vh,86px)}
-}
 #ok .card.point{gap:12px;padding:14px}
 #ok .point header{gap:3px}
 #ok .point #ok-c{width:min(100%,max(202px,100dvh - 340px))}

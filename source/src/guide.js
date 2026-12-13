@@ -1,5 +1,5 @@
 import { CAM, P, clearInput } from './player.js';
-import { games, bookIcon, outcome } from './guide-pages.js';
+import { games, bookIcon, matching, outcome } from './guide-pages.js';
 import { guideCSS } from './guide-style.js';
 
 const discovery = 'ace-found-tablet';
@@ -37,7 +37,8 @@ export function initGuide(openGames, context) {
     render(); dialog.showModal(); focus('#guide-heading');
   }
   function library() {
-    return `<p class="intro">궁금한 게임을 골라 보세요!</p><div class="shelf">`+
+    return `<details><summary class="intro">함께 하기 · 자동 매칭 방법</summary>
+      <article>${matching.map(text=>`<p>${text}</p>`).join('')}</article></details><div class="shelf">`+
       Object.entries(games).map(([id,g])=>{
         if (id==='magic' && !unlocked) return '<div class="secret">🔒 히든 게임 · 비밀 석판을 발견하면 열려요!</div>';
         return btn(id,`${g.art}<span><strong>${g.name}</strong> ${g.video?'<i>▶ 영상</i>':''}

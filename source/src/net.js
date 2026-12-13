@@ -2,8 +2,9 @@ import { byId } from './schools.js';
 import { school } from './ranking.js';
 // 다른 접속자 토끼 동기화: 공개 MQTT(WebSocket) 중계, 가입·서버 불필요
 // - 방마다 기존 인원을 우선하고 동시 입장자는 임시 접속 ID 순서로 분산한다. 전용 서버 없는 목표 정원이다.
-// - 메시지 32바이트: id u32, x y z ry speed f32, look 10bit + 공개 학교 22bit, nick u32(접속 번호)
+// - 메시지 32바이트: id u32, x y z ry speed f32, look 10bit + 공개 학교 22bit, nick u32(대기 게임·접속 번호)
 import { EXPRESS_MS, preferences, playExpression, validExpression } from './signals.js';
+import { packNick, waitKind } from './match.js';
 import { NICK } from './names.js';
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const testing = ['localhost','127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('schoolTest');
@@ -18,7 +19,7 @@ export const MAXR = 110;         // 동시에 그리는 다른 토끼 수 (동�
 // 원격 토끼 풀 (사전 할당)
 export const REMOTE = [];
 for (let i = 0; i < MAXR; i++) REMOTE.push({ ex: 0, exAt: -Infinity, id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, nick: 0, hop: 0, seen: 0, alive: false, fresh: true });
-export const NET = { state: '연결 중', count: 0, room: 0, id: (Math.random() * 0xffffffff) >>> 0 };
+export const NET = { state: '연결 중', wait: '', channel: '', count: 0, room: 0, id: (Math.random() * 0xffffffff) >>> 0 };
 
 const te = new TextEncoder();
 const str = (s) => { const b = te.encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; };
@@ -34,7 +35,7 @@ let ws = null, bi = 0, pid = 1, rx = new Uint8Array(0), retry = 1000, pingT = 0;
 const out = new ArrayBuffer(32), outF = new Float32Array(out), outU = new Uint32Array(out), outB = new Uint8Array(out);
 const byeB = new Uint8Array(4); new DataView(byeB.buffer).setUint32(0, NET.id, true);
 const byeTopic = str(BASE + '/bye');
-// 개인 수신함: 오목 신청·수락·수 등 짧은 JSON (내 id로 된 주제)
+// 개인 수신함: 자동 매칭·대결 등 짧은 JSON (내 id로 된 주제)
 const INB = te.encode(BASE + '/u/' + NET.id);
 let onMsg = null;
 export function onDirect(fn) { onMsg = fn; }
@@ -133,7 +134,8 @@ function onPacket(t, body) {
     for (const q of REMOTE) { if (q.alive && q.id === id) { r = q; break; } if (!q.alive && !free) free = q; if (!old || q.seen < old.seen) old = q; }
     if (!r) { r = free || old; r.ex = 0; r.exAt = -Infinity; r.id = id; r.alive = true; r.fresh = true; }
     r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; const appearance = dv.getUint32(24, true);
-    r.look = appearance & 1023; r.school = byId.has(appearance >>> 10) ? appearance >>> 10 : 0; r.nick = dv.getUint32(28, true) % 10000000; r.seen = performance.now();
+    r.look = appearance & 1023; r.school = byId.has(appearance >>> 10) ? appearance >>> 10 : 0; const info = dv.getUint32(28, true);
+    r.nick = info % 10000000; r.wait = waitKind(info); r.seen = performance.now();
     if (r.fresh) { r.x = x; r.y = y; r.z = z; r.ry = ry; r.speed = sp; r.fresh = false; }
   }
 }
@@ -153,7 +155,7 @@ const claim = new Uint8Array([...byeB, 82, 1]);
 const ahead = new Set();
 let claims = 0, claimAt = 0, fullRuns = 0;
 function resetRoom() {
-  joined = false; NET.room = 0; NET.count = 0; ahead.clear(); claims = 0;
+  joined = false; NET.channel = ''; NET.room = 0; NET.count = 0; ahead.clear(); claims = 0;
   for (const r of REMOTE) r.alive = false;
 }
 // 방 옮기기: 이전 방 구독 해제, 새 방 구독, 잠깐 인원 세기
@@ -180,7 +182,7 @@ function probeRoom(now) {
   const occupied = REMOTE.reduce((n, r) => n + Number(r.alive), 0);
   const offset = Math.floor((occupied + ahead.size) / CAP);
   if (!offset) {
-    joined = true; NET.room = room; ahead.clear();
+    joined = true; NET.room = room; NET.channel = RT + room; ahead.clear();
     return;
   }
   // 한꺼번에 들어오는 경우 한 방씩 순회하지 않고 바로 목표 방으로 간다.
@@ -199,7 +201,7 @@ export function netRealm(name) {
   if (ws && ws.readyState === 1 && NET.state === '온라인') joinRoom(1); else roomTopic = null;
 }
 
-let pubT = 0, lx = 1e9, lz = 1e9, lry = 0;
+let lastWait = '', pubT = 0, lx = 1e9, lz = 1e9, lry = 0;
 // 이동 중 최대 4회/초, 24명 이상일 때 최대 2회/초, 정지 시 2초마다. 대결 신호는 지연시키지 않는다.
 export function netUpdate(dt, now, P, look) {
   if (!stopped && ws && ws.readyState === 1 && NET.state === '온라인') {
@@ -207,9 +209,9 @@ export function netUpdate(dt, now, P, look) {
     if (!joined) probeRoom(now);
     const moved = Math.abs(P.x - lx) + Math.abs(P.z - lz) + Math.abs(P.ry - lry) > 0.05 || P.speed > 0.1 || !P.ground;
     const interval = !moved ? 2000 : NET.count >= 23 ? 500 : 250;
-    if (joined && (!pubT || now - pubT >= interval) && ws.bufferedAmount < 8192) {
+    if (joined && (!pubT || now - pubT >= interval || (NET.wait !== lastWait && now - pubT >= 120)) && ws.bufferedAmount < 8192) {
       pubT = now; lx = P.x; lz = P.z; lry = P.ry;
-      outU[0] = NET.id; outF[1] = P.x; outF[2] = P.y; outF[3] = P.z; outF[4] = P.ry; outF[5] = P.speed; outU[6] = (look & 1023) | ((school.public ? school.id : 0) << 10); outU[7] = NICK.code;
+      outU[0] = NET.id; outF[1] = P.x; outF[2] = P.y; outF[3] = P.z; outF[4] = P.ry; outF[5] = P.speed; outU[6] = (look & 1023) | ((school.public ? school.id : 0) << 10); lastWait = NET.wait; outU[7] = packNick(NICK.code, lastWait);
       send(pkt(0x30, roomTopic, outB));
     }
     if (now - pingT > 20000) { pingT = now; send(new Uint8Array([0xc0, 0])); }

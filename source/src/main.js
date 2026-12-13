@@ -18,7 +18,7 @@ import { buildPrison } from './build-prison.js';
 import { buildWorld } from './build-world.js';
 import { createRenderer, createRealm, useRealm } from './renderer.js';
 import { resize, drawFrame, vp } from './draw.js';
-import { NICK, nickText, ensureNick, createLabels, placeLabel, hideLabelsFrom } from './names.js';
+import { NICK, nickText, ensureNick, createLabels, placeLabel, finishLabels } from './names.js';
 import { initGuide } from './guide.js';
 import { initOmok, omokUpdate, duelGuide } from './omok.js';
 import { initGugu, guguActive } from './gugu.js';
@@ -265,11 +265,11 @@ async function main() {
     if (R.gl) R.draw(CAM, SUN, PLAYER, time, vp);
     else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
-    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id);
+    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait);
     let ln = 1;
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school); }
-    hideLabelsFrom(ln);
+      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait); }
+    finishLabels(ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();
     if (!bench) fit();

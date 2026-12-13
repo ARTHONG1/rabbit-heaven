@@ -17,29 +17,73 @@ export async function ensureNick() {
 
 // 머리 위 이름표: 미리 만든 div 풀을 카메라 행렬로 화면에 투영 (가까운 토끼만, 30m)
 const POOL = [];
+const waitTitles = new Map([
+  ['omok', '⚫ 오목'], ['gugu', '🧮 19단'], ['rps', '✊ 가위바위보'],
+  ['point', '🎯 포인트 오목'], ['memory', '🐾 동물 메모리'],
+]);
+// 내 표시는 별도. 나머지는 이번 화면에서 같은 게임 우선, 그 안에서는 가까운 순.
+const nearest = new Array(10);
+let waitCount = 0, myWait = '';
+function selectWait(L, game, d2) {
+  // 경계에서 비슷한 거리의 두 토끼가 계속 교대하지 않도록 기존 표시에 약간의 여유를 준다.
+  L.score = (game === myWait ? 0 : 900) + d2 * (L.game === game ? 0.96 : 1);
+  let pos = waitCount;
+  if (pos === nearest.length) {
+    if (nearest[pos - 1].score <= L.score) return;
+    nearest[--pos].nextGame = '';
+  } else waitCount++;
+  while (pos && nearest[pos - 1].score > L.score) {
+    nearest[pos] = nearest[pos - 1];
+    pos--;
+  }
+  nearest[pos] = L;
+  L.nextGame = game;
+}
 export function createLabels(n) {
   const css = document.createElement('style');
   css.textContent = '.nm{position:fixed;left:0;top:0;pointer-events:none;white-space:nowrap;font-size:12px;padding:2px 8px;border-radius:999px;background:#14121ab3;color:#f6ecd8;will-change:transform;display:none}.nm.me{color:#ffd98a}';
+  css.textContent += `
+.nm{--pill-h:27px}
+.nm .wait-badge{position:absolute;left:50%;bottom:calc(100% + 5px);transform:translateX(-50%);box-sizing:border-box;height:var(--pill-h);padding:0 9px;border-radius:999px;border:2px solid #fffc;box-shadow:0 2px 5px #180d364d;background:var(--pill);color:var(--text);font:800 13px/1 system-ui,sans-serif}
+.nm .wait-badge:not([hidden]){display:flex;align-items:center;gap:5px}
+.nm .wait-badge::after{content:'대기';font-size:10px;font-weight:700;opacity:.8}
+.nm .wait-badge[data-game=omok]{--pill:#ece0ff;--text:#5a3197}
+.nm .wait-badge[data-game=gugu]{--pill:#d7f2ff;--text:#115b8a}
+.nm .wait-badge[data-game=rps]{--pill:#ffe4c6;--text:#943d0a}
+.nm .wait-badge[data-game=point]{--pill:#c9f8e6;--text:#086352}
+.nm .wait-badge[data-game=memory]{--pill:#ffe0ee;--text:#962659}
+.nm .wait-badge.same{border-color:currentColor;box-shadow:0 0 0 2px #fff,0 3px 7px #180d3659}
+.nm .wait-badge:not([hidden]) + .ex-bubble{bottom:calc(100% + var(--pill-h) + 11px)}
+@media(max-width:600px),(max-height:500px){.nm{--pill-h:24px}.nm .wait-badge{font-size:12px;padding:0 6px}}
+`;
   document.head.appendChild(css);
   for (let i = 0; i < n; i++) {
     const d = document.createElement('div'); d.className = 'nm' + (i ? '' : ' me'); document.body.appendChild(d);
     const name=document.createElement('span'), bubble=document.createElement('span');
-    bubble.className='ex-bubble'; bubble.hidden=true; d.append(name,bubble);
-    POOL.push({ d, name, bubble, sticker:0, code: -1, on: false, x: 0, y: 0 });
+    const pill = document.createElement('span'); pill.className = 'wait-badge'; pill.hidden = true;
+    bubble.className='ex-bubble'; bubble.hidden=true; d.append(name,pill,bubble);
+    POOL.push({ d, name, bubble, pill, game: '', nextGame: '', score: 0, same: false,
+      sticker:0, code: -1, show: false, on: false, x: 0, y: 0 });
   }
 }
 // i번째 이름표를 (x,y,z) 위에 놓는다. vp: 열 우선 뷰·투영 행렬
 let visibleStickers=0;
-export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0) {
-  if (i===0) visibleStickers=0;
+export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, wait = '') {
+  if (!i) { visibleStickers = waitCount = 0; myWait = wait; }
   const L = POOL[i]; if (!L) return;
+  L.nextGame = '';
   const dx = x - cx, dy = y - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
   const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-  let show = (code > 0 || ex>0) && w > 0.1 && d2 < 900;
+  const hasName = code > 0 || ex > 0;
+  let show = (hasName || waitTitles.has(wait)) && w > 0.1 && d2 < 900;
   if (show) {
     const sx = ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * 0.5 + 0.5) * innerWidth;
     const sy = (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w * 0.5) * innerHeight;
     show = sx > -100 && sx < innerWidth + 100 && sy > -30 && sy < innerHeight + 30;
+    if (wait && waitTitles.has(wait) && sx >= 0 && sx <= innerWidth && sy > 20 && sy < innerHeight + 30) {
+      if (i) selectWait(L, wait, d2);
+      else L.nextGame = wait;
+    }
     if (show && (Math.abs(sx - L.x) > 0.4 || Math.abs(sy - L.y) > 0.4)) {
       L.x = sx; L.y = sy; L.d.style.transform = `translate(-50%,-100%) translate(${sx | 0}px,${sy | 0}px)`;
     }
@@ -47,7 +91,7 @@ export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0) {
   if (show && (L.code !== code || L.school !== schoolId)) {
     L.code = code; L.school = schoolId;
     const badge = byId.get(schoolId)?.short;
-    L.name.textContent = (badge ? badge + ' · ' : '') + nickText(code);
+    L.name.textContent = (badge ? badge + (code > 0 ? ' · ' : '') : '') + nickText(code);
   }
   // 한 화면에 내 그림 + 친구 그림 6개까지. 외부 문자열은 넣지 않는다.
   const sticker=show && ex>=1 && ex<=6 && (!i || (d2<400 && visibleStickers<6)) ? ex : 0;
@@ -56,6 +100,22 @@ export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0) {
     L.sticker=sticker; L.bubble.hidden=!sticker;
     if(sticker) { L.bubble.innerHTML=icons[sticker-1]; L.bubble.setAttribute('aria-label',titles[sticker-1]); }
   }
-  if (show !== L.on) { L.on = show; L.d.style.display = show ? 'block' : 'none'; }
+  L.show = show && hasName;
 }
-export function hideLabelsFrom(i) { for (; i < POOL.length; i++) if (POOL[i].on) { POOL[i].on = false; POOL[i].d.style.display = 'none'; } }
+// 후보 선정이 끝난 뒤 한 번만 반영해, 밀려난 토끼의 이름·표현은 그대로 둔다.
+export function finishLabels(count) {
+  for (let i = 0; i < POOL.length; i++) {
+    const L = POOL[i];
+    const game = i < count ? L.nextGame : '';
+    const same = i > 0 && !!game && game === myWait;
+    if (game !== L.game) {
+      L.game = game;
+      L.pill.hidden = !game;
+      L.pill.dataset.game = game;
+      L.pill.textContent = waitTitles.get(game) || '';
+    }
+    if (same !== L.same) { L.same = same; L.pill.classList.toggle('same', same); }
+    const show = i < count && (L.show || !!game);
+    if (show !== L.on) { L.on = show; L.d.style.display = show ? 'block' : 'none'; }
+  }
+}

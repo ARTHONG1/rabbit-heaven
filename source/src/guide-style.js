@@ -19,6 +19,7 @@ export const guideCSS = `
 #guide button:disabled{opacity:.42}#guide :is(a,button):focus-visible{outline:3px solid #fff;outline-offset:3px}
 #guide .gold,#guide [aria-pressed=true]{background:linear-gradient(#ffe99c,#ffc451);border-color:#fff2aa;color:var(--ink);box-shadow:0 3px #a85938}
 #guide .intro{margin:8px 0;color:var(--mint)}#guide .level{color:var(--gold);white-space:nowrap}
+#guide summary{cursor:pointer;line-height:44px}#guide details article{text-align:left}
 #guide .shelf{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0 4px}
 #guide .entry{display:flex;align-items:center;gap:10px;padding:14px 10px;text-align:left;color:var(--ink);background:linear-gradient(145deg,#ffffff88,transparent),var(--card,#d4c6ff);border:2px solid white;box-shadow:0 4px #8171aa,0 7px #211938}
 #guide .entry:nth-child(1){--card:#ffbb9c}#guide .entry:nth-child(2){--card:#80f4d1}#guide .entry:nth-child(3){--card:#ffda75}

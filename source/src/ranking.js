@@ -51,7 +51,7 @@ export async function loadRanking() {
   try { return await reading; } finally { reading = null; }
 }
 
-// 랭킹 대결을 신청·수락할 때만 인증한다. 토큰은 메모리에서만 사용한다.
+// 학교 대항전이 매칭됐을 때만 인증한다. 토큰은 메모리에서만 사용한다.
 let session, signing, authRetry = 0;
 export async function prepareRank() {
   if (!school.public || Date.now() < authRetry) return '';
@@ -91,7 +91,7 @@ async function hash(value) { return hex(await crypto.subtle.digest('SHA-256',new
 export async function reportWin({match, kind, me, op, mySchool, opSchool, win}) {
   try {
     if (typeof win !== 'boolean' || me === op || !school.public || school.id !== mySchool || mySchool === opSchool ||
-        !byId.has(opSchool) || !['omok','point','gugu','rps'].includes(kind) || !/^[a-f0-9-]{36}$/.test(match) ||
+        !byId.has(opSchool) || !['omok','point','gugu','rps','memory'].includes(kind) || !/^[a-f0-9-]{36}$/.test(match) ||
         !/^[a-zA-Z0-9]{20,40}$/.test(op) || me !== session?.uid || me !== await prepareRank()) return false;
     const winner = win ? me : op, other = win ? op : me;
     const s = 's'+(win ? mySchool : opSchool), o = 's'+(win ? opSchool : mySchool);

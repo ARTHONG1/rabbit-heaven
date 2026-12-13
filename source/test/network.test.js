@@ -105,3 +105,17 @@ test('backpressure skips movement; retries are spread and game-out cancels them'
   for(const c of sim.clients) c.netStop();
   assert.equal(sim.timers.size,0);
 });
+
+test('idle selection and cancellation use the existing position broadcast', async t => {
+  const sim=simulate(t);
+  sim.player.speed=0;
+  await sim.enter(2); sim.run(3200);
+  const [a,b]=sim.clients, friend=b.REMOTE.find(r=>r.alive && r.id===a.NET.id);
+  const nick=friend.nick;
+  assert.equal(friend.wait,'');
+  a.NET.wait='memory'; sim.run(200);
+  assert.equal(friend.wait,'memory'); assert.equal(friend.nick,nick);
+  assert.equal(sim.run(4000),4);
+  a.NET.wait=''; sim.run(200);
+  assert.equal(friend.wait,''); assert.equal(friend.nick,nick);
+});
