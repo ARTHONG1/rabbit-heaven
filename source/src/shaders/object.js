@@ -90,6 +90,18 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
   let fine = .12*(vnoise(f)-.5)*(1.0-smoothstep(2.0,5.5,dist));
   return .14*wave*(1.0-smoothstep(4.0,10.0,dist)) + fine;
 }
+// 털의 로컬 좌표에 별을 고정하고, 각 별의 밝기만 서로 다른 주기로 바꾼다.
+fn goldStars(p: vec3f, t: f32) -> vec3f {
+  let uv = (p.xy + p.z*vec2f(.53,-.37))*11.0;
+  let cell = floor(uv);
+  let jitter = vec2f(hash12(cell),hash12(cell+13.7));
+  let d = abs(fract(uv)-.5-(jitter-.5)*.42);
+  let phase = hash12(cell+4.1);
+  let pulse = .5+.5*sin(t*(3.4+2.3*jitter.x)+phase*2.0*PI);
+  let star = 1.0-smoothstep(.04,.32,max(d.x,d.y)+5.0*min(d.x,d.y));
+  let halo = 1.0-smoothstep(.01,.23,length(d));
+  return pulse*pulse*(vec3f(8.0,6.0,3.1)*star + vec3f(1.7,.8,.12)*halo*halo);
+}
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   var n = normalize(i.n);
   if (!ff && i.mat != 6u && i.mat < 14u) { n = -n; }
@@ -159,6 +171,9 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
       let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
       emit += sqrt(alb)*vec3f(.065,.06,.055)*rim;
       emit += vec3f(1.0,.64,.22)*i.glow*(.13+1.65*rim);
+      if (i.glow > .95) {
+        emit += vec3f(1.0,.55,.12)*(.18+1.8*rim) + goldStars(lp,F.cam.w);
+      }
       // 부드러운 보조광: 유배지에서도 얼굴과 가슴의 볼륨은 읽히게 한다.
       if (REALM > .5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
     }

@@ -56,6 +56,7 @@ void main(){
     if(seed<=-1024.) glow=float((floatBitsToInt(-seed)>>23)-137)*.1;
     int look=seed<=-1024. ? bits>>17 : int(seed);
     if(mat==6 || (mat>=14 && mat<=16)){
+      local=p.xy+p.z*vec2(.53,-.37);
       vec3 base=coats[look&7]*(1.+vec3(.08,-.03,-.13)*c.b);
       c=c.r*mix(base,mat==15 ? vec3(.92,.34,.28) : vec3(.94,.87,.76),c.g);
     }else if(mat==10){
@@ -92,6 +93,21 @@ flat in float glow;
 uniform vec3 player;
 uniform bool preview;
 out vec4 color;
+// WebGPU의 goldStars와 같은 털 좌표와 점멸 주기.
+float starHash(vec2 p){
+  vec2 q=fract(p*vec2(123.34,456.21));
+  q+=dot(q,q+45.32);
+  return fract(q.x*q.y);
+}
+vec3 goldStars(vec2 uv,float t){
+  uv*=11.;
+  vec2 cell=floor(uv), jitter=vec2(starHash(cell),starHash(cell+13.7));
+  vec2 d=abs(fract(uv)-.5-(jitter-.5)*.42);
+  float pulse=.5+.5*sin(t*(3.4+2.3*jitter.x)+starHash(cell+4.1)*6.283185);
+  float star=1.-smoothstep(.04,.32,max(d.x,d.y)+5.*min(d.x,d.y));
+  float halo=1.-smoothstep(.01,.23,length(d));
+  return pulse*pulse*(vec3(8.,6.,3.1)*star+vec3(1.7,.8,.12)*halo*halo);
+}
 void main(){
   if(mat==13){
     vec2 uv=vec2(world.x+world.z,world.y)*3.;
@@ -139,7 +155,10 @@ void main(){
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
   }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
     c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
-    if(mat==6 || (mat>=14 && mat<=16)) c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
+    if(mat==6 || (mat>=14 && mat<=16)){
+      c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
+      if(glow>.95) c+=vec3(1.,.55,.12)*(.16+1.1*rim*rim*rim)+goldStars(local,eye.w);
+    }
   }else if(mat==7 || mat==11){
     c+=vec3(.44)*pow(max(0.,dot(reflect(-sun.xyz,n),v)),24.);
     if(mat==11 && realm==2) c+=vec3(.095,.23,.22);

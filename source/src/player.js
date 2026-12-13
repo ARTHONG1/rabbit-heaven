@@ -1,5 +1,5 @@
 // 토끼 플레이어: 입력, 이동, 충돌, 깡충 애니메이션, 3인칭 카메라
-import { loadLevel, multiplier, rabbitScale, hopRate } from './growth.js';
+import { loadLevel, RUN_SPEED, multiplier, rabbitScale, hopRate } from './growth.js';
 import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
@@ -75,28 +75,7 @@ let g0 = 0;
 const GY = (x, z) => (CUR.W.floorAt ? CUR.W.floorAt(x, z, P.y) : CUR.W.groundY(x, z));
 // 이동 가능: 낭떠러지로는 내려가고, 0.45m 이하 턱은 넘고, 공중에선 토끼 높이 기준(점프로 넘기)
 function ok(x, z) { if (blocked(x, z) || (CUR.W.rail && CUR.W.rail(x, z, P.y, P.x, P.z))) return false; const g = GY(x, z), b = Math.max(g0, P.y); return g < g0 - 2 || g - b < 0.45 || (g - g0) / Math.max(1e-3, Math.hypot(x - P.x, z - P.z)) < 1.1; }
-export function updatePlayer(dt) {
-  if (CAM.free) return;
-  const stick=Math.hypot(touch.x,touch.z);
-  let ix=stick>.16?touch.x:0, iz=stick>.16?touch.z:0;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) iz -= 1;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
-  const run = stick>.83 || keys.has('ShiftLeft') || keys.has('ShiftRight');
-  if (paused()) { ix = 0; iz = 0; } // 게임 창이 열려 있으면 멈춤
-  const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
-  let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
-  const ml = Math.hypot(mx, mz);
-  const target = ml > 0 ? (run ? 7.5 : 3.6) * multiplier(P.level) : 0;
-  if (ml > 0) {
-    mx /= ml; mz /= ml;
-    const want = Math.atan2(mx, mz);
-    let d = want - P.ry; d = Math.atan2(Math.sin(d), Math.cos(d));
-    P.ry += d * Math.min(1, dt * 10);
-  }
-  P.speed += (target - P.speed) * Math.min(1, dt * 8);
-  const vx = Math.sin(P.ry) * P.speed, vz = Math.cos(P.ry) * P.speed;
+function moveHorizontal(vx, vz, dt) {
   let nx = P.x + vx * dt, nz = P.z + vz * dt;
   // 경사 제한 + 막힌 곳: 축별 미끄러짐
   g0 = GY(P.x, P.z);
@@ -110,6 +89,34 @@ export function updatePlayer(dt) {
     if (d < rr && d > 1e-4) { nx = o[0] + (dx / d) * rr; nz = o[1] + (dz / d) * rr; }
   }
   P.x = nx; P.z = nz;
+}
+export function updatePlayer(dt) {
+  if (CAM.free) return;
+  const stick=Math.hypot(touch.x,touch.z);
+  let ix=stick>.16?touch.x:0, iz=stick>.16?touch.z:0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) iz -= 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+  const run = stick>.83 || keys.has('ShiftLeft') || keys.has('ShiftRight');
+  if (paused()) { ix = 0; iz = 0; } // 게임 창이 열려 있으면 멈춤
+  const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
+  let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
+  const ml = Math.hypot(mx, mz);
+  const target = ml > 0 ? (run ? RUN_SPEED : 3.6) * multiplier(P.level) : 0;
+  if (ml > 0) {
+    mx /= ml; mz /= ml;
+    const want = Math.atan2(mx, mz);
+    let d = want - P.ry; d = Math.atan2(Math.sin(d), Math.cos(d));
+    P.ry += d * Math.min(1, dt * 10);
+  }
+  // 입력을 놓았을 때 고단계 토끼가 여러 미터 밀려나지 않게 한다.
+  const response = target ? 8 : 8 * Math.sqrt(multiplier(P.level));
+  P.speed += (target - P.speed) * Math.min(1, dt * response);
+  const vx = Math.sin(P.ry) * P.speed, vz = Math.cos(P.ry) * P.speed;
+  // 한 번의 이동 판정을 기본 달리기 0.05초 거리 이내로 제한한다.
+  const steps = Math.max(1, Math.ceil(P.speed * dt / (RUN_SPEED * .05)));
+  for (let i = 0; i < steps; i++) moveHorizontal(vx, vz, dt / steps);
   // 점프/중력
   const gy = GY(P.x, P.z);
   // 아주 짧은 탭도 다음 프레임에 한 번은 받는다.
@@ -239,9 +246,11 @@ export function updateCamera(dt) {
   if (CAM.free) return;
   // 가까이 볼 때 얼굴에 시선을 맞추고, 기본 탐험 시야는 유지한다.
   const close=Math.max(0,(DEFAULT_DIST-CAM.dist)/(DEFAULT_DIST-CLOSE_DIST));
-  // 기본 거리에서는 커진 모습이 보이게 하고, 최대 확대 때만 몸 전체를 따라 물러난다.
-  const scale=multiplier(P.level), dist=CAM.dist*(1+(scale-1)*(.3+.7*close));
-  const tx = P.x, ty = P.y + scale*(1.3 + close*(.895*(.9+.1*(LOOK>>6))-1.3)), tz = P.z;
+  // 기본 구도에 성장분만 더해 커진 모습이 보이면서 확대 방향도 유지한다.
+  const base = rabbitScale(LOOK, 0), extra = rabbitScale(LOOK, P.level) - base;
+  const dist = CAM.dist + extra * (2.3 + .35 * close);
+  const height = 1.3 + close * (.895 * base - 1.3) + extra * (1 - .105 * close);
+  const tx = P.x, ty = P.y + height, tz = P.z;
   const cp = Math.cos(CAM.pitch);
   let x = tx + Math.sin(CAM.yaw) * cp * dist, z = tz + Math.cos(CAM.yaw) * cp * dist;
   let y = ty + Math.sin(CAM.pitch) * dist;

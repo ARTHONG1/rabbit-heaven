@@ -2,7 +2,9 @@
 const KEY = 'rabbit-heaven-growth';
 export const MAX_LEVEL = 10;
 export const validLevel = n => Number.isInteger(n) && n >= 0 && n <= MAX_LEVEL;
-export const multiplier = level => 1 + level / 10;
+export const multiplier = level => 1 + .5 * level;
+export const RUN_SPEED = 7.5;
+export const MAX_SPEED = RUN_SPEED * multiplier(MAX_LEVEL);
 export const rabbitScale = (look,level) => (.9 + .1 * (look >> 6)) * multiplier(level);
 // 커질수록 한 걸음도 길어진다. 발놀림은 기본 속도를 따른다.
 export const hopRate = (speed, level) => speed > .2 ? 1.48 + speed / multiplier(level) * .23 : 0;

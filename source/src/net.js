@@ -1,4 +1,4 @@
-import { validLevel, hopRate } from './growth.js';
+import { validLevel, hopRate, MAX_SPEED } from './growth.js';
 import { byId } from './schools.js';
 import { school } from './ranking.js';
 // 다른 접속자 토끼 동기화: 공개 MQTT(WebSocket) 중계, 가입·서버 불필요
@@ -134,7 +134,7 @@ function onPacket(t, body) {
       return;
     }
     const x = dv.getFloat32(4, true), y = dv.getFloat32(8, true), z = dv.getFloat32(12, true), ry = dv.getFloat32(16, true), sp = dv.getFloat32(20, true);
-    if (!(Math.abs(x) < 400 && Math.abs(y) < 400 && Math.abs(z) < 400 && Math.abs(ry) < 1e4 && sp >= 0 && sp < 20)) return;
+    if (!(Math.abs(x) < 400 && Math.abs(y) < 400 && Math.abs(z) < 400 && Math.abs(ry) < 1e4 && sp >= 0 && sp <= MAX_SPEED)) return;
     if (!joined) ahead.delete(id); // 먼저 입장한 토끼를 두 번 세지 않는다.
     let r = null, free = null, old = null;
     for (const q of REMOTE) { if (q.alive && q.id === id) { r = q; break; } if (!q.alive && !free) free = q; if (!old || q.seen < old.seen) old = q; }

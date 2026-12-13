@@ -91,7 +91,7 @@ export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, w
   const dx = x - cx, dy = y - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
   const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
   const hasName = code > 0 || ex > 0 || level > 0;
-  let show = (hasName || waitTitles.has(wait)) && w > 0.1 && d2 < 900;
+  let show = (hasName || waitTitles.has(wait)) && w > 0.1 && (!i || d2 < 900);
   if (show) {
     const sx = ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * 0.5 + 0.5) * innerWidth;
     const sy = (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w * 0.5) * innerHeight;
