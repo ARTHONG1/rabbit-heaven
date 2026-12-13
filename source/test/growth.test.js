@@ -45,7 +45,7 @@ test('invalid levels cannot change scale; optional storage survives reload and f
   assert.equal(loadLevel(),0); applyResult(p,false); assert.equal(p.level,0);
 });
 
-test('max sprint moves 2.25m per slow frame without skipping a small obstacle', async t => {
+async function flatWorld(t) {
   const globals = {location:{hostname:'localhost',search:'?solo'}, matchMedia:()=>({matches:false})};
   for (const [key,value] of Object.entries(globals)) {
     const original = Object.getOwnPropertyDescriptor(globalThis,key);
@@ -57,6 +57,45 @@ test('max sprint moves 2.25m per slow frame without skipping a small obstacle', 
   const world = CUR.W;
   t.after(()=>{ CUR.W=world; });
   CUR.W={groundY:()=>0, FLOOR_Y:0, onBridge:()=>-1, blocked:()=>false, OBSTACLES:[]};
+  const initial = {...P};
+  t.after(()=>{ Object.assign(P,initial); touch.z=0; touch.tap=false; });
+  return {P,touch,updatePlayer,CUR};
+}
+
+test('jump height tracks size at every level without extending airtime', async t => {
+  const {P,touch,updatePlayer,CUR} = await flatWorld(t);
+  for (const indoors of [false,true]) {
+    CUR.W.INDOORS=indoors;
+    for (const fps of [20,60,120]) {
+      let basePeak, baseFrames;
+      for (let level=0;level<=10;level++) {
+        P.level=level;
+        touch.tap=true;
+        let peak=0, frames=0;
+        do {
+          updatePlayer(1/fps);
+          peak=Math.max(peak,P.y);
+          frames++;
+        } while (!P.ground && frames<fps);
+        assert.ok(P.ground && P.y===0 && P.vy===0);
+        if (!level) {
+          assert.ok(peak>.84 && peak<1.02);
+          basePeak=peak; baseFrames=frames;
+        }
+        const size=rabbitScale(0,level,indoors)/rabbitScale(0,0,indoors);
+        assert.ok(Math.abs(peak/basePeak-size)<1e-8);
+        assert.equal(frames,baseFrames);
+      }
+    }
+  }
+  // 점프가 끝난 다음 턱에서 내려설 때 성장 배율이 중력에 남지 않는다.
+  P.y=1;
+  updatePlayer(.05);
+  assert.equal(P.vy,-19*.05);
+});
+
+test('max sprint moves 2.25m per slow frame without skipping a small obstacle', async t => {
+  const {P,touch,updatePlayer,CUR} = await flatWorld(t);
   Object.assign(P,{level:10,speed:45,x:0,y:0,z:0,ry:Math.PI});
   touch.z=1;
   updatePlayer(.05);

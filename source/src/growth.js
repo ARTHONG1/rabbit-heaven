@@ -1,8 +1,8 @@
-// 최종 승리마다 한 단계, 패배하면 연승 혜택 초기화. 배율은 기본 크기·속도 기준으로 더한다.
+// 최종 승리마다 한 단계, 패배하면 연승 혜택 초기화. 배율은 기본 크기·속도·점프 높이 기준으로 더한다.
 const KEY = 'rabbit-heaven-growth';
 export const MAX_LEVEL = 10;
 export const validLevel = n => Number.isInteger(n) && n >= 0 && n <= MAX_LEVEL;
-// 실내 통로에 맞춰 보폭과 몸집만 조정한다. 실제 왕관·발광 단계는 그대로다.
+// 실내 통로에 맞춰 몸집과 이동 속도, 점프 높이를 조정한다. 실제 왕관·발광 단계는 그대로다.
 export const multiplier = (level, indoors = false) => 1 + (indoors ? .1 : .5) * level;
 export const RUN_SPEED = 7.5;
 export const MAX_SPEED = RUN_SPEED * multiplier(MAX_LEVEL);

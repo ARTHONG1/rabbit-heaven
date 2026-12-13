@@ -8,7 +8,7 @@ import { MAXR } from './net.js';
 
 const keys = new Set();
 const indoors = () => !!CUR.W.INDOORS;
-export const P = { level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
+export const P = { level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, jumpScale: 1, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false, tap:false };
 const fingers = new Map();
 export function clearInput() {
@@ -122,8 +122,16 @@ export function updatePlayer(dt) {
   const gy = GY(P.x, P.z);
   // 아주 짧은 탭도 다음 프레임에 한 번은 받는다.
   const jump = touch.tap || touch.jump || keys.has('Space'); touch.tap=false;
-  if (P.ground && jump && !paused()) { P.vy = 6.2; P.ground = false; }
-  P.vy -= 19 * dt; P.y += P.vy * dt;
+  // 이륙할 때의 성장 배율로 초속과 중력을 함께 키워 체공 시간은 유지한다.
+  if (P.ground) {
+    P.jumpScale = 1; // 점프 없이 턱에서 내려갈 때는 기본 중력
+    if (jump && !paused()) {
+      P.jumpScale = multiplier(P.level, indoors());
+      P.vy = 6.2 * P.jumpScale;
+      P.ground = false;
+    }
+  }
+  P.vy -= 19 * P.jumpScale * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
   else P.ground = false;
