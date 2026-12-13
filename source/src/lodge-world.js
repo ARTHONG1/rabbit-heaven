@@ -1,4 +1,5 @@
 // 생활동. 가구의 배치와 충돌을 같은 평면도에서 가져온다. 유리도 바닥 높이는 0.
+import { furnitureFloor } from './furniture-floor.js';
 export const INDOORS=true;
 export const NAME = 'lodge', WORLD = 24, FLOOR_Y = 0, SEA_Y = -100, CLOUD_Y = -100;
 export const WATER_Y = -200, UNDER_Y = -120, GRASS_MIN = 1e9;
@@ -15,7 +16,7 @@ export function height(x,z) {
   const {start,width,tread,rise,count}=ENTRY;
   return Math.abs(x)<=width/2 ? Math.min(count,Math.max(0,1+Math.floor((z-start)/tread+1e-9)))*rise : 0;
 }
-export const heightExact = height, groundY = height, floorAt = height;
+export const heightExact = height, groundY = height;
 export const land = (x, z) => Math.abs(x) <= 18 && Math.abs(z) <= 21 ? 1 : 0;
 export const onBridge = () => -1, pathDist = () => 99, surfaceMask = () => [1, 0, 0, 0];
 export function fx() {}
@@ -75,8 +76,13 @@ function touches(x, y, z, pad) {
   }
   return false;
 }
-export function blocked(x, z) {
-  return Math.abs(x) > 17.25 || Math.abs(z) > 20.25 || touches(x, 0, z, .45);
+const furniture = furnitureFloor(PLAN, {
+  bed:1.43, sofa:1.24, bench:1.1, seat:1, chair:1.12, stool:1.12,
+  coffee:1, table:1.6, island:1.6
+},height,.45);
+export const floorAt = furniture.floorAt;
+export function blocked(x, z, feet) {
+  return Math.abs(x) > 17.25 || Math.abs(z) > 20.25 || furniture.blocked(x,z,feet);
 }
 export function cameraBlocked(x, y, z) {
   return Math.abs(x) > 17.6 || Math.abs(z) > 20.65 || y > 9.35 || y < height(x,z)+.15 || touches(x, y, z, .22);

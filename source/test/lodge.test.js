@@ -136,14 +136,41 @@ test('entry steps match the floor, the railings stop sideways falls and the enti
   }
 });
 
-test('indoor jump uses the original impulse and does not mount furniture',async()=>{
+test('walk into a solid edge, jump onto rotated beds and sofas, then step off',async()=>{
   globalThis.matchMedia=()=>({matches:false}); globalThis.location={hostname:'localhost',search:'?solo'};
   const {P,CAM,touch,updatePlayer}=await import('../src/player.js');
-  const {CUR}=await import('../src/realm.js'); CUR.W=lodge;
-  Object.assign(P,{x:6.35,y:0,z:-14.6,level:0,ground:true,vy:0,ry:Math.PI,speed:0});
-  CAM.yaw=0;touch.z=.6;touch.tap=true;
-  let peak=0;
-  for(let i=0;i<60;i++) {updatePlayer(1/60);peak=Math.max(peak,P.y);}
-  touch.z=0;
-  assert.ok(peak>.93 && peak<1.03);assert.ok(P.z>-15.56 && P.ground && P.y===0);
+  const {CUR}=await import('../src/realm.js');
+  const block=await import('../src/block-world.js');
+  const targets={bed:1.43,cot:.86,sofa:1.24,bench:1.1,board:1.32};
+  for(const world of [lodge,block]) {
+    CUR.W=world;
+    for(const [name,x,z,a,,d] of world.PLAN) {
+      if(!(name in targets)) continue;
+      for(const fps of [20,60,120]) {
+        const run=()=>{for(let i=0;i<fps;i++) updatePlayer(1/fps);};
+        const r=d/2+1;
+        Object.assign(P,{x:x+r*Math.sin(a),y:0,z:z+r*Math.cos(a),level:0,ground:true,vy:0,ry:a+Math.PI,speed:0});
+        CAM.yaw=a;touch.z=.6;run();
+        assert.ok(P.ground && P.y===0 && Math.hypot(P.x-x,P.z-z)>d/2);
+        touch.tap=true;
+        for(let i=0;i<fps;i++) {
+          updatePlayer(1/fps);
+          if(P.ground) touch.z=0;
+        }
+        assert.ok(P.ground && P.y===targets[name],`${name} ${fps}fps: ${P.y}`);
+        CAM.yaw=a+Math.PI; P.ry=a; touch.z=.6;run();
+        assert.ok(P.ground && P.y===0,`step off ${name} ${fps}fps`);
+        touch.z=0;
+      }
+    }
+  }
+});
+
+test('walls, headboards, backs and tall fixtures remain solid above the seats',async()=>{
+  const block=await import('../src/block-world.js');
+  for(const [x,z] of [[6.35,-20.2],[-10,-12],[1.1,-20],[18,0]]) assert.ok(lodge.blocked(x,z,4));
+  assert.ok(block.blocked(10,0,4) && block.blocked(8.98,0,4));
+  assert.equal(lodge.floorAt(-12,5.8),1.6);
+  assert.ok(lodge.blocked(-12,5.8,1.59) && !lodge.blocked(-12,5.8,1.6));
+  assert.ok(lodge.blocked(-10,-11,1.23) && !lodge.blocked(-10,-11,1.24));
 });

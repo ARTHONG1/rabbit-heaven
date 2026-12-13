@@ -1,4 +1,5 @@
 // 지옥도 안의 감옥동. 강등 시 보내는 유배지와 별개다.
+import { furnitureFloor } from './furniture-floor.js';
 export const INDOORS=true;
 export const NAME='block', WORLD=52, FLOOR_Y=0, SEA_Y=-100, CLOUD_Y=-100;
 export const WATER_Y=-200, UNDER_Y=-120, GRASS_MIN=1e9;
@@ -8,7 +9,7 @@ export const PORTAL={x:0,z:10,ry:Math.PI};
 export const ISLANDS=[[0,0,RADIUS,RADIUS],[0,-22,HALL,13],[0,DUEL,7,7]], OBSTACLES=[], LANDMARKS={};
 export const HF={half:WORLD,res:WORLD*2,n:2}, HGRID=new Float32Array(4);
 export function bakeHeights() { HGRID.fill(0); }
-export const height=()=>0, heightExact=height, groundY=height, floorAt=height;
+export const height=()=>0, heightExact=height, groundY=height;
 export const onBridge=()=>-1, pathDist=()=>99, surfaceMask=()=>[1,0,0,0];
 export function fx() {}
 
@@ -38,5 +39,7 @@ function touches(x,y,z,pad) {
     return u*u+v*v<pad*pad;
   });
 }
-export const blocked=(x,z)=>touches(x,0,z,.46);
+const furniture=furnitureFloor(PLAN,{cot:.86,chair:1,board:1.32},height,.46);
+export const floorAt=furniture.floorAt;
+export const blocked=(x,z,feet)=>!inside(x,0,z,.46) || furniture.blocked(x,z,feet);
 export const cameraBlocked=(x,y,z)=>y<.15 || touches(x,y,z,.23);

@@ -68,7 +68,7 @@ export const isDown = (c) => keys.has(c);
 function blocked(x, z) {
   if (Math.abs(x) > 168 || Math.abs(z) > 168) return true;
   if (CUR.W.onBridge(x, z) >= 0) return false;
-  return CUR.W.blocked(x, z); // 세계별 금지 구역 (천국: 연못 깊은 곳)
+  return CUR.W.blocked(x, z, P.y); // 세계별 금지 구역 (천국: 연못 깊은 곳)
 }
 
 let g0 = 0;
@@ -80,7 +80,19 @@ function moveHorizontal(vx, vz, dt) {
   let nx = P.x + vx * dt, nz = P.z + vz * dt;
   // 경사 제한 + 막힌 곳: 축별 미끄러짐
   g0 = GY(P.x, P.z);
-  if (!ok(nx, nz)) { if (ok(nx, P.z)) nz = P.z; else if (ok(P.x, nz)) nx = P.x; else { nx = P.x; nz = P.z; } }
+  if (!ok(nx, nz)) {
+    // 점프 정점 부근에서 가구 턱에 앞발이 닿으면 한 번만 몸을 끌어올린다.
+    // 바닥에서 걷거나 단순히 떨어질 때는 발동하지 않는다.
+    if (indoors() && P.canClimb && Math.abs(P.vy)<=2.5) {
+      const gap=GY(nx,nz)-P.y;
+      if (gap>0 && gap<=.6) {
+        const gravity=19*P.jumpScale;
+        P.vy=Math.max(P.vy, Math.sqrt(2*gravity*gap)+gravity*.03);
+        P.canClimb=false;
+      }
+    }
+    if (ok(nx, P.z)) nz = P.z; else if (ok(P.x, nz)) nx = P.x; else { nx = P.x; nz = P.z; }
+  }
   // 원기둥 장애물 밀어내기
   const pr = 0.45;
   for (let oi = 0; oi < CUR.W.OBSTACLES.length; oi++) { const o = CUR.W.OBSTACLES[oi];
@@ -124,15 +136,17 @@ export function updatePlayer(dt) {
   const jump = touch.tap || touch.jump || keys.has('Space'); touch.tap=false;
   // 이륙할 때의 성장 배율로 초속과 중력을 함께 키워 체공 시간은 유지한다.
   if (P.ground) {
+    P.canClimb = false;
     P.jumpScale = 1; // 점프 없이 턱에서 내려갈 때는 기본 중력
     if (jump && !paused()) {
+      P.canClimb = indoors();
       P.jumpScale = multiplier(P.level, indoors());
       P.vy = 6.2 * P.jumpScale;
       P.ground = false;
     }
   }
   P.vy -= 19 * P.jumpScale * dt; P.y += P.vy * dt;
-  if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
+  if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; P.canClimb = false; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
   else P.ground = false;
   // 구름바다(천국)·용암(지옥)으로 떨어지면 세계의 복귀 지점으로
