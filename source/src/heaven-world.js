@@ -10,7 +10,7 @@ export const OBS = { x: 34, z: -132, y: 0 };            // 관측소 (y는 아�
 export const MEADOW = { x: 58, z: -46, r: 26 };
 export const BRIDGE = { x: -62, z0: -1, z1: -51, rise: 4.2, w: 3.2 };
 
-export const LODGE_GATE = { x: -10, z: 40, ry: 0 };
+export const LODGE_GATE = { x: -61, z: -109, ry: 0 };
 
 // 산책로: 제어점 [x, z]
 export const PATHS = [
@@ -24,8 +24,6 @@ export const PATHS = [
   [[17, -12], [30, -24], [42, -36], [58, -46], [66, -66], [58, -92], [46, -114], [38, -126]],
   // 꽃밭 ↔ 광장 동쪽 집들
   [[21, 4], [36, 6], [50, -6], [58, -20], [58, -46]],
-  // 토끼굴 앞 갈림길 → 달 산장
-  [[2, 60], [-5, 53], [-9, 47], [LODGE_GATE.x, LODGE_GATE.z]],
 ];
 
 // 경로 위 점들 (조밀하게 리샘플)
@@ -89,6 +87,7 @@ export const CLOUD_Y = -14, UNDER_Y = -34;
 export const ISLANDS = [
   [0, 28, 50, 56], [40, 4, 22, 20], [-62, -26, 44, 38], [58, -46, 36, 34],
   [-34, -94, 26, 22], [62, -96, 20, 20], [34, -132, 32, 30], [-6, -118, 14, 12],
+  [LODGE_GATE.x, LODGE_GATE.z, 20, 19], // 숲섬과 맞닿는 외곽 언덕
 ];
 // 섬 마스크 0..1 (가장자리는 노이즈로 들쭉날쭉) + 길(구름 위 오솔길)
 export function land(x, z) {
@@ -149,6 +148,11 @@ export function heightExact(x, z) {
   // 굴 바닥: 터널 안을 평평하게 파냄
   const inZ = smooth(BURROW.z - 3, BURROW.z, z) * smooth(BURROW.z + 16, BURROW.z + 14, z);
   h = mix(h, BURROW_Y, smooth(3.4, 2.4, Math.abs(x - BURROW.x)) * inZ);
+  // 현관을 감싸는 능선. 숲길과 출발점에서 문을 가리되 점프 없이 넘을 수 있다.
+  const lx = x - LODGE_GATE.x, lz = z - LODGE_GATE.z;
+  const ridge = smooth(12, 1, Math.hypot(lx - 13, lz - 11));
+  const hill = smooth(12, 1, Math.hypot((lx - 5) * .85, lz - 16));
+  h += 7.4 * (hill + ridge * (1 - hill));
   h = mix(h, lodgeY, smooth(4, 0, terraceDist(x, z)));
   // 섬 가장자리: 절벽으로 뚝 떨어짐
   const L = land(x, z);

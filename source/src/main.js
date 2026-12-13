@@ -1,7 +1,7 @@
 import { initSchoolUI } from './school-ui.js';
 import { school } from './ranking.js';
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
-import { bootUI, initUI, arrival, updateGate, connection, notify } from './game-ui.js';
+import { bootUI, initUI, arrival, updateExit, connection, notify } from './game-ui.js';
 import { vistas, overlookCamera } from './overlook.js';
 import { initMagic, magicActive } from './magic.js';
 import { initGPU, device } from './gpu.js';
@@ -272,9 +272,7 @@ async function main() {
   };
 
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
-  // 명시적인 혼자 보기 링크만 생활동에서 시작한다.
-  const previewLodge = params.has('solo') && params.has('lodge');
-  await warp(previewLodge ? DW.NAME : start.W.NAME, true);
+  await warp(start.W.NAME, true);
   initSchoolUI();
   startNet();
   const frame = (now) => {
@@ -299,7 +297,7 @@ async function main() {
     else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
     const inside = CUR.W === DW;
-    if (inside || CUR.W === HW) updateGate(vp, inside ? DW.PORTAL : HW.LODGE_GATE, inside);
+    if (inside) updateExit(vp, DW.PORTAL);
     placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,inside), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);
     let ln = 1;
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;

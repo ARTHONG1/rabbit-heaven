@@ -12,7 +12,7 @@ const portrait = svg(`<path fill="hsl(${(LOOK>>3&7)*45+7} 80% 64%)" d="M15 46Q2 
 const worlds = {
   exile:['유배지','게임에서 이기거나 비밀 석판을 찾아보세요!',svg('<path fill="#afa5fe" d="M7 56V20L32 5l25 15v36z"/><path fill="#443780" d="M16 56V33a16 16 0 0132 0v23Z"/><path stroke="#e9dcff" stroke-width="5" d="M24 26v28m15-28v28M16 39h32"/><path d="M4 56h56" stroke-width="6"/>')],
   hell:['지옥도','한 번 더 이기면 천국도에 도착해요!',svg('<path fill="#ff7446" d="M29 3C52 10 39 31 53 21C76 65 7 74 7 36Q7 27 17 17Q16 31 24 30Q35 19 29 3Z"/><path fill="#ffe378" d="M35 30C14 48 25 58 33 58C45 58 45 46 35 30Z"/>')],
-  heaven:['천국도','토끼굴 앞 왼쪽 길을 따라 생활동에 가 보세요.',svg('<ellipse cx="32" cy="12" rx="21" ry="7" stroke="#ffdc67" stroke-width="6"/><path d="M15 55C0 55 -2 33 15 32C20 14 46 16 49 35C65 34 64 55 50 55Z" fill="#eeffff"/><path stroke="#8cd4ff" d="M13 47q5 3 10 1m16 0h7"/>')],
+  heaven:['천국도','구름 위 정원을 자유롭게 둘러보세요.',svg('<ellipse cx="32" cy="12" rx="21" ry="7" stroke="#ffdc67" stroke-width="6"/><path d="M15 55C0 55 -2 33 15 32C20 14 46 16 49 35C65 34 64 55 50 55Z" fill="#eeffff"/><path stroke="#8cd4ff" d="M13 47q5 3 10 1m16 0h7"/>')],
 };
 export const mathIcon = svg('<g transform="rotate(-11 32 32)"><rect x="10" y="4" width="44" height="56" rx="9" fill="#87ebce"/><rect x="16" y="10" width="32" height="14" rx="4" fill="#fff8d6"/><path d="M18 35h10m-5-5v10m14-5h9m-27 18 8-8m-8 0 8 8m10-6h9m-9 5h9" stroke-width="3.5"/></g>');
 const padIcon = svg('<path fill="#fff9ee" d="M5 43L10 23Q13 12 25 16Q32 19 39 16Q51 12 54 23L59 43Q61 57 50 53L39 43H25L14 53Q3 57 5 43Z"/><path d="M15 30h12m-6-6v12" stroke-width="5"/><circle cx="41" cy="33" r="4" fill="#69dfc6"/><circle cx="49" cy="26" r="4" fill="#ff8498"/>');
@@ -29,7 +29,6 @@ export function notify(t) {
 }
 const guide = `<dialog id="help" aria-label="모험 안내서"><form method="dialog">
   <h2>ACE 플랜 모험 안내서</h2><p>천국도에서 모험을 시작해요!<br>지면 지옥도, 유배지 순서로 내려가요.<br>이기면 한 단계 올라가거나 천국도에 남아요.<br>유배지에서 지면 게임 아웃!</p>
-  <p>토끼굴 앞 왼쪽 길 끝, 초승달 건물의 빛나는 고리로 들어가면 천국도 생활동이에요. 입구의 같은 고리로 정원에 돌아와요.<br>실내에서도 연승은 이어져요. 크기와 속도는 실내에서만 단계마다 10%씩 커져요.</p>
   <p>게임하기(E)에서 함께 하기나 혼자 하기를 골라요.<br>함께 하려면 같은 게임을 고른 친구 곁으로 가세요. 자동으로 매칭돼요!<br>가까운 친구에게 직접 대결을 신청할 수도 있어요. 초대는 기본으로 받아요. 게임하기에서 ‘초대 받기’를 끌 수 있어요.</p>
   <p class="touch-guide">왼쪽 원을 살짝 밀면 걷고, 끝까지 밀면 달려요.<br>달리면서 오른쪽 깡충을 눌러 뛰어보세요!<br>배경을 쓸어 둘러보고 두 손가락으로 확대해요.<br>가운데 조준점 버튼으로 시점을 되돌려요.<br>아래 책 버튼에서 게임 규칙을 배워요.</p>
   <dl>${[['WASD · 방향키','이동'],['Shift · Space','달리기 · 깡충'],['드래그 · 휠','시점 · 거리'],['E','게임하기'],['R','게임 도감'],['Esc','닫기 · 모험 안내서'],['Q','비밀 석판 살펴보기'],['Z · X','이모티콘 · 동작'],['V','아래 세계 내려다보기'],['1~6 · F','명소 보기 · 비행'],['0','내 토끼로 돌아오기'],['T · H','화질 변경 · 성능 표시']].map(([key,label])=>`<div><dt>${key}</dt><dd>${label}</dd></div>`).join('')}</dl>
@@ -141,17 +140,17 @@ export function arrival(id) {
   $('vista').hidden=!v;
   if(v) $('vista').querySelector('span').textContent=v.label+' 내려다보기';
 }
-// 문 위에 표지를 고정하고, 좁은 세로 화면에서는 가장자리에서 방향을 안내한다.
-export function updateGate(m, gate, inside) {
+// 생활동 안에서만 정원으로 돌아가는 문을 안내한다.
+export function updateExit(m, gate) {
   const sign=$('gate-sign'), {x,z}=gate;
   const y=CUR.W.groundY(x,z)+4.9, w=m[3]*x+m[7]*y+m[11]*z+m[15];
   const distance=Math.hypot(P.x-x,P.z-z);
-  sign.hidden=CAM.free || w<1 || distance>40 || (!inside && (P.z<z-1 || CAM.z<z)) || (inside && CAM.z>=z);
+  sign.hidden=CAM.free || w<1 || distance>40 || CAM.z>=z;
   if(sign.hidden) return;
   const u=(1+(m[0]*x+m[4]*y+m[8]*z+m[12])/w)*innerWidth/2;
   const v=(1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)*innerHeight/2;
   const left=Math.max(62,Math.min(innerWidth-62,u));
-  const text=(u<left?'← ':'')+(inside?'정원으로':'생활동')+(u>left?' →':'');
+  const text=(u<left?'← ':'')+'정원으로'+(u>left?' →':'');
   if(sign.textContent!==text) sign.textContent=text;
   sign.style.left=left+'px';
   sign.style.top=Math.min(innerHeight*.76, Math.max(innerHeight*.23, v-16))+'px';

@@ -7,19 +7,41 @@ import { buildWorld } from '../src/build-world.js';
 import { multiplier, rabbitScale, hopRate } from '../src/growth.js';
 import { vistas, overlookCamera } from '../src/overlook.js';
 
-test('the garden spawn has an unobstructed walk to the lodge portal', () => {
-  garden.bakeHeights(); buildWorld(.6);
+test('the hidden lodge is off the paths but reachable on foot in both directions', () => {
+  garden.bakeHeights();
   const a=garden.SPAWN, b=garden.LODGE_GATE;
-  let prev=garden.groundY(a.x,a.z);
-  for (let i=0;i<=100;i++) {
-    const x=a.x+(b.x-a.x)*i/100, z=a.z+(b.z-a.z)*i/100;
-    assert.ok(!garden.blocked(x,z));
-    assert.ok(garden.OBSTACLES.every(([u,v,r])=>Math.hypot(x-u,z-v)>r+.45));
-    const y=garden.groundY(x,z);
-    assert.ok(y-prev<.45); prev=y;
+  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>120);
+  assert.ok(garden.pathDist(b.x,b.z)>8 && garden.pathDist(-9,47)>8);
+  assert.ok(!garden.blocked(-10,40) && garden.blocked(b.x+5,b.z-3));
+  // Terrain alone should hide the lit entrance, even without trees.
+  for(const [x,z] of [[a.x,a.z],[-48,-82],[-40,-90]]) {
+    const eye=garden.groundY(x,z)+4, door=garden.height(b.x,b.z)+5;
+    let hidden=false;
+    for(let t=0;t<1;t+=.005) {
+      if(garden.height(x+(b.x-x)*t,z+(b.z-z)*t)>eye+(door-eye)*t) { hidden=true; break; }
+    }
+    assert.ok(hidden);
   }
-  assert.ok(garden.blocked(b.x+5,b.z-3));
-  assert.ok(!garden.blocked(b.x,b.z+8));
+  // Check a continuous walk via the plaza and bridge, including the outdoor return point.
+  const route=[[a.x,a.z],[5,44],[1,32],[0,21],[-9,9],[-13,-11],[-17,-12],[-30,-6],[-46,3],
+    [-58,4],[-61.25,0],[-61.25,-51],[-60,-62],[-48,-82],[-48,-88],[-53,-91],[-58,-95],
+    [b.x,b.z+8],[b.x,b.z]];
+  for (const quality of [.6,1]) {
+    garden.OBSTACLES.length=0;
+    buildWorld(quality);
+    let prev=garden.groundY(a.x,a.z);
+    for(let i=1;i<route.length;i++) {
+      const [x0,z0]=route[i-1], [x1,z1]=route[i];
+      const n=Math.ceil(4*Math.hypot(x1-x0,z1-z0));
+      for(let j=1;j<=n;j++) {
+        const x=x0+(x1-x0)*j/n, z=z0+(z1-z0)*j/n, y=garden.groundY(x,z);
+        assert.ok(garden.land(x,z)>.95 && (garden.onBridge(x,z)>=0 || !garden.blocked(x,z)));
+        assert.ok(garden.OBSTACLES.every(([u,v,r])=>Math.hypot(x-u,z-v)>r+.55));
+        assert.ok(Math.abs(y-prev)<.45);
+        prev=y;
+      }
+    }
+  }
 });
 
 test('the glass, lounge, dining, kitchen, open bed rows, treadmill and exit share walkable space', () => {
@@ -114,36 +136,14 @@ test('entry steps match the floor, the railings stop sideways falls and the enti
   }
 });
 
-test('jump onto every bed from the aisle, stay on it, then walk off at 20 and 60 fps', async t=>{
+test('indoor jump uses the original impulse and does not mount furniture',async()=>{
   globalThis.matchMedia=()=>({matches:false}); globalThis.location={hostname:'localhost',search:'?solo'};
-  const {P,CAM,updatePlayer,updateCamera,touch}=await import('../src/player.js');
-  const {CUR}=await import('../src/realm.js');
-  const prev=[{...P},{...CAM},{...touch},CUR.W];
-  t.after(()=>{Object.assign(P,prev[0]); Object.assign(CAM,prev[1]); Object.assign(touch,prev[2]); CUR.W=prev[3];});
-  CUR.W=lodge;
-  for(const fps of [20,60]) for(const [x,z,yaw] of lodge.BEDS) {
-    Object.assign(P,{x:x+3.6*Math.sin(yaw),z:z+3.6*Math.cos(yaw),ry:yaw+Math.PI,y:0,vy:0,ground:true,speed:0,level:0});
-    Object.assign(CAM,{yaw,pitch:.32,dist:5.5});
-    const tick=()=>{updatePlayer(1/fps);updateCamera(1/fps);assert.ok(!lodge.cameraBlocked(CAM.x,CAM.y,CAM.z));};
-    touch.z=.6;
-    for(let i=0;i<fps/2;i++) tick();
-    assert.equal(P.y,0);assert.equal(lodge.floorAt(P.x,P.z),0);
-    touch.tap=true;
-    let peak=0;
-    for(let i=0;i<fps*1.5;i++) {
-      if(i>=fps*.68) touch.z=0;
-      tick();peak=Math.max(peak,P.y);
-    }
-    assert.ok(peak>2.2 && peak<2.6); assert.ok(P.ground); assert.equal(P.y,1.43);
-    touch.z=-.6;
-    for(let i=0;i<fps*1.4;i++) tick();
-    assert.equal(P.y,0);assert.ok(P.ground);
-  }
-});
-
-test('landing heights follow cushions; railings, mirrors and walls stay solid mid-jump',()=>{
-  for(const [x,z,y] of [[-10,-11.5,1.24],[-10,-12.5,2.21],[-10.6,-6.75,1],[-12,5.8,1.6],[11.7,14.9,1.1],[9.95,2,1.12]]) {
-    assert.equal(lodge.floorAt(x,z),y);assert.ok(lodge.blocked(x,z,y-.01));assert.ok(!lodge.blocked(x,z,y));
-  }
-  for(const [x,z] of [[4.1,17.5],[-13.1,-20.2],[18,0],[0,21]]) assert.ok(lodge.blocked(x,z,4.6));
+  const {P,CAM,touch,updatePlayer}=await import('../src/player.js');
+  const {CUR}=await import('../src/realm.js'); CUR.W=lodge;
+  Object.assign(P,{x:6.35,y:0,z:-14.6,level:0,ground:true,vy:0,ry:Math.PI,speed:0});
+  CAM.yaw=0;touch.z=.6;touch.tap=true;
+  let peak=0;
+  for(let i=0;i<60;i++) {updatePlayer(1/60);peak=Math.max(peak,P.y);}
+  touch.z=0;
+  assert.ok(peak>.93 && peak<1.03);assert.ok(P.z>-15.56 && P.ground && P.y===0);
 });

@@ -17,7 +17,7 @@ export function buildWorld(quality = 1) {
   const obstacle = (x, z, r) => W.OBSTACLES.push([x, z, r]);
   const H = W.height;
   const L = W.LODGE_GATE;
-  const nearLodge = (x, z, pad) => Math.abs(x - L.x) < 8 + pad && z > L.z - 9 - pad && z < L.z + 6 + pad;
+  const nearLodge = (x, z, pad) => Math.abs(x - L.x) < 8 + pad && z > L.z - 9 - pad && z < L.z + 10 + pad;
   const free = (x, z, pad = 3) => !nearLodge(x, z, pad) && W.land(x, z) > 0.98 && W.land(x + pad, z) > 0.9 && W.land(x - pad, z) > 0.9 && W.land(x, z + pad) > 0.9 && W.land(x, z - pad) > 0.9 && W.pathDist(x, z) > pad && Math.hypot(x - W.PLAZA.x, z - W.PLAZA.z) > W.PLAZA.r + pad;
   const inPond = (x, z, k = 1.15) => Math.hypot((x - W.POND.x) / W.POND.rx, (z - W.POND.z) / W.POND.rz) < k;
   const nearObs = (x, z, d) => Math.hypot(x - W.OBS.x, z - W.OBS.z) < d || Math.hypot(x - W.PORTAL.x, z - W.PORTAL.z) < 9;
@@ -84,6 +84,13 @@ export function buildWorld(quality = 1) {
     if (r > W.MEADOW.r - 1 || W.pathDist(x, z) < 1.4) continue;
     const ring = Math.floor(r / 5.5) % 4;
     add('flower' + ring, () => M.flower(cols[ring]), x, H(x, z), z, a, 0.9 + 0.3 * R(), 1, R(), false);
+  }
+
+  // 화질과 관계없이 숲길 쪽 지붕을 가린다. 현관 앞과 언덕 옆은 비워 둔다.
+  for (const [dx,dz,s] of [[-5,14,1.15],[1,16,1.3],[6,13,1.15],[11,15,1.35],[14,10,1.1],[13,5,1.25],[15,-1,1.4],[12,-6,1.2]]) {
+    const x=L.x+dx, z=L.z+dz;
+    add('pine0', () => M.tree(31,1), x, H(x,z)-.2, z, dx, s, s, .5);
+    obstacle(x, z, .45*s);
   }
 
   // ── 숲: 포아송 원판 비슷하게 (격자 + 지터) ──

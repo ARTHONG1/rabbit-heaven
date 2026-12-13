@@ -14,9 +14,7 @@ export function height(x,z) {
   const {start,width,tread,rise,count}=ENTRY;
   return Math.abs(x)<=width/2 ? Math.min(count,Math.max(0,1+Math.floor((z-start)/tread+1e-9)))*rise : 0;
 }
-export const heightExact = height, groundY = height;
-// 실내 점프 최고점은 20~60fps에서 약 2.3~2.45m. 다른 세계의 점프는 그대로 둔다.
-export const JUMP_SPEED = 9.8;
+export const heightExact = height, groundY = height, floorAt = height;
 export const land = (x, z) => Math.abs(x) <= 18 && Math.abs(z) <= 21 ? 1 : 0;
 export const onBridge = () => -1, pathDist = () => 99, surfaceMask = () => [1, 0, 0, 0];
 export function fx() {}
@@ -64,49 +62,21 @@ for (const s of [-1, 1]) {
 }
 for (const z of [-.2, 2, 4.2]) PLAN.push(['stool', 9.95, z, turn, 1.2, 1.2, 1.1]);
 
-// 카메라용 전체 높이와 발이 닿는 면을 분리한다. 난간과 높은 가구는 항상 막는다.
-const landing = new Map(Object.entries({
-  bed:1.43, sofa:1.24, bench:1.1, seat:1, stool:1.12, coffee:1, table:1.6,
-}));
-const solids = PLAN.map(([name, x, z, yaw, w, d, top, bottom = 0]) => {
+const solids = PLAN.map(([, x, z, yaw, w, d, top, bottom = 0]) => {
   const sideways = Math.abs(Math.sin(yaw)) > .5;
-  return { name, x, z, rx: (sideways ? d : w) / 2, rz: (sideways ? w : d) / 2, top, bottom,
-    surface:landing.get(name), sin:Math.sin(yaw), cos:Math.cos(yaw) };
+  return { x, z, rx: (sideways ? d : w) / 2, rz: (sideways ? w : d) / 2, top, bottom };
 });
-const platforms = solids.filter(b=>b.surface !== undefined);
-const barriers = solids.filter(b=>b.surface === undefined);
-function overlaps(b,x,z,pad) {
-  const dx = Math.max(0, Math.abs(x - b.x) - b.rx), dz = Math.max(0, Math.abs(z - b.z) - b.rz);
-  return dx * dx + dz * dz < pad * pad;
-}
-function surfaceAt(b,x,z) {
-  const forward=(x-b.x)*b.sin+(z-b.z)*b.cos;
-  if (b.name==='bed' && forward < -1.08) return 1.86;
-  if (b.name==='sofa') {
-    if (forward < -.31) return 2.21;
-    if (Math.abs((x-b.x)*b.cos-(z-b.z)*b.sin)>2.98) return 1.55;
-  }
-  return b.surface;
-}
-// 발의 반경을 착지와 측면 판정에 똑같이 써서 가장자리에 끼지 않게 한다.
-const foot=.28;
-export function floorAt(x,z) {
-  let y=height(x,z);
-  for (const b of platforms) if (overlaps(b,x,z,foot)) y=Math.max(y,surfaceAt(b,x,z));
-  return y;
-}
-function touches(list,x,y,z,pad) {
-  for (const b of list) {
+function touches(x, y, z, pad) {
+  for (const b of solids) {
     if (y < b.bottom - pad || y > b.top + pad) continue;
-    if (overlaps(b,x,z,pad)) return true;
+    const dx = Math.max(0, Math.abs(x - b.x) - b.rx), dz = Math.max(0, Math.abs(z - b.z) - b.rz);
+    if (dx * dx + dz * dz < pad * pad) return true;
   }
   return false;
 }
-export function blocked(x, z, feet=0) {
-  if (Math.abs(x)>17.25 || Math.abs(z)>20.25 || touches(barriers,x,0,z,.45)) return true;
-  for (const b of platforms) if (overlaps(b,x,z,foot) && feet < surfaceAt(b,x,z)) return true;
-  return false;
+export function blocked(x, z) {
+  return Math.abs(x) > 17.25 || Math.abs(z) > 20.25 || touches(x, 0, z, .45);
 }
 export function cameraBlocked(x, y, z) {
-  return Math.abs(x) > 17.6 || Math.abs(z) > 20.65 || y > 9.35 || y < height(x,z)+.15 || touches(solids,x,y,z,.22);
+  return Math.abs(x) > 17.6 || Math.abs(z) > 20.65 || y > 9.35 || y < height(x,z)+.15 || touches(x, y, z, .22);
 }

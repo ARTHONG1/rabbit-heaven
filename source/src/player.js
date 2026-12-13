@@ -68,7 +68,7 @@ export const isDown = (c) => keys.has(c);
 function blocked(x, z) {
   if (Math.abs(x) > 168 || Math.abs(z) > 168) return true;
   if (CUR.W.onBridge(x, z) >= 0) return false;
-  return CUR.W.blocked(x, z, P.y); // 세계별 금지 구역 (천국: 연못 깊은 곳)
+  return CUR.W.blocked(x, z); // 세계별 금지 구역 (천국: 연못 깊은 곳)
 }
 
 let g0 = 0;
@@ -122,7 +122,7 @@ export function updatePlayer(dt) {
   const gy = GY(P.x, P.z);
   // 아주 짧은 탭도 다음 프레임에 한 번은 받는다.
   const jump = touch.tap || touch.jump || keys.has('Space'); touch.tap=false;
-  if (P.ground && jump && !paused()) { P.vy = CUR.W.JUMP_SPEED ?? 6.2; P.ground = false; }
+  if (P.ground && jump && !paused()) { P.vy = 6.2; P.ground = false; }
   P.vy -= 19 * dt; P.y += P.vy * dt;
   if (P.y <= gy) { P.y = gy; P.vy = 0; P.ground = true; }
   else if (P.ground && P.y - gy < 0.35) { P.y = gy; P.vy = 0; } // 내리막 붙기
