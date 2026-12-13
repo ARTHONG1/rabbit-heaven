@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyResult, hopRate, RUN_SPEED, MAX_SPEED, loadLevel, multiplier, rabbitScale, validLevel} from '../src/growth.js';
 
-test('ten additive steps, cap without banked wins, neutral draws and reversible losses', () => {
+test('ten additive steps with a cap and neutral draws', () => {
   const p = {level:0};
   for (let n=0;n<=10;n++) {
     assert.equal(p.level,n);
@@ -13,12 +13,20 @@ test('ten additive steps, cap without banked wins, neutral draws and reversible 
   }
   assert.equal(MAX_SPEED,45);
   assert.equal(p.level,10);
-  applyResult(p,false);
   applyResult(p,null);
   applyResult(p,undefined);
-  assert.equal(p.level,9);
-  for(let i=0;i<12;i++) applyResult(p,false);
-  assert.equal(p.level,0);
+  assert.equal(p.level,10);
+});
+
+test('one loss clears every streak and the next win starts at one', () => {
+  for (let level=0;level<=10;level++) {
+    const p={level};
+    applyResult(p,false);
+    assert.equal(p.level,0);
+    assert.equal(multiplier(p.level),1);
+    applyResult(p,true);
+    assert.equal(p.level,1);
+  }
 });
 
 test('invalid levels cannot change scale; optional storage survives reload and fails safely', t => {
@@ -31,8 +39,10 @@ test('invalid levels cannot change scale; optional storage survives reload and f
     saved=String(value); assert.equal(loadLevel(),0);
   }
   const p={level:9}; applyResult(p,true); assert.equal(loadLevel(),10);
+  applyResult(p,false); assert.equal(loadLevel(),0);
+  applyResult(p,true); assert.equal(loadLevel(),1);
   Object.defineProperty(globalThis,'localStorage',{get(){ throw Error('blocked'); }});
-  assert.equal(loadLevel(),0); applyResult(p,false); assert.equal(p.level,9);
+  assert.equal(loadLevel(),0); applyResult(p,false); assert.equal(p.level,0);
 });
 
 test('max sprint moves 2.25m per slow frame without skipping a small obstacle', async t => {

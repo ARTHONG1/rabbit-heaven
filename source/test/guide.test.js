@@ -7,7 +7,7 @@ test('all five duels use automatic matching alongside direct invitations', () =>
   const duels = Object.keys(games).filter(id => games[id].players.includes('2인'));
   assert.deepEqual(duels.sort(), ['gugu','memory','omok','point','rps']);
   const text = matching.join(' ');
-  assert.match(text, /왕관.*1단계 오르고.*1단계 내려.*크기와 이동 속도.*50%.*10단계면 6배.*금빛/);
+  assert.match(text, /왕관.*연승.*1단계 오르고.*지면.*0단계.*비기면 연승이 유지.*크기와 이동 속도.*50%.*10단계면 6배.*금빛/);
   assert.match(text, /게임하기\(E\).*함께 하기.*대기 인원.*혼자 하기/);
   assert.match(text, /같은 게임.*4\.5m.*1초.*자동 매칭.*3초.*취소/);
   assert.match(text, /3분.*바꾸.*취소.*같은 친구.*15초/);
