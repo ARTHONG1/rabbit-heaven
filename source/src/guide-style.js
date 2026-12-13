@@ -26,7 +26,7 @@ export const guideCSS = `
 #guide .entry svg{flex:none;width:29%;filter:drop-shadow(0 3px #35234530)}#guide .entry strong{font-size:1.2em;font-weight:950;letter-spacing:-.04em}
 #guide .entry small,#guide .summary{display:block;font-size:.83em;margin-top:3px}#guide .summary{font-weight:700}
 #guide .entry i{background:#443375;border-radius:12px;padding:2px 6px;font-size:12px;font-style:normal;color:white;white-space:nowrap}
-#guide .entry .level{color:#643d68}#guide [data-go=memory]{--card:#ffcfac}#guide .secret{display:grid;place-items:center}
+#guide .entry .level{color:#643d68}#guide [data-go=memory]{--card:#ffcfac}#guide [data-go=carrot]{--card:#c1eb92}#guide .secret{display:grid;place-items:center}
 #guide .sample-card{display:grid;justify-items:center;width:min(28%,80px);padding:4px;border-radius:12px;background:#ffefc6}
 #guide .sample-card svg{display:block;width:100%;color:#715aa9}#guide .sample-card small{color:#392942;font-size:13px}
 #guide .secret{padding:12px 6px;background:#17113366;border:1px dashed #afa7e2;border-radius:15px;font-size:.9em;color:#ede5ff}

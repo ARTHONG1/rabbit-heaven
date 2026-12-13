@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {games, matching, outcome} from '../src/guide-pages.js';
+import {carrotBadge} from '../src/carrot-art.js';
 
-test('all five duels use automatic matching, not invitations', () => {
+test('all five duels use automatic matching alongside direct invitations', () => {
   const duels = Object.keys(games).filter(id => games[id].players.includes('2인'));
   assert.deepEqual(duels.sort(), ['gugu','memory','omok','point','rps']);
   const text = matching.join(' ');
   assert.match(text, /게임하기\(E\).*함께 하기.*대기 인원.*혼자 하기/);
   assert.match(text, /같은 게임.*4\.5m.*1초.*자동 매칭.*3초.*취소/);
   assert.match(text, /3분.*바꾸.*취소.*같은 친구.*15초/);
-  assert.doesNotMatch(text + duels.map(id => games[id].rules.flat().join(' ')).join(' '), /신청|수락|거절|초대/);
+  assert.match(text, /직접 초대.*4\.5m.*신청.*20초.*수락.*거절.*초대 받기.*꺼져.*자동 매칭.*공개 모집/);
 });
 
 test('memory explains shared turns and keeps solo records separate from duel results', () => {
@@ -26,7 +27,7 @@ test('memory explains shared turns and keeps solo records separate from duel res
 });
 
 test('each game has rules, illustrated steps and a result without loading a video', () => {
-  for (const id of ['omok','gugu','rps','point','memory','magic']) {
+  for (const id of ['omok','gugu','rps','point','memory','carrot','magic']) {
     const game = games[id];
     assert.ok(game.goal && game.tip && outcome(game));
     assert.ok(game.level >= 1 && game.level <= 5);
@@ -37,6 +38,36 @@ test('each game has rules, illustrated steps and a result without loading a vide
       assert.doesNotMatch(picture, /<iframe|<video|https?:|undefined|NaN/);
     }
   }
+});
+
+test('carrot recruitment is distinct from duel matching', () => {
+  const game = games.carrot, rules = game.rules.map(([,text])=>text).join(' ');
+  assert.equal(game.players,'3~8인');
+  assert.match(matching.join(' '), /2인 대결 5종.*3~8인.*무거운 13.*모집 시작.*모집 중인 게임 찾기.*방장.*5m.*1초.*5분.*3초/);
+  assert.match(rules, /기본 5명.*모집 시작.*모집 중인 게임 찾기.*5m.*1초/);
+  assert.match(rules, /내보낼 수 없.*방장이 나가면.*방장을 맡/);
+  assert.equal(game.art,carrotBadge);
+  assert.equal(game.video,undefined);
+  assert.doesNotMatch([game.art,...game.rules.flat()].join(' '), /https?:|undefined|NaN/);
+});
+
+test('carrot replay reveals five cards together and only clears the overloaded basket', () => {
+  const {demo} = games.carrot;
+  const pictures = demo.map(([,picture])=>picture);
+  assert.deepEqual(pictures.map(pic=>pic.match(/>\?<\/text>/g)?.length || 0),[0,4,0,0,0]);
+  assert.match(pictures[2], /A에 2, 3, 1 · B에 3 · C에 1/);
+  const weights = pictures.map(pic=>[...pic.matchAll(/>(\d+)<\/text>/g)].map(m=>Number(m[1])));
+  assert.deepEqual(weights,[[8,10,5],[8,10,5,2],[8,2,3,1,10,3,5,1],[14,13,6],[0,13,6]]);
+  assert.match(demo[3][2], /8 \+ 2 \+ 3 \+ 1 = 14.*하트.*10 \+ 3 = 13.*안전/);
+});
+
+test('carrot covers timeout, refill, elimination, draws and rank eligibility', () => {
+  const game = games.carrot, rules = game.rules.map(([title,text])=>title+' '+text).join(' ');
+  assert.match(rules, /1, 1, 2, 2, 3, 3.*다시 받아.*15초.*동시에.*A·B·C.*자동/);
+  assert.match(rules, /13은 안전.*모두 하트.*터진 바구니만 0.*하트 3개.*관전.*12라운드.*1명 이하/);
+  assert.match(outcome(game), /공동 1등.*무승부.*단독 1등.*올라.*단독 꼴찌.*내려/);
+  assert.match(outcome(game), /먼저 탈락.*하트가 가장 적은.*공동 꼴찌.*그대로/);
+  assert.match(outcome(game), /다른 학교.*한 명 이상.*공개.*1승.*중도 이탈.*학교 순위에 반영하지 않/);
 });
 
 test('point example reveals A, B and C in order and matches the narrated winner', () => {

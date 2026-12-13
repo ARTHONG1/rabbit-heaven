@@ -1,5 +1,13 @@
 // 32바이트 위치 메시지의 마지막 칸. 이전 버전도 % 10000000으로 같은 토끼 번호를 읽는다.
-const kinds = ['', 'omok', 'gugu', 'rps', 'point', 'memory'];
+const kinds = ['', 'omok', 'gugu', 'rps', 'point', 'memory', 'carrot'];
+export const groups = new Map();
+for (const role of ['host','member']) for (let cap=3;cap<=8;cap++) {
+  for (let n=1;n<=cap;n++) {
+    const key = `${role}:${n}:${cap}`;
+    groups.set(key,{role,n,cap,open:role==='host' && n<cap});
+    kinds.push(key);
+  }
+}
 export function packNick(nick, kind) {
   return nick + Math.max(0,kinds.indexOf(kind)) * 10000000;
 }

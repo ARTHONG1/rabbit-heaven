@@ -1,6 +1,8 @@
 import { art } from './game-art.js';
 import { PointGame } from './point-game.js';
 import { faces, memoryBadge, paw } from './memory-art.js';
+import { basket, carrotBadge } from './carrot-art.js';
+import { newGame, resolveRound } from './carrot-game.js';
 
 // 도감의 그림과 설명은 전부 로컬 데이터. 영상은 사용자가 링크를 누를 때만 연다.
 export const bookIcon = `<svg viewBox="0 0 64 64" aria-hidden="true" stroke="#30214d" stroke-width="3" stroke-linejoin="round">
@@ -13,10 +15,13 @@ const tile = (text) => `<div class="sum">${text}</div>`;
 const hand = key => `<span class="hand">${art(key)}</span>`;
 const rewards = '이기면 한 단계 올라가요. 이미 천국도라면 그곳에 남아요. 지면 한 단계 내려가고, 유배지에서 지면 게임 아웃! 비기면 그대로예요.';
 export const matching = [
-  '게임하기(E) → 함께 하기에서 다섯 게임의 대기 인원을 보고 하나를 골라요. 혼자 하기에서는 19단과 동물 메모리를 할 수 있어요.',
-  '같은 게임을 기다리는 친구와 4.5m 안에서 1초 동안 함께 있으면 자동 매칭돼요. 3초 카운트다운 중에도 취소할 수 있어요.',
+  '게임하기(E) → 함께 하기에서 2인 대결 5종의 대기 인원을 보거나 3~8인 게임 무거운 13을 골라요. 혼자 하기에서는 19단과 동물 메모리를 할 수 있어요.',
+  '2인 대결 · 같은 게임을 기다리는 친구와 4.5m 안에서 1초 동안 함께 있으면 자동 매칭돼요. 3초 카운트다운 중에도 취소할 수 있어요.',
   '최대 3분 동안 기다려요. 그동안 게임을 바꾸거나 대기를 취소해도 돼요. 같은 친구와 다시 매칭되려면 15초를 기다려요.',
-  '둘 다 학교를 공개하고 순위에 참여하면 서로 다른 학교끼리 대결할 때 이긴 학교에 1승을 더해요. 혼자 하기, 무승부, 기권, 연결 종료는 제외해요.'
+  '직접 초대 · 친구에게 4.5m 안으로 다가가 ‘○번 토끼와 대결’을 누르고 게임을 고르면 바로 신청해요. 친구가 20초 안에 수락하면 시작해요. 거절하거나 취소할 수도 있어요.',
+  '초대를 받으려면 게임하기(E)에서 ‘초대 받기’를 켜세요. 처음에는 꺼져 있어요. 꺼도 직접 신청하거나 자동 매칭과 공개 모집에 참여할 수 있어요.',
+  '무거운 13 · 모집 시작으로 방장이 되거나, 모집 중인 게임 찾기를 누르고 방장에게 걸어가요. 5m 안에 1초 동안 머물면 합류해요. 방장은 가까운 친구를 직접 초대할 수도 있어요. 모집은 최대 5분, 정원이 차면 3초 뒤에 시작해요.',
+  '학교 순위 · 승자와 다른 학교 친구가 모두 학교를 공개하고 순위에 참여하면 승자의 학교에 1승을 더해요. 무거운 13은 단독 1등이 승자예요. 혼자 하기, 무승부, 기권, 연결 종료는 제외해요.'
 ];
 const order = ['A','B','C'];
 // 실제 대결과 같은 모델에 예시 입력을 넣어 중간 자리와 결과를 구한다.
@@ -46,6 +51,37 @@ function example(step) {
 function cards(...animals) {
   return tile(animals.map((a,i)=>`<span class="sample-card">${a ? faces[a] : paw}<small>${i+1}</small></span>`).join(''));
 }
+// 다섯 명의 한 라운드. 같은 선택을 비공개 → 공개 → 합산 → 다음 라운드 순으로 보여 준다.
+const picks = [[2,3,1],[3],[1]];
+const moves = picks.flatMap((cards,basket)=>cards.map(card=>({basket,card}))).map((move,id)=>({id,...move}));
+const replay = resolveRound({...newGame(moves.map(m=>m.id)),round:3,baskets:[8,10,5]},moves);
+const basketColors = ['#ffe191','#91f0db','#c9bcff'];
+function carrotCards(values,highlight=false) {
+  return values.map((n,i)=>`<g transform="translate(${(i-(values.length-1)/2)*31} 0)">
+    <rect x="-14" width="28" height="34" rx="6" fill="${n==='?'?'#b8a5ef':highlight&&!i?'#ffae58':'#fff3ce'}"/>
+    <text y="24" fill="#35213d" font-size="21">${n}</text></g>`).join('');
+}
+function carrotExample(step) {
+  const totals = step<3 ? replay.last.before : step===3 ? replay.last.totals : replay.baskets;
+  const captions = ['지난 라운드에서 남은 무게','내 카드는 A에 2, 친구 네 명은 비공개','A에 2, 3, 1 · B에 3 · C에 1','A만 13 초과','다음 라운드'];
+  const labels = order.map((letter,i)=>`${letter} ${totals[i]}`).join(', ');
+  return `<svg class="demo-board" viewBox="0 0 300 144" role="img" aria-label="${captions[step]}: ${labels}" text-anchor="middle" font-weight="900">
+    ${order.map((letter,i)=>{
+      const color = basketColors[i], burst = replay.last.burst.includes(i);
+      const status = step===0 ? `여유 ${13-totals[i]}` : step===3 ? (burst?'펑! −1♥':'안전') : (burst?'다시 0':'그대로');
+      return `<g transform="translate(${50+i*100} 0)">
+        <rect x="-48" y="38" width="96" height="105" rx="15" fill="${step===3&&burst?'#a33354':'#453667'}"/>
+        <text y="60" font-size="19" fill="${color}">${letter}</text>
+        <g transform="translate(-40 62) scale(.8)">${basket(totals[i],step===3&&burst?'#ff9c99':color)}</g>
+        ${step===2 ? carrotCards(picks[i],i===0) : step===1 ? '' :
+          `<text y="24" font-size="18" fill="${step===3&&burst?'#ffadb5':color}">${status}</text>`}
+      </g>`;
+    }).join('')}
+    ${step===1?`<g transform="translate(50 0)">${carrotCards([2],true)}</g><g transform="translate(197 0)">${carrotCards(['?','?','?','?'])}</g>`:''}
+  </svg>`;
+}
+const deck = `<svg class="demo-board" viewBox="0 0 300 48" aria-hidden="true" text-anchor="middle" font-weight="900">
+  <g transform="translate(150 2) scale(1.28)">${carrotCards([1,1,2,2,3,3])}</g></svg>`;
 export const games = {
   omok:{ name:'오목', level:2, players:'2인', art:art('omok'), goal:'내 돌 다섯 개를 한 줄로 이어요.',
     rules:[['번갈아 한 알씩','흑돌이 먼저 시작해요. 15×15 판에서 빈 교차점을 눌러요.'],['다섯 돌을 이으면 승리','가로, 세로, 대각선 중 한 방향으로 같은 색 돌을 5개 이상 이어요. 판이 꽉 차도 승자가 없으면 비겨요.']],
@@ -76,6 +112,24 @@ export const games = {
     demo:[['첫 번째 카드를 뒤집어요',cards('토끼',null,null),'1번은 토끼예요. 다른 토끼는 어디 있을까요?'],['두 동물이 달라요',cards('토끼','여우',null),'2번은 여우네요. 두 장이 다시 덮여도 자리는 그대로예요.'],['토끼 한 쌍을 찾았어요!',cards('토끼',null,'토끼'),'3번도 토끼라서 기억해 둔 1번과 짝을 맞췄어요.']],
     tip:'한 줄씩 차례로 뒤집어 보세요. 카드 뒷면의 숫자와 동물 이름을 함께 기억하면 쉬워요.',
     reward:'혼자 하기는 이 브라우저에 최고 기록만 남고 세계 이동이나 학교 순위 반영은 없어요. 함께 하기는 혼자 한 기록을 바꾸지 않아요. '+rewards+' 학교 순위도 다른 대결과 같은 규칙을 따라요.' },
+  carrot:{ name:'무거운 13', level:3, players:'3~8인', art:carrotBadge, goal:'당근 바구니가 터지지 않게 하트 3개를 지켜요.',
+    rules:[
+      ['친구들과 모여요','함께 하기 → 무거운 13에서 방장은 정원 3~8명(기본 5명)을 정하고 ‘모집 시작’을 눌러요. 친구는 ‘모집 중인 게임 찾기’를 누르고 방장에게 걸어가요. 5m 안에 1초 동안 머물면 합류해요.'],
+      ['다 모이면 3초 뒤 출발!','모집은 최대 5분이에요. 방장은 지금 모인 인원보다 적게 정원을 줄이거나 친구를 내보낼 수 없어요. 모인 뒤에도 방장과 5m 안에 있어야 해요. 멀어지거나 나가면 카운트다운이 멈춰요. 모집 중 방장이 나가면 다른 친구가 방장을 맡아요.'],
+      ['카드 한 장, 바구니 하나','당근 무게가 1, 1, 2, 2, 3, 3인 카드 6장을 받아요. 한 라운드에 한 장씩 쓰고 여섯 장을 다 쓰면 다시 받아요.',deck],
+      ['15초 안에 몰래 골라요','모두 동시에 카드 한 장과 A·B·C 중 한 바구니를 골라요. 시간이 다 되면 남은 카드 중 가장 작은 걸 가장 가벼운 바구니에 자동으로 넣어요. 함께 공개하고 각 바구니에 모인 무게를 더해요.',carrotExample(1)],
+      ['딱 13은 안전해요!','13을 넘으면 펑! 이번에 그 바구니에 넣은 사람은 모두 하트를 하나씩 잃고, 터진 바구니만 0이 돼요. 나머지 무게는 다음 라운드로 이어져요.',carrotExample(3)],
+      ['하트가 가장 많으면 1등!','하트 3개를 모두 잃으면 탈락하고 관전해요. 12라운드가 끝나거나 남은 사람이 1명 이하면 게임이 끝나요. 하트가 가장 많은 사람이 둘 이상이면 무승부예요.']
+    ],
+    demo:[
+      ['다섯 명이 놀고 있어요',carrotExample(0),'A는 8, B는 10, C는 5예요. 13까지 얼마나 더 담을 수 있을까요?'],
+      ['나는 A에 2!',carrotExample(1),'혼자 넣으면 8 + 2 = 10이에요. 친구들은 어디에 넣었을까요?'],
+      ['다 함께 공개!',carrotExample(2),'A에 친구 두 명이 3과 1을 더 넣었어요. B에는 3, C에는 1이 들어가요.'],
+      ['A만 터졌어요!',carrotExample(3),'A는 8 + 2 + 3 + 1 = 14! 나와 친구 두 명이 하트를 하나씩 잃어요. B는 10 + 3 = 13이라 안전해요.'],
+      ['다음 라운드 시작',carrotExample(4),'A만 0으로 돌아가요. B는 13, C는 6 그대로예요. 이제 B에는 1만 넣어도 터져요!']
+    ],
+    tip:'13에서 지금 무게를 빼 보세요. 10인 곳에 3을 내면 딱 맞지만 친구가 1만 보태도 터져요. 여유가 큰 곳에 여러 명이 몰릴 수도 있어요. 작은 카드를 언제 쓸지 생각해 보세요.',
+    reward:'공동 1등이면 무승부로 모두 제자리에 남아요. 단독 1등은 한 단계 올라가고, 단독 꼴찌만 한 단계 내려가요. 천국도에서 이기면 그대로, 유배지에서 지면 게임 아웃! 가장 먼저 탈락한 사람이 꼴찌예요. 탈락자가 없으면 하트가 가장 적은 사람이 꼴찌예요. 동시에 탈락한 공동 꼴찌와 그 밖의 친구들은 그대로 남아요. 단독 1등과 다른 학교 친구 한 명 이상이 학교를 공개하고 순위에 참여해야 1승을 얻어요. 중도 이탈이나 연결 종료가 있으면 학교 순위에 반영하지 않아요.' },
   magic:{ name:'마방진', level:3, players:'혼자', art:bookIcon, goal:'모든 줄의 합을 15로 맞춰요.',
     rules:[['1부터 9까지 한 번씩','비밀 석판을 열고 3×3 판의 빈칸을 눌러 숫자를 넣어요. 미리 채워진 네 칸은 바꿀 수 없어요.'],['5분 안에 완성해요','가로 세 줄, 세로 세 줄, 대각선 두 줄을 각각 더해 모두 15로 만들어요.']],
     demo:[['빈칸에 들어갈 숫자는?',tile('2 + 7 + ? = 15'),'2와 7을 더하면 9예요. 15에서 9를 빼 보세요.'],['정답은 6!',tile('2 + 7 + 6 = 15'),'이제 세로와 대각선의 합도 확인해 보세요.']],

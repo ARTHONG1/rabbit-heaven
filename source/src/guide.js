@@ -37,7 +37,7 @@ export function initGuide(openGames, context) {
     render(); dialog.showModal(); focus('#guide-heading');
   }
   function library() {
-    return `<details><summary class="intro">함께 하기 · 자동 매칭 방법</summary>
+    return `<details><summary class="intro">함께 하기 · 초대와 자동 매칭, 모집 방법</summary>
       <article>${matching.map(text=>`<p>${text}</p>`).join('')}</article></details><div class="shelf">`+
       Object.entries(games).map(([id,g])=>{
         if (id==='magic' && !unlocked) return '<div class="secret">🔒 히든 게임 · 비밀 석판을 발견하면 열려요!</div>';
@@ -53,9 +53,11 @@ export function initGuide(openGames, context) {
         ${origin?'<b>영상을 보려면 대결이 끝난 뒤 도감을 열어 주세요.</b>':`<a href="${video.url}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">▶ 유튜브에서 보기 ↗ <small>새 탭</small></a>`}
         <p>${btn('demo','우리 게임 예시 보기')}</p></article>`;
     }
-    const [title,visual,caption] = g[tab][step];
+    // 규칙은 [제목, 설명, 선택 그림], 예시는 [제목, 그림, 설명].
+    const [title,body,extra] = g[tab][step];
+    const [picture,caption] = tab==='demo' ? [body,extra] : [extra,body];
     return `<article aria-live="polite"><small>${step+1} / ${g[tab].length}</small><h3>${title}</h3>
-      ${tab==='demo'?`<div class="picture">${visual}</div><p>${caption}</p>`:`<p>${visual}</p>`}</article>`;
+      ${picture?`<div class="picture">${picture}</div>`:''}<p>${caption}</p></article>`;
   }
   function controls(g) {
     if (tab!=='rules' && tab!=='demo') return '';
@@ -66,7 +68,7 @@ export function initGuide(openGames, context) {
   }
   function render(target) {
     const g = games[key];
-    const warning = key === 'memory' ? '시간제한이 없어요!' : ['point','magic','gugu'].includes(key) ? '남은 시간은 계속 줄어요!' : '게임은 계속 진행돼요!';
+    const warning = key === 'memory' ? '시간제한이 없어요!' : ['point','magic','gugu','carrot'].includes(key) ? '남은 시간은 계속 줄어요!' : '게임은 계속 진행돼요!';
     const heading = `<header>${g && !origin?btn('list','‹ 목록'):bookIcon}<h2 id="guide-heading" tabindex="-1">${g?.name||'게임 도감'}</h2>${btn('close','×','aria-label="도감 닫기"')}</header>`;
     dialog.innerHTML = heading + (!g ? library() : `
       <div class="intro">${origin?`<b>${warning}</b> · `:''}${g.players} &nbsp; ${stars(g)}</div>

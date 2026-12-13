@@ -1,3 +1,4 @@
+import { groups } from './match.js';
 import { byId } from './schools.js';
 // 닉네임 = 접속 번호: 처음 들어온 브라우저마다 공용 카운터를 1 올려 받은 번호 ("12번 토끼"), 브라우저에 저장
 import { icons, titles } from './expression-art.js';
@@ -18,15 +19,20 @@ export async function ensureNick() {
 // 머리 위 이름표: 미리 만든 div 풀을 카메라 행렬로 화면에 투영 (가까운 토끼만, 30m)
 const POOL = [];
 const waitTitles = new Map([
+  ['carrot', '🥕 무거운 13'],
   ['omok', '⚫ 오목'], ['gugu', '🧮 19단'], ['rps', '✊ 가위바위보'],
   ['point', '🎯 포인트 오목'], ['memory', '🐾 동물 메모리'],
 ]);
+for (const [key,{role,n,cap}] of groups) {
+  waitTitles.set(key,`${role==='host'?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n${'●'.repeat(n)}${'○'.repeat(cap-n)}${n+1===cap?' 한 명만 더!':''}`);
+}
+const matches = (game,mine) => game === mine || (mine==='carrot' && groups.get(game)?.open);
 // 내 표시는 별도. 나머지는 이번 화면에서 같은 게임 우선, 그 안에서는 가까운 순.
 const nearest = new Array(10);
 let waitCount = 0, myWait = '';
 function selectWait(L, game, d2) {
   // 경계에서 비슷한 거리의 두 토끼가 계속 교대하지 않도록 기존 표시에 약간의 여유를 준다.
-  L.score = (game === myWait ? 0 : 900) + d2 * (L.game === game ? 0.96 : 1);
+  L.score = (matches(game,myWait) ? 0 : 900) + d2 * (L.game === game ? 0.96 : 1);
   let pos = waitCount;
   if (pos === nearest.length) {
     if (nearest[pos - 1].score <= L.score) return;
@@ -52,6 +58,13 @@ export function createLabels(n) {
 .nm .wait-badge[data-game=rps]{--pill:#ffe4c6;--text:#943d0a}
 .nm .wait-badge[data-game=point]{--pill:#c9f8e6;--text:#086352}
 .nm .wait-badge[data-game=memory]{--pill:#ffe0ee;--text:#962659}
+.nm .wait-badge:is([data-game=carrot],[data-game=group]){--pill:#ffdaac;--text:#7b370c}
+.nm .wait-badge[data-game=group]{white-space:pre;text-align:center;height:auto;line-height:1.24;padding:4px 8px;border-radius:15px}
+.nm .wait-badge[data-game=group]::after{display:none}
+.nm .wait-badge[data-game=group]:not([hidden]) + .ex-bubble{bottom:calc(100% + 53px)}
+.nm .wait-badge.almost{--pill:#ffe65d}
+@media(prefers-reduced-motion:no-preference){.nm .wait-badge.almost{animation:goldenSpot 1s ease-in-out alternate infinite}}
+@keyframes goldenSpot{to{filter:drop-shadow(0 0 6px #ffd53b) brightness(1.1)}}
 .nm .wait-badge.same{border-color:currentColor;box-shadow:0 0 0 2px #fff,0 3px 7px #180d3659}
 .nm .wait-badge:not([hidden]) + .ex-bubble{bottom:calc(100% + var(--pill-h) + 11px)}
 @media(max-width:600px),(max-height:500px){.nm{--pill-h:24px}.nm .wait-badge{font-size:12px;padding:0 6px}}
@@ -107,11 +120,13 @@ export function finishLabels(count) {
   for (let i = 0; i < POOL.length; i++) {
     const L = POOL[i];
     const game = i < count ? L.nextGame : '';
-    const same = i > 0 && !!game && game === myWait;
+    const same = i > 0 && !!game && matches(game,myWait);
     if (game !== L.game) {
       L.game = game;
       L.pill.hidden = !game;
-      L.pill.dataset.game = game;
+      const group = groups.get(game);
+      L.pill.dataset.game = group ? 'group' : game;
+      L.pill.classList.toggle('almost',!!group && group.n+1===group.cap);
       L.pill.textContent = waitTitles.get(game) || '';
     }
     if (same !== L.same) { L.same = same; L.pill.classList.toggle('same', same); }
