@@ -145,7 +145,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   pass.setBindGroup(0, R.frameBGsh);
   pass.setPipeline(R.pTerrain.sh);
   pass.setVertexBuffer(0, R.terrain.vb); pass.setIndexBuffer(R.terrain.ib, 'uint32');
-  pass.drawIndexed(R.terrain.n);
+  if (R.terrain.n) pass.drawIndexed(R.terrain.n);
   pass.setPipeline(R.pObject.sh);
   for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi]; if (!p.nSh) continue;
     pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p.sh); pass.setIndexBuffer(p.ib, 'uint32');
@@ -160,7 +160,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   pass.setBindGroup(0, R.frameBG);
   pass.setPipeline(R.pTerrain.main);
   pass.setVertexBuffer(0, R.terrain.vb); pass.setIndexBuffer(R.terrain.ib, 'uint32');
-  pass.drawIndexed(R.terrain.n);
+  if (R.terrain.n) pass.drawIndexed(R.terrain.n);
   pass.setPipeline(R.pObject.main);
   for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi]; if (!p.nMain) continue;
     pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p.main); pass.setIndexBuffer(p.ib, 'uint32');
