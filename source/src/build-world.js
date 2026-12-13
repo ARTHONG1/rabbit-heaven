@@ -4,6 +4,7 @@ import * as M from './models.js';
 import { rng, fbm } from './math.js';
 import { Mesh, xf, box } from './mesh.js';
 import { portal } from './hell-models.js';
+import { lodgeExterior } from './lodge-exterior.js';
 
 // 반환: [{ mesh, inst: Float32Array(8n), shadow: bool, name }]
 export function buildWorld(quality = 1) {
@@ -15,7 +16,9 @@ export function buildWorld(quality = 1) {
   };
   const obstacle = (x, z, r) => W.OBSTACLES.push([x, z, r]);
   const H = W.height;
-  const free = (x, z, pad = 3) => W.land(x, z) > 0.98 && W.land(x + pad, z) > 0.9 && W.land(x - pad, z) > 0.9 && W.land(x, z + pad) > 0.9 && W.land(x, z - pad) > 0.9 && W.pathDist(x, z) > pad && Math.hypot(x - W.PLAZA.x, z - W.PLAZA.z) > W.PLAZA.r + pad;
+  const L = W.LODGE_GATE;
+  const nearLodge = (x, z, pad) => Math.abs(x - L.x) < 8 + pad && z > L.z - 9 - pad && z < L.z + 6 + pad;
+  const free = (x, z, pad = 3) => !nearLodge(x, z, pad) && W.land(x, z) > 0.98 && W.land(x + pad, z) > 0.9 && W.land(x - pad, z) > 0.9 && W.land(x, z + pad) > 0.9 && W.land(x, z - pad) > 0.9 && W.pathDist(x, z) > pad && Math.hypot(x - W.PLAZA.x, z - W.PLAZA.z) > W.PLAZA.r + pad;
   const inPond = (x, z, k = 1.15) => Math.hypot((x - W.POND.x) / W.POND.rx, (z - W.POND.z) / W.POND.rz) < k;
   const nearObs = (x, z, d) => Math.hypot(x - W.OBS.x, z - W.OBS.z) < d || Math.hypot(x - W.PORTAL.x, z - W.PORTAL.z) < 9;
 
@@ -29,7 +32,7 @@ export function buildWorld(quality = 1) {
     if (W.pathDist(x, z) > 2.5) { add('lantern', () => M.lantern(), x, H(x, z), z, -a); obstacle(x, z, 0.4); }
   }
   // 토끼 마을 집: 광장 둘레 (길과 겹치지 않는 각도)
-  const houseSpots = [[-30, 18, 0.6], [-24, 34, -0.6], [28, 20, 2.4], [34, 34, 2.9], [-38, -2, 1.6], [24, -28, -2.4], [-14, 46, 0.2], [16, 50, -0.2], [44, -6, 2.0]];
+  const houseSpots = [[-30, 18, 0.6], [-24, 34, -0.6], [28, 20, 2.4], [34, 34, 2.9], [-38, -2, 1.6], [24, -28, -2.4], [-24, 51, 0.2], [16, 50, -0.2], [44, -6, 2.0]];
   houseSpots.forEach(([x, z], i) => {
     // 문은 광장을 향하도록
     const ry = Math.atan2(-x, -z);
@@ -37,6 +40,9 @@ export function buildWorld(quality = 1) {
     add('house', () => M.house(7), x, H(x, z), z, ry, 0.95 + 0.15 * (i % 3) / 2, 1);
     obstacle(x, z, 3.3);
   });
+
+  // ── 달 산장: 원점은 빛나는 문 한가운데의 지면 ──
+  add('lodge', lodgeExterior, L.x, H(L.x, L.z), L.z, L.ry, 1, 1, 0.5);
 
   // ── 토끼굴 입구 (출발점) + 터널 ──
   const B = W.BURROW;
@@ -125,7 +131,7 @@ export function buildWorld(quality = 1) {
     for (const s of [-1, 1]) {
       if (R() < 0.45) continue;
       const x = ax2 - (dz / l) * 2.7 * s, z = az2 + (dx / l) * 2.7 * s;
-      if (W.land(x, z) < 0.98 || inPond(x, z, 1.0) || Math.hypot(x, z) < W.PLAZA.r + 1 || W.pathDist(x, z) < 2.2) continue;
+      if (nearLodge(x, z, 0.5) || W.land(x, z) < 0.98 || inPond(x, z, 1.0) || Math.hypot(x, z) < W.PLAZA.r + 1 || W.pathDist(x, z) < 2.2) continue;
       add('edge' + (i % 3), () => M.rock(40 + (i % 3)), x, H(x, z) - 0.08, z, R() * 6.28, 0.28 + R() * 0.2, 0.22);
     }
   }
@@ -137,7 +143,7 @@ export function buildWorld(quality = 1) {
     add('reed', () => reedClump(), x, H(x, z) - 0.1, z, R() * 6.28, 0.8 + R() * 0.6, 0.8 + R() * 0.8, R(), false);
   }
   // 울타리: 마을 집 사이 작은 텃밭 경계
-  for (const [x0, z0, a] of [[-30, 26, 0.3], [31, 27, 2.8], [-9, 40, 1.1]]) {
+  for (const [x0, z0, a] of [[-30, 26, 0.3], [31, 27, 2.8], [-25, 45, 0.2]]) {
     for (let k = 0; k < 4; k++) {
       const x = x0 + Math.cos(a) * k * 2.1, z = z0 + Math.sin(a) * k * 2.1;
       if (W.pathDist(x, z) < 2.4) continue;

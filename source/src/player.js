@@ -7,6 +7,7 @@ import { EXPRESS_MS } from './signals.js';
 import { MAXR } from './net.js';
 
 const keys = new Set();
+const indoors = () => CUR.W.NAME === 'lodge';
 export const P = { level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false, tap:false };
 const fingers = new Map();
@@ -103,7 +104,7 @@ export function updatePlayer(dt) {
   const fx = -Math.sin(CAM.yaw), fz = -Math.cos(CAM.yaw); // 카메라 정면 (수평)
   let mx = fx * iz - fz * ix, mz = fz * iz + fx * ix;
   const ml = Math.hypot(mx, mz);
-  const target = ml > 0 ? (run ? RUN_SPEED : 3.6) * multiplier(P.level) : 0;
+  const target = ml > 0 ? (run ? RUN_SPEED : 3.6) * multiplier(P.level, indoors()) : 0;
   if (ml > 0) {
     mx /= ml; mz /= ml;
     const want = Math.atan2(mx, mz);
@@ -111,7 +112,7 @@ export function updatePlayer(dt) {
     P.ry += d * Math.min(1, dt * 10);
   }
   // 입력을 놓았을 때 고단계 토끼가 여러 미터 밀려나지 않게 한다.
-  const response = target ? 8 : 8 * Math.sqrt(multiplier(P.level));
+  const response = target ? 8 : 8 * Math.sqrt(multiplier(P.level, indoors()));
   P.speed += (target - P.speed) * Math.min(1, dt * response);
   const vx = Math.sin(P.ry) * P.speed, vz = Math.cos(P.ry) * P.speed;
   // 한 번의 이동 판정을 기본 달리기 0.05초 거리 이내로 제한한다.
@@ -143,7 +144,7 @@ export function updatePlayer(dt) {
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
   // 걷는 동안 깡충 위상
-  P.hop += dt * hopRate(P.speed, P.level);
+  P.hop += dt * hopRate(P.speed, P.level, indoors());
 }
 
 // 부위 인스턴스 기록 (사전 할당 배열에 직접). seed = 외형 번호(털·목도리·크기)
@@ -188,14 +189,14 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   const tp=time+((actor.id ?? 0)%101)*.37;
   slot=near?detailCount++:slot-detailCount;
   sR=Math.sin(ry); cR=Math.cos(ry);
-  speed /= multiplier(actor.level);
+  speed /= multiplier(actor.level, indoors());
   const moving=Math.min(1, speed/3), idle=1-moving;
   const ph=hop*2*Math.PI;
   const air=ground?moving*Math.max(0,Math.sin(ph)):1;
   const push=ground?moving*Math.cos(ph):0;
   const breathe=.012*Math.sin(tp*3.35)*idle;
   const sq=1+squash+breathe-.084*moving+.047*air;
-  const S=rabbitScale(look,actor.level);
+  const S=rabbitScale(look,actor.level,indoors());
   // 부호와 가수(외형·관절)는 그대로 두고 지수에 성장 단계를 담는다.
   const glow=2 ** actor.level;
   xR=x+cR*sway*S; zR=z-sR*sway*S;
@@ -235,7 +236,8 @@ function countParts(parts,n) {
   parts.ear.count=parts.front.count=parts.back.count=n*2;
 }
 export function setRabbitCount(n) {
-  countParts(nearParts,detailCount); countParts(farParts,n-detailCount);
+  const near = Math.min(n,detailCount);
+  countParts(nearParts,near); countParts(farParts,n-near);
 }
 export function poseRabbit(time) {
   detailCount=0;
@@ -247,8 +249,8 @@ export function updateCamera(dt) {
   // 가까이 볼 때 얼굴에 시선을 맞추고, 기본 탐험 시야는 유지한다.
   const close=Math.max(0,(DEFAULT_DIST-CAM.dist)/(DEFAULT_DIST-CLOSE_DIST));
   // 기본 구도에 성장분만 더해 커진 모습이 보이면서 확대 방향도 유지한다.
-  const base = rabbitScale(LOOK, 0), extra = rabbitScale(LOOK, P.level) - base;
-  const dist = CAM.dist + extra * (2.3 + .35 * close);
+  const base = rabbitScale(LOOK, 0), extra = rabbitScale(LOOK, P.level, indoors()) - base;
+  const dist = (indoors() ? Math.min(CAM.dist, 10) : CAM.dist) + extra * (2.3 + .35 * close);
   const height = 1.3 + close * (.895 * base - 1.3) + extra * (1 - .105 * close);
   const tx = P.x, ty = P.y + height, tz = P.z;
   const cp = Math.cos(CAM.pitch);
@@ -258,4 +260,22 @@ export function updateCamera(dt) {
   const k = Math.min(1, dt * 12);
   CAM.x += (x - CAM.x) * k; CAM.y += (y - CAM.y) * k; CAM.z += (z - CAM.z) * k;
   CAM.tx = tx; CAM.ty = ty; CAM.tz = tz;
+  // 이동 중 보간한 시선도 벽과 가구를 통과하지 않게 한다. 등 뒤가 좁으면 위에서 본다.
+  const hit = CUR.W.cameraBlocked;
+  if (hit) {
+    const dx=CAM.x-tx, dy=CAM.y-ty, dz=CAM.z-tz;
+    const n=Math.ceil(Math.hypot(dx,dy,dz)/.18);
+    for (let i=1;i<=n;i++) {
+      if (!hit(tx+dx*i/n,ty+dy*i/n,tz+dz*i/n)) continue;
+      const a=(i-1)/n;
+      CAM.x=tx+dx*a; CAM.y=ty+dy*a; CAM.z=tz+dz*a;
+      if (Math.hypot(dx*a,dz*a)<2.4) {
+        const lift=ty+Math.min(4.5, dist*.8);
+        while (CAM.y<lift && !hit(CAM.x,CAM.y+.15,CAM.z)) CAM.y+=.15;
+        // 바로 위를 볼 때도 카메라의 수평 방향을 잃지 않는다.
+        if (!a) { CAM.x+=Math.sin(CAM.yaw)*.01; CAM.z+=Math.cos(CAM.yaw)*.01; }
+      }
+      break;
+    }
+  }
 }

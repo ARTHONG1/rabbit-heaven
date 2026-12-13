@@ -18,14 +18,14 @@ function simulate(t) {
     bufferedAmount = 0;
     constructor(){ sockets.push(this); }
     send(b){
-      // Only forward room traffic. Order is preserved, delivery after the frame.
+      // Relay room traffic and the common departure channel in order after the frame.
       if (b[0] === 0x82) {
         const name = Buffer.from(b.slice(6,6 + b[5])).toString();
         if (name.startsWith('arthong1/testSchools/')) this.room = name;
       } else if (b[0] === 0xa2) this.room = null;
       else if (b[0] === 0x30) {
         const room = Buffer.from(b.slice(4,4 + b[3])).toString();
-        if (room === this.room) {
+        if (room === this.room || room.endsWith('/bye')) {
           if (b.length - 4 - b[3] === 32) sent++;
           queue.push([room, b]);
         }
@@ -55,7 +55,7 @@ function simulate(t) {
       clock += 50;
       for(const c of clients) c.netUpdate(.05,clock,player,0);
       for(const [topic,b] of queue) for(const s of sockets) {
-        if (s.room === topic) s.onmessage({data:b.buffer});
+        if (s.room === topic || (s.room && topic.endsWith('/bye'))) s.onmessage({data:b.buffer});
       }
       queue.length = 0;
     }
@@ -77,6 +77,20 @@ test('150 simultaneous arrivals split into 100 and 50, each sees all roommates',
   assert.equal(sim.run(2000),150*4);
   sim.player.speed = 0;
   assert.equal(sim.run(4000),150*2);
+});
+
+test('lodge separates friends from the garden and lower worlds until they walk through together', async t => {
+  const sim = simulate(t);
+  await sim.enter(4); sim.run(3000);
+  const [a,b,c,d] = sim.clients;
+  a.netRealm('lodge'); c.netRealm('exile'); d.netRealm('hell'); sim.run(3000);
+  assert.equal(new Set(sim.clients.map(x=>x.NET.channel)).size,4);
+  assert.ok(sim.clients.every(x=>x.netOnline() && x.NET.count===0));
+  b.netRealm('lodge'); sim.run(3000);
+  assert.equal(a.NET.channel,b.NET.channel);
+  assert.deepEqual(sim.clients.map(x=>x.NET.count),[1,1,0,0]);
+  b.netRealm('hell'); sim.run(3000);
+  assert.deepEqual(sim.clients.map(x=>x.NET.count),[0,1,0,1]);
 });
 
 test('late arrivals fill open seats without moving existing players',async t => {

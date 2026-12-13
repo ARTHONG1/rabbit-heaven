@@ -1,5 +1,6 @@
 // 모바일: 기본 프레임 버퍼에 직접 그린다. 정점/인스턴스 형식은 기존 빌더와 공유.
 import { lookAt, mul, perspectiveRZ } from './math.js';
+import { lodgeGL } from './shaders/lodge-shading.js';
 import { vistas } from './overlook.js';
 
 const common = `#version 300 es
@@ -99,6 +100,7 @@ float starHash(vec2 p){
   q+=dot(q,q+45.32);
   return fract(q.x*q.y);
 }
+${lodgeGL}
 vec3 goldStars(vec2 uv,float t){
   uv*=11.;
   vec2 cell=floor(uv), jitter=vec2(starHash(cell),starHash(cell+13.7));
@@ -109,6 +111,7 @@ vec3 goldStars(vec2 uv,float t){
   return pulse*pulse*(vec3(8.,6.,3.1)*star+vec3(1.7,.8,.12)*halo*halo);
 }
 void main(){
+  float pixel=length(fwidth(world));
   if(mat==13){
     vec2 uv=vec2(world.x+world.z,world.y)*3.;
     vec2 gap=abs(fract(uv.x+vec2(uv.y,-uv.y))-.5);
@@ -118,7 +121,9 @@ void main(){
   float dist=length(v); v/=max(.001,dist);
   float up=.5+.5*n.y, diffuse=max(0.,dot(n,sun.xyz));
   vec3 light;
-  if(realm==0){
+  if(realm==3){
+    light=vec3(1.);
+  }else if(realm==0){
     light=mix(vec3(.39,.28,.33),vec3(.65,.75,.95),up)+vec3(1.,.81,.51)*diffuse*sun.w*.29;
   }else if(realm==1){
     light=vec3(.38,.32,.50)+vec3(1.,.48,.24)*(diffuse+.95*(1.-up));
@@ -131,6 +136,12 @@ void main(){
     light+=vec3(1.,.54,.21)*160./(116.+dot(q,q)+1156.-68.*proj);
   }
   vec3 c=albedo*light;
+  if(mat>=21 || realm==3){
+    vec4 paint=lodgeSurface(mat,albedo,world,n,v,pixel);
+    if(mat==25) c=paint.rgb;
+    else if(realm==3) c=lodgeLight(mat,paint,world,n,v,player,eye.w);
+    else c=paint.rgb*light;
+  }
   float rim=1.-max(0.,dot(n,v));
   if(mat==-1){
     vec2 xz=world.xz;
@@ -154,7 +165,7 @@ void main(){
   }else if(mat==17){
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
   }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
-    c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
+    if(realm!=3) c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
     if(mat==6 || (mat>=14 && mat<=16)){
       c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
       if(glow>.95) c+=vec3(1.,.55,.12)*(.16+1.1*rim*rim*rim)+goldStars(local,eye.w);
@@ -167,7 +178,9 @@ void main(){
     c=mix(vec3(.032,.44,.54),vec3(.65,.93,1.),clamp(rim*rim+.09*wave,0.,1.));
   }
   c=max(c,vec3(0.));
-  c=sqrt(c/(.82+.52*c));
+  if(mat==25) c=sqrt(c/(.49+c));
+  else c=sqrt(c/(.82+.52*c));
+  if(realm==3){ color=vec4(c,1.); return; }
   float fog=preview ? .09 : .86*smoothstep(7.,realm==0 ? 185. : 143.,dist);
   color=vec4(mix(c,horizon(),fog),1.);
 }`;
@@ -188,6 +201,19 @@ uniform float sea;
 out vec4 color;
 void main(){
   vec3 d=normalize(ray);
+  if(realm==3){
+    color=vec4(.12,.19,.29,1.);
+    if(opening.z>0. && d.y<0.){
+      vec2 p=eye.xz+d.xz*((sea-eye.y)/d.y)-opening.xy;
+      if(all(lessThanEqual(abs(p),opening.zw))){
+        float sheen=pow(1.+d.y,3.);
+        float stripe=1.-smoothstep(.06,.34,abs(p.x+.52*p.y-1.7));
+        float reflection=pow(max(0.,dot(d,normalize(vec3(-eye.x,-6.8-eye.y,-5.-eye.z)))),24.);
+        color=vec4(mix(vec3(.62,.83,1.),vec3(1.,.85,.58),reflection),.08+.28*sheen+.08*stripe+.24*reflection);
+      }
+    }
+    return;
+  }
   vec3 zenith=realm==0 ? vec3(.18,.55,.98) : realm==1 ? vec3(.14,.034,.17) : vec3(.022,.055,.14);
   vec3 c=mix(horizon(),zenith,sqrt(max(0.,d.y)));
   float a=1.;
@@ -288,7 +314,7 @@ export function createGL(canvas) {
   }
 
   R.createRealm = (W, protos, S) => {
-    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2}[S.name], terrain:upload(terrain(W)), protos:[] };
+    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3}[S.name], terrain:S.name==='lodge' ? null : upload(terrain(W)), protos:[] };
     for (const {name,mesh,inst} of protos) {
       if (!inst.length) continue;
       const p = upload(mesh,inst.length/8);
@@ -329,10 +355,13 @@ export function createGL(canvas) {
     bind(scene);
     gl.uniformMatrix4fv(scene.vp,false,m); gl.uniform1i(scene.preview,preview);
     gl.uniform3f(scene.player,player[0],player[1],player[2]);
-    gl.uniform1i(scene.ground,1);
     const t=K.terrain;
-    gl.bindVertexArray(t.vao); gl.drawElements(gl.TRIANGLES,t.n,t.type,0);
-    let indices=t.n;
+    let indices=0;
+    if (t) {
+      gl.uniform1i(scene.ground,1);
+      gl.bindVertexArray(t.vao); gl.drawElements(gl.TRIANGLES,t.n,t.type,0);
+      indices=t.n;
+    }
     gl.uniform1i(scene.ground,0);
     const sx=Math.hypot(1,proj[0]), sy=Math.hypot(1,proj[5]);
     for (const p of K.protos) {
@@ -354,7 +383,7 @@ export function createGL(canvas) {
     gl.bindVertexArray(null);
     bind(sky);
     gl.uniformMatrix4fv(sky.view,false,view); gl.uniform2f(sky.span,1/proj[0],1/proj[5]);
-    gl.uniform1f(sky.sea,K.W.CLOUD_Y);
+    gl.uniform1f(sky.sea,opening?.plane ?? K.W.CLOUD_Y);
     if (opening) {
       gl.uniform4f(sky.opening,opening.x,opening.z,opening.rx,opening.rz); gl.enable(gl.BLEND);
     } else gl.uniform4f(sky.opening,0,0,0,0);
@@ -392,7 +421,8 @@ export function createGL(canvas) {
     gl.viewport(0,0,R.w,R.h); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     R.stats.below=0;
     const below=v && R.realms[v.below];
-    const visible=below && y>K.W.CLOUD_Y && scissor(v,vp,K.W.CLOUD_Y);
+    const plane=v?.plane ?? K.W.CLOUD_Y;
+    const visible=below && y>plane && scissor(v,vp,plane);
     if (visible) {
       const bx=(x-v.target[0])/v.scale, by=(y-v.target[1])/v.scale, bz=(z-v.target[2])/v.scale+v.centerZ;
       lookAt(view,bx,by,bz,bx+tx-x,by+ty-y,bz+tz-z); mul(lowerVP,proj,view);

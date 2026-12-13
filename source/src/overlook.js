@@ -3,19 +3,21 @@ import { device, buf, ubuf } from './gpu.js';
 import { lookAt, mul, invert } from './math.js';
 
 export const vistas = {
+  lodge: { below:'hell', label:'지옥도', eye:[0,5.5,9.44], target:[0,-32,6.44], scale:.32, centerZ:-16, rx:4, rz:3, plane:0 },
   heaven: { below:'hell', label:'지옥도', eye:[0,20,-38], target:[0,-72,-67], scale:.32, centerZ:-16, rx:23, rz:20 },
   hell: { below:'exile', label:'유배지', eye:[0,21,-22], target:[0,-72,-63], scale:.52, centerZ:0, rx:23, rz:19 },
 };
 for (const v of Object.values(vistas)) {
   const [x,y,z] = v.eye, [tx,ty,tz] = v.target;
-  // 전망 시선이 해수면(-14)을 통과하는 곳에 틈을 고정한다.
-  const t = (-14-y)/(ty-y);
+  // 전망 시선이 구름바다나 유리 바닥을 통과하는 곳에 틈을 고정한다.
+  v.plane ??= -14;
+  const t = (v.plane-y)/(ty-y);
   v.x = x+(tx-x)*t; v.z = z+(tz-z)*t;
 }
 
 export function overlookCamera(cam, v, aspect) {
   // 세로 화면은 같은 시선 위로 물러나 섬 양옆까지 담는다.
-  const k = Math.max(1, .86/aspect);
+  const k = v === vistas.lodge ? 1 : Math.max(1, .86/aspect);
   const [tx,ty,tz] = v.target;
   cam.tx=tx; cam.ty=ty; cam.tz=tz;
   cam.x=tx+(v.eye[0]-tx)*k; cam.y=ty+(v.eye[1]-ty)*k; cam.z=tz+(v.eye[2]-tz)*k;
@@ -37,15 +39,16 @@ const lowerVP = frame.subarray(0,16), inverse = frame.subarray(16,32);
 export function drawBelow(R, pass, cam, proj, main, visible) {
   const v = vistas[R.realm.name];
   R.stats.below = 0;
-  if (!v || cam.y <= -14 || !visible(v.x,-14,v.z,Math.max(v.rx,v.rz)*1.2)) return;
+  if (!v || cam.y <= v.plane || !visible(v.x,v.plane,v.z,Math.hypot(v.rx,v.rz))) return;
+  const plane = v.plane;
   // 틈을 둘러싼 사각형의 화면 범위로 한정. 근평면을 가로지르면 전체 화면으로 둔다.
   const m = main;
   let left=1, right=-1, top=1, bottom=-1;
   for (let i=0;i<4;i++) {
     const x=v.x+((i&1)?1:-1)*v.rx*1.2, z=v.z+((i&2)?1:-1)*v.rz*1.2;
-    const w=m[3]*x-m[7]*14+m[11]*z+m[15];
+    const w=m[3]*x+m[7]*plane+m[11]*z+m[15];
     if (w<=0) { left=top=-1; right=bottom=1; break; }
-    const a=(m[0]*x-m[4]*14+m[8]*z+m[12])/w, b=-(m[1]*x-m[5]*14+m[9]*z+m[13])/w;
+    const a=(m[0]*x+m[4]*plane+m[8]*z+m[12])/w, b=-(m[1]*x+m[5]*plane+m[9]*z+m[13])/w;
     left=Math.min(left,a); right=Math.max(right,a); top=Math.min(top,b); bottom=Math.max(bottom,b);
   }
   const x0=Math.max(0,Math.floor((1+left)*R.w/2)-2), x1=Math.min(R.w,Math.ceil((1+right)*R.w/2)+2);
@@ -82,6 +85,19 @@ export function drawBelow(R, pass, cam, proj, main, visible) {
 export function openingShader(name) {
   const v = vistas[name];
   if (!v) return '';
+  // 실내에는 구름 대신 유리 가장자리, 비스듬히 반사되는 천장 채광창을 합성한다.
+  if (name === 'lodge') return /* wgsl */ `
+  if (d.y < -0.002 && F.cam.y > 0.0) {
+    let hit = F.cam.xz - d.xz * (F.cam.y / d.y);
+    let q = abs(hit - vec2f(0.0,9.0));
+    if (q.x < 4.02 && q.y < 3.02) {
+      let rim = smoothstep(.90, 1.0, max(q.x / 4.0, q.y / 3.0));
+      let bounce = hit - d.xz * (9.6 / d.y);
+      let band = abs(fract((bounce.x + bounce.y * .36) * .24) - .5);
+      let glint = (1.0 - smoothstep(.02, .09, band)) * .14;
+      return vec4f(vec3f(.48,.8,.96), .075 + glint + .32 * rim + .22 * pow(1.0+d.y, 4.0));
+    }
+  }`;
   return /* wgsl */ `
   if (F.misc.w == 0.0 && d.y < -0.002 && F.cam.y > CLOUD_Y) {
     let p = F.cam.xz + d.xz * ((CLOUD_Y - F.cam.y) / d.y);

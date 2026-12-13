@@ -5,8 +5,8 @@ import { CUR } from './realm.js';
 import { P } from './player.js';
 import { netStop } from './net.js';
 
-const UP = { exile: 'hell', hell: 'heaven', heaven: 'heaven' };
-const DOWN = { heaven: 'hell', hell: 'exile', exile: 'out' };
+const UP = { lodge: 'lodge', exile: 'hell', hell: 'heaven', heaven: 'heaven' };
+const DOWN = { lodge: 'hell', heaven: 'hell', hell: 'exile', exile: 'out' };
 // 짧은 축하 효과: 한 번만 재생하고 노드 전체를 제거한다.
 function celebrate() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -25,7 +25,7 @@ export function fate(win) {
   applyResult(P,win);
   const here = CUR.W.NAME, to = win ? UP[here] : DOWN[here];
   if (win) celebrate();
-  if (to === here) return '천국도에서 계속 놀 수 있어요!';
+  if (to === here) return here === 'lodge' ? '생활동에서 계속 놀 수 있어요!' : '천국도에서 계속 놀 수 있어요!';
   P.travel=true;
   if (to === 'out') { setTimeout(gameOut, 1800); return '이번 모험은 여기까지예요.'; }
   setTimeout(() => window.__warp(to), 1800);

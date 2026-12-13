@@ -1,7 +1,8 @@
+import { lodgeGPU } from './lodge-shading.js';
 
 
 // 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용
-export const OBJECT = (COMMON) => COMMON + /* wgsl */ `
+export const OBJECT = (COMMON) => COMMON + lodgeGPU + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
   @location(0) wp: vec3f,
@@ -103,6 +104,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   return pulse*pulse*(vec3f(8.0,6.0,3.1)*star + vec3f(1.7,.8,.12)*halo*halo);
 }
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+  let pixel = length(fwidth(i.wp));
   var n = normalize(i.n);
   if (!ff && i.mat != 6u && i.mat < 14u) { n = -n; }
   var alb = i.c;
@@ -123,7 +125,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       let moss = smoothstep(0.5, 0.9, n.y + 0.4 * fbm2(i.wp.xz * 1.7, 3));
       alb = mix(alb, vec3f(0.98, 0.86, 0.62), moss * 0.25); // 금빛 먼지
       rough = 0.45;
-      if (REALM > 1.5) { // 유배지 콘크리트: 거푸집 줄, 볼트 구멍, 빗물 자국, 밑동 때, 관공서 투톤 페인트
+      if (REALM == 2.0) { // 유배지 콘크리트: 거푸집 줄, 볼트 구멍, 빗물 자국, 밑동 때, 관공서 투톤 페인트
         let wy = i.wp.y;
         let u = i.wp.x + i.wp.z;
         let board = smoothstep(0.03, 0.0, abs(fract(wy / 1.2) - 0.5) - 0.47);
@@ -175,7 +177,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
         emit += vec3f(1.0,.55,.12)*(.18+1.8*rim) + goldStars(lp,F.cam.w);
       }
       // 부드러운 보조광: 유배지에서도 얼굴과 가슴의 볼륨은 읽히게 한다.
-      if (REALM > .5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
+      if (REALM > .5 && REALM < 2.5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
     }
     case 17u: { // 투명한 각막 아래 짙은 홍채, 하늘과 작은 광원의 반사
       let v = normalize(F.cam.xyz-i.wp);
@@ -192,7 +194,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     case 7u: { // 황동
       rough = 0.28;
       alb *= 0.85 + 0.2 * fbm2(lp.xz * 4.0 + lp.y, 3);
-      if (REALM > 1.5) { // 유배지: 칠이 벗겨진 쇠 — 녹이 아래·이음새부터 번짐
+      if (REALM == 2.0) { // 유배지: 칠이 벗겨진 쇠 — 녹이 아래·이음새부터 번짐
         let rn = fbm2(vec2f(i.wp.x + i.wp.z, i.wp.y) * 2.3 + i.seed * 3.0, 4);
         let rust = smoothstep(0.55, 0.75, rn + smoothstep(3.0, 0.0, i.wp.y - 2.0) * 0.2);
         alb = mix(alb, vec3f(0.3, 0.14, 0.07) * (0.7 + 0.6 * vnoise(i.wp.xz * 20.0 + i.wp.y * 9.0)), rust);
@@ -214,7 +216,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     }
     case 11u: { // 흑요석: 매끈한 검은 유리
       rough = 0.12; alb *= tint;
-      if (REALM > 1.5) { // 감시탑 유리: 안쪽 형광등이 비침 + 칸막이
+      if (REALM == 2.0) { // 감시탑 유리: 안쪽 형광등이 비침 + 칸막이
         let pane = step(0.06, abs(fract((i.wp.x - i.wp.z) * 0.6) - 0.5));
         emit = vec3f(0.55, 0.75, 0.7) * 0.35 * pane * (0.8 + 0.2 * vnoise(i.wp.xz * 0.7 + i.wp.y));
       }
@@ -246,7 +248,18 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       if (min(d.x, d.y) > 0.09) { discard; }
       rough = 0.4;
     }
+    case 21u, 22u, 23u, 24u, 25u, 26u: {
+      let v = normalize(F.cam.xyz-i.wp);
+      let paint = lodgeSurface(i32(i.mat),alb,i.wp,n,v,pixel);
+      alb = paint.rgb; rough = 1.0-paint.a;
+      if (i.mat == 25u) { emit = alb; alb = vec3f(0.0); rough = 1.0; }
+    }
     default: { alb *= tint; }
+  }
+  if (REALM == 3.0) {
+    let paint = vec4f(alb,1.0-rough);
+    let lit = lodgeLight(i32(i.mat),paint,i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w);
+    return vec4f(lit+emit,1.0);
   }
   var c = shade(alb, n, i.wp, rough, ao, sss);
   if (i.mat == 7u || i.mat == 11u) {

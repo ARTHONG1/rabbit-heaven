@@ -2,12 +2,13 @@
 const KEY = 'rabbit-heaven-growth';
 export const MAX_LEVEL = 10;
 export const validLevel = n => Number.isInteger(n) && n >= 0 && n <= MAX_LEVEL;
-export const multiplier = level => 1 + .5 * level;
+// 실내 통로에 맞춰 보폭과 몸집만 조정한다. 실제 왕관·발광 단계는 그대로다.
+export const multiplier = (level, indoors = false) => 1 + (indoors ? .1 : .5) * level;
 export const RUN_SPEED = 7.5;
 export const MAX_SPEED = RUN_SPEED * multiplier(MAX_LEVEL);
-export const rabbitScale = (look,level) => (.9 + .1 * (look >> 6)) * multiplier(level);
+export const rabbitScale = (look,level,indoors) => (.9 + .1 * (look >> 6)) * multiplier(level,indoors);
 // 커질수록 한 걸음도 길어진다. 발놀림은 기본 속도를 따른다.
-export const hopRate = (speed, level) => speed > .2 ? 1.48 + speed / multiplier(level) * .23 : 0;
+export const hopRate = (speed, level, indoors) => speed > .2 ? 1.48 + speed / multiplier(level,indoors) * .23 : 0;
 export function loadLevel() {
   try {
     const n = Number(localStorage.getItem(KEY));

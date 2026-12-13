@@ -10,6 +10,8 @@ export const OBS = { x: 34, z: -132, y: 0 };            // 관측소 (y는 아�
 export const MEADOW = { x: 58, z: -46, r: 26 };
 export const BRIDGE = { x: -62, z0: -1, z1: -51, rise: 4.2, w: 3.2 };
 
+export const LODGE_GATE = { x: -10, z: 40, ry: 0 };
+
 // 산책로: 제어점 [x, z]
 export const PATHS = [
   // 굴 → 벌집 광장
@@ -22,6 +24,8 @@ export const PATHS = [
   [[17, -12], [30, -24], [42, -36], [58, -46], [66, -66], [58, -92], [46, -114], [38, -126]],
   // 꽃밭 ↔ 광장 동쪽 집들
   [[21, 4], [36, 6], [50, -6], [58, -20], [58, -46]],
+  // 토끼굴 앞 갈림길 → 달 산장
+  [[2, 60], [-5, 53], [-9, 47], [LODGE_GATE.x, LODGE_GATE.z]],
 ];
 
 // 경로 위 점들 (조밀하게 리샘플)
@@ -122,6 +126,12 @@ function pathInfo(x, z) {
   return [sampleField(PD, x, z), sampleField(PH, x, z)];
 }
 
+// 산장 앞 석재 테라스만 평평하게 하고 뒤쪽 기단은 원래 비탈에 묻는다.
+const lodgeY = rawHeight(LODGE_GATE.x, LODGE_GATE.z);
+function terraceDist(x, z) {
+  return Math.max(Math.abs(x - LODGE_GATE.x) - 8, Math.abs(z - LODGE_GATE.z + 1) - 3);
+}
+
 // 최종 지형 높이 (굽기 전, 정확한 계산)
 export function heightExact(x, z) {
   let h = rawHeight(x, z);
@@ -139,6 +149,7 @@ export function heightExact(x, z) {
   // 굴 바닥: 터널 안을 평평하게 파냄
   const inZ = smooth(BURROW.z - 3, BURROW.z, z) * smooth(BURROW.z + 16, BURROW.z + 14, z);
   h = mix(h, BURROW_Y, smooth(3.4, 2.4, Math.abs(x - BURROW.x)) * inZ);
+  h = mix(h, lodgeY, smooth(4, 0, terraceDist(x, z)));
   // 섬 가장자리: 절벽으로 뚝 떨어짐
   const L = land(x, z);
   return L >= 0.999 ? h : mix(UNDER_Y + 6 * fbm(x / 9, z / 9, 2), h, smooth(0.0, 0.35, L));
@@ -169,7 +180,7 @@ export function height(x, z) {
 // 지형 표면 마스크: [경로, 광장, 물가 모래, 꽃밭]
 export function surfaceMask(x, z) {
   const [pd] = pathInfo(x, z);
-  const path = smooth(2.6, 1.2, pd + 0.6 * fbm(x / 3, z / 3, 2));
+  const path = Math.max(smooth(1.5, 0, terraceDist(x, z)), smooth(2.6, 1.2, pd + 0.6 * fbm(x / 3, z / 3, 2)));
   const plaza = smooth(PLAZA.r + 0.5, PLAZA.r - 0.5, Math.hypot(x - PLAZA.x, z - PLAZA.z));
   const pdn = Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz);
   const shore = smooth(1.12, 0.92, pdn + 0.08 * fbm(x / 5, z / 5, 2));
@@ -203,6 +214,13 @@ export function groundY(x, z) {
 export const NAME = 'heaven', FLOOR_Y = CLOUD_Y, GRASS_MIN = 0.15;
 export const SPAWN = { x: 0, z: 60, ry: Math.PI };
 export const PORTAL = { x: 8, z: -128, ry: Math.PI / 2 };
+export function cameraBlocked(x, y, z) {
+  return y < lodgeY + 8 && Math.abs(x - LODGE_GATE.x) < 8.1 && z > LODGE_GATE.z - 9.45 && z < LODGE_GATE.z - .55;
+}
 export function blocked(x, z) {
+  // 산장 외벽과 현관 양옆. 문턱을 지나 안쪽 2.5m까지는 들어갈 수 있다.
+  const dx = Math.abs(x - LODGE_GATE.x), dz = z - LODGE_GATE.z;
+  if (dx < 8.1 && dz > -9.45 && dz < -0.55 && (dx > 2.2 || dz < -2.5)) return true;
+  if (dx > 2.4 && dx < 3.9 && dz >= -0.55 && dz < 0.85) return true;
   return Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz) < 1.1 && height(x, z) < WATER_Y - 0.35;
 }

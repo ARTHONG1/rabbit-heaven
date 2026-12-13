@@ -58,8 +58,8 @@ fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
   return mix(1.0, s / 8.0, edge);
 }
 `;
-export const HEAVEN = /* wgsl */ `
-const REALM = 0.0;
+const gardenSky = realm => /* wgsl */ `
+const REALM = ${realm}.0;
 const SUNC = vec3f(1.0, 0.80, 0.56);
 const SKYZ = vec3f(0.08, 0.30, 1.0);
 const SKYH = vec3f(1.0, 0.80, 0.62);
@@ -204,4 +204,5 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   return c;
 }
 `;
+export const HEAVEN = gardenSky(0), LODGE = gardenSky(3);
 export const COMMON = BASE + HEAVEN;

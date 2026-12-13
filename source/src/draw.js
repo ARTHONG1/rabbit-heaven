@@ -121,7 +121,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi];
     const s = p.src; let nm = 0, ns = 0;
     for (let k = 0; k < s.length; k += 8) {
-      const x = s[k], y = s[k + 1], z = s[k + 2], sc = Math.max(s[k + 4], s[k + 5]), r = p.rad * sc;
+      const x = s[k], y = s[k + 1], z = s[k + 2], sc = Math.max(s[k + 4], s[k + 5], s[k + 6]), r = p.rad * sc;
       const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, d2 = dx * dx + dy * dy + dz * dz;
       const far = 45 + r * 70 * R.quality;
       if (d2 < far * far && inFrustum(x, y, z, r)) { for (let j = 0; j < 8; j++) p.mainArr[nm * 8 + j] = s[k + j]; nm++; }
@@ -177,13 +177,15 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   pass.end();
 
   // ── 물: 해상된 장면 복사본을 굴절에 사용 ──
-  enc.copyTextureToTexture(R.copySrc, R.copyDst, R.copySize);
-  pass = enc.beginRenderPass(R.waterDesc);
-  pass.setBindGroup(0, R.frameBG);
-  pass.setPipeline(R.pWater.main); pass.setBindGroup(1, R.waterBG);
-  pass.setVertexBuffer(0, R.water); pass.draw(6);
-  drawFX(R, pass);
-  pass.end();
+  if (R.realm.name !== 'lodge') {
+    enc.copyTextureToTexture(R.copySrc, R.copyDst, R.copySize);
+    pass = enc.beginRenderPass(R.waterDesc);
+    pass.setBindGroup(0, R.frameBG);
+    pass.setPipeline(R.pWater.main); pass.setBindGroup(1, R.waterBG);
+    pass.setVertexBuffer(0, R.water); pass.draw(6);
+    drawFX(R, pass);
+    pass.end();
+  }
 
   // ── 블룸 ──
   for (let k = 0; k < R.postPasses.length; k++) { const pp = R.postPasses[k];
@@ -193,7 +195,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
     pass.setPipeline(pp.pipe); pass.setBindGroup(0, pp.bg); pass.draw(3); pass.end();
   }
   // ── 톤매핑 → 캔버스 ──
-  const pm = (R.realmId || 0) + (R.quality < 0.6 ? 4 : 0);
+  const pm = (R.realm.name === 'lodge' ? 0 : R.realmId || 0) + (R.quality < 0.6 ? 4 : 0);
   if (R.tone.data[2] !== exposure || R.tone.data[3] !== pm) { R.tone.data[2] = exposure; R.tone.data[3] = pm; device.queue.writeBuffer(R.tone.u, 0, R.tone.data); }
   R.tone.desc.colorAttachments[0].view = ctx.getCurrentTexture().createView();
   pass = enc.beginRenderPass(R.tone.desc);
