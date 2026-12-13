@@ -133,7 +133,11 @@ export function createRealm(R, W, protos, S) {
     { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32x4' }] };
   K.pTerrain = R.mk(TERRAIN(S.common, S.alb), S.name + '-terrain', R.lay.L0, [terrLayout], { cull: 'back' });
   K.pObject = R.mk(OBJECT(S.common), S.name + '-object', R.lay.L0, [MESH_LAYOUT, INST_LAYOUT]);
-  K.pGrass = R.mk(GRASS(S.common), S.name + '-grass', R.lay.LG, [], { topo: 'triangle-strip' });
+  // 토끼가 그려진 샘플에서만 풀잎을 옅게 합성한다. 여러 잎이 겹쳐도 마스크를 유지한다.
+  const grassBlend = { color: { srcFactor: 'dst-alpha', dstFactor: 'one-minus-dst-alpha' },
+    alpha: { srcFactor: 'zero', dstFactor: 'one' } };
+  K.pGrass = R.mk(GRASS(S.common), S.name + '-grass', R.lay.LG, [],
+    { topo: 'triangle-strip', targets: [{ format: HDR, blend: grassBlend }] });
   const skyBlend = { color: {srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'}, alpha: {srcFactor:'one',dstFactor:'one-minus-src-alpha'} };
   K.pSky = R.mk(SKY(S.common, S.name), S.name + '-sky', R.lay.L0, [], { targets:[{format:HDR,blend:skyBlend}], ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' }, noShadow: true });
   K.pWater = R.mk(WATER(S.common), S.name + '-water', R.lay.LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],

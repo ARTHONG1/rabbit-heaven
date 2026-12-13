@@ -61,9 +61,10 @@ function guardHairs(m, density, length) {
       const side=unit(...cross(n,flow)), width=.0012+rand()*.0021;
       const tip=[x,y,z].map((p,k)=>p+l*(n[k]*(.72-.52*(n[1]*flow[1]+n[2]*flow[2]+n[0]*flow[0]))+.8*flow[k]));
       const root=d=>[x,y,z].map((p,k)=>p-.0015*n[k]+side[k]*width*d);
-      const col=coat(at(6)*(.72+rand()*.55),at(7),at(8));
+      // 움직일 때 가는 털 한 올이 밝은 점으로 튀지 않도록 바탕색에 가깝게 둔다.
+      const col=coat(at(6)*(.96+rand()*.08),at(7),at(8));
       const id=m.vert(root(-1),n,col,mat); m.vert(root(1),n,col,mat);
-      m.vert(tip,n,[col[0]*1.16,col[1],col[2]],mat); m.tri(id,id+1,id+2);
+      m.vert(tip,n,[col[0]*1.02,col[1],col[2]],mat); m.tri(id,id+1,id+2);
     }
   }
 }

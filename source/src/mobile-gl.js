@@ -132,9 +132,9 @@ void main(){
     float wave=.5+.5*sin(10.*length(q)-3.*eye.w+sin(q.x*3.+eye.w)*cos(q.y*4.));
     c=mix(realm==0 ? vec3(.84,.028,.01) : vec3(.09,.42,1.),vec3(2.,1.2,.35),wave*wave);
   }else if(mat==17){
-    c+=vec3(1.7)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),145.);
+    c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
   }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
-    c=albedo*(.5+.42*up+.31*diffuse)+vec3(.16,.14,.12)*rim*rim*rim;
+    c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
   }else if(mat==7 || mat==11){
     c+=vec3(.44)*pow(max(0.,dot(reflect(-sun.xyz,n),v)),24.);
     if(mat==11 && realm==2) c+=vec3(.095,.23,.22);

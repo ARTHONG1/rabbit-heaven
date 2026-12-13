@@ -81,11 +81,10 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
   if (mat == 14u) { uv = vec2f(p.x*(1.0 + p.z*1.6), p.y - p.z*.34); }
   if (mat == 15u) { uv = p.xy; }
   let wave = vnoise(uv*vec2f(39.0,16.0) + p.z*4.0) - .5;
-  let f = uv*vec2f(170.0,39.0) + vec2f(wave*1.6,p.z*17.0);
-  let fade = 1.0-smoothstep(3.0,10.0,dist);
-  var hair = .32*wave + fade*.52*(vnoise(f)-.5);
-  if (dist < 4.5) { hair += .44*(vnoise(2.7*f)-.5)*(1.0-smoothstep(1.8,4.5,dist)); }
-  return hair;
+  // 한 픽셀보다 가늘어지는 결은 멀어질수록 부드럽게 지운다.
+  let f = uv*vec2f(82.0,26.0) + vec2f(wave*.8,p.z*10.0);
+  let fine = .12*(vnoise(f)-.5)*(1.0-smoothstep(2.0,5.5,dist));
+  return .14*wave*(1.0-smoothstep(4.0,10.0,dist)) + fine;
 }
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   var n = normalize(i.n);
@@ -138,7 +137,8 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
     case 6u, 14u, 15u, 16u: {
       let view = F.cam.xyz-i.wp;
       let grain = coatGrain(lp,i.mat,length(view));
-      let base = furCol(u32(i.seed)) * (vec3f(1.0) + vec3f(.08,-.03,-.13)*i.c.b);
+      // 보간 오차로 이웃한 털 색 번호로 바뀌지 않도록 반올림한다.
+      let base = furCol(u32(round(i.seed))) * (vec3f(1.0) + vec3f(.08,-.03,-.13)*i.c.b);
       let cream = vec3f(.94,.87,.761);
       let edge = clamp(i.c.g + grain*.41,0.0,1.0);
       alb = mix(base,cream,edge);
@@ -151,9 +151,9 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
       alb *= i.c.r * (1.0+grain);
       // 천국도의 직사광에서 흰 털이 블룸에 날아가지 않도록 입사각에 따라 노출을 낮춘다.
       if (REALM < .5) { alb *= .86/(1.0 + 1.25*max(0.0,dot(n,F.sun.xyz))); }
-      rough = .98; sss = .35 + .32*edge;
+      rough = .98; sss = .19 + .17*edge;
       let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
-      emit += sqrt(alb)*vec3f(.26,.25,.24)*rim;
+      emit += sqrt(alb)*vec3f(.065,.06,.055)*rim;
       // 부드러운 보조광: 유배지에서도 얼굴과 가슴의 볼륨은 읽히게 한다.
       if (REALM > .5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
     }
@@ -164,7 +164,7 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
       alb = mix(vec3f(.004,.002,.002),vec3f(.115,.048,.017),iris*(.78-.48*i.c.y));
       let refl = reflect(-v,n);
       let glint = clamp(dot(n,normalize(v + vec3f(-.29,.54,.09))),0.0,1.0);
-      emit = vec3f(.065,.096,.14)*smoothstep(.07,.98,refl.y) + vec3f(2.6,2.64,2.75)*pow(glint,295.0);
+      emit = vec3f(.065,.096,.14)*smoothstep(.07,.98,refl.y) + vec3f(.62,.65,.7)*pow(glint,150.0);
       rough = .17;
     }
     case 18u: { rough=.58; sss=.48; emit=alb*.106; }
@@ -187,7 +187,7 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
       alb *= (0.6 + 0.5 * bark) * tint; rough = 0.9;
     }
     case 10u: { // 목도리: 접속자마다 다른 색
-      let h = f32((u32(i.seed) >> 3u) & 7u) / 8.0 + 0.02;
+      let h = f32((u32(round(i.seed)) >> 3u) & 7u) / 8.0 + 0.02;
       alb = clamp(abs(fract(h + vec3f(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0)) * 0.75 + 0.08;
       let stitch = sin(atan2(lp.x,lp.z-.25)*116.0 + sin(lp.y*291.0));
       alb *= i.c.r*(.94+.09*stitch); rough = .92; sss = .14;
@@ -238,6 +238,11 @@ fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
   if (i.mat == 17u) { c = mix(alb, c, .33); }
   c += emit;
   c = applyFog(c, i.wp);
-  return vec4f(c, 1.0);
+  // 다음 풀잎 패스용 마스크. 가까운 토끼의 윤곽 안에서만 풀빛을 줄인다.
+  var grass = 1.0;
+  if (i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 19u)) {
+    grass = smoothstep(7.0, 12.0, distance(F.cam.xyz, i.wp));
+  }
+  return vec4f(c, grass);
 }
 `;
