@@ -5,11 +5,12 @@ import { REMOTE, MAXR, sendDirect, onDirect, netOnline } from './net.js';
 import { NICK, nickText } from './names.js';
 import { fate } from './fate.js';
 import { guguBattle } from './gugu.js';
-// 대결 종목: 오목(턴제), 19단(같은 문제·점수 비교), 가위바위보(3판 2선승)
-const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보' };
-const RULES = { omok: '다섯 돌 잇기', gugu: '100초 곱셈', rps: '3판 2선승' };
+import { PointGame, SIZE as N } from './point-game.js';
+import { pointCSS, pointClock, pointPanel, drawPoints } from './point-ui.js';
+const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목' };
+const RULES = { omok: '다섯 돌 잇기', gugu: '100초 곱셈', rps: '3판 2선승', point: '비밀 점수 대결' };
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
-const N = 15, NEAR = 4.5, ASK_SEC = 20, GONE_SEC = 15;
+const NEAR = 4.5, ASK_SEC = 20, GONE_SEC = 15;
 let S = null;          // 진행 중인 상태 {g, op, opNick, me(1흑/2백), phase:'asking'|'asked'|'play'|'over', moves[], t0, seen}
 let el = {}, lastHb = 0, lastNear = 0;
 const now = () => performance.now();
@@ -40,6 +41,11 @@ const ART = {
     <path d="M38 23V38M61 31H48V23H61V38H48" fill="none"/>
     <rect x="25" y="54" width="12" height="10" rx="3"/><rect x="44" y="54" width="12" height="10" rx="3"/>
     <rect x="25" y="70" width="31" height="10" rx="3"/><rect x="63" y="54" width="12" height="26" rx="4" fill="#ffda75"/></g>`,
+  point: `<g transform="rotate(-8 50 50)"><rect x="10" y="19" width="79" height="68" rx="13" fill="#8875cc"/>
+    <rect x="10" y="14" width="79" height="68" rx="13" fill="#433867"/>
+    <path d="M28 21V75M50 21V75M72 21V75M16 28H83M16 48H83M16 68H83" stroke="#a497dc" stroke-width="2"/>
+    <circle cx="28" cy="68" r="10" fill="#80f4d1"/><circle cx="72" cy="28" r="10" fill="#ffaca8"/>
+    <circle cx="50" cy="48" r="19" fill="#ffda75"/><path d="M46 59V38H52C62 38 62 50 52 50H46" fill="none"/></g>`,
   cup: `<path d="M31 43Q9 46 10 20H88Q90 46 69 43M43 53H57V79H43Z" fill="#eda553"/>
     <path d="M22 13H78Q77 60 50 62Q23 60 22 13M31 77H69L76 88H24Z" fill="#ffda75"/>
     <path d="M50 20L55 30 66 32 58 40 60 51 50 46 40 51 42 40 34 32 45 30Z" stroke-width="2.5"/>`,
@@ -132,7 +138,7 @@ const CSS = `
 `;
 
 function ui() {
-  const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+  const st = document.createElement('style'); st.textContent = CSS + pointCSS; document.head.appendChild(st);
   el.near = document.createElement('button'); el.near.id = 'ok-near'; el.near.style.display = 'none';
   el.near.onclick = openGames; document.body.appendChild(el.near);
   el.wrap = document.createElement('div'); el.wrap.id = 'ok';
@@ -164,7 +170,7 @@ function button(title, fn, style = '', parent = el.b) {
   parent.appendChild(b); return b;
 }
 function choices(hands) {
-  const row = document.createElement('div'); row.className = 'choices'; el.b.appendChild(row);
+  const row = document.createElement('div'); row.className = hands ? 'choices' : 'choices games'; el.b.appendChild(row);
   const keys = hands ? HANDS : Object.keys(KINDS);
   keys.forEach((key, i) => {
     const title = hands ? RPS[i] : KINDS[key];
@@ -244,6 +250,7 @@ function winner(m) {
   return m.length >= N * N ? 3 : 0;
 }
 function place(i) {
+  if (S?.point && S.phase === 'play' && !S.surrender && !S.rules && S.point.select(i)) return render();
   if (!S || S.kind !== 'omok' || S.phase !== 'play' || turn() !== S.me || i < 0 || i >= N * N || S.moves.includes(i)) return;
   S.moves.push(i); sendDirect(S.op, { t: 'mv', g: S.g, m: S.moves }); after();
 }
@@ -271,6 +278,10 @@ onDirect((m) => {
     else end(m.busy ? `${name(S.opNick)}는 지금 대결할 수 없어요.` : `${name(S.opNick)}가 신청을 거절했어요.`);
   } else if (m.t === 'quit' && S.phase !== 'over') {
     end(S.phase === 'play' ? `${name(S.opNick)}가 나갔어요.` : '상대가 신청을 취소했어요.');
+  } else if (S.point && m.t === 'pt' && S.phase === 'play') {
+    receivePoint(m);
+  } else if (S.point && m.t === 'resign' && S.phase === 'play') {
+    result(true, '상대가 기권했어요.');
   } else if (m.t === 'sc' && S.kind === 'gugu' && S.phase === 'play' && Number.isSafeInteger(m.v) && m.v>=-1) { S.opScore = m.v; S.opAt = now(); judgeGugu();
   } else if (m.t === 'rp' && S.kind === 'rps' && S.phase === 'play') { if (m.r === S.round && Number.isInteger(m.h) && m.h>=0 && m.h<3) { S.opHand = m.h; judgeRps(); }
   } else if (S.kind === 'omok' && (m.t === 'mv' || m.t === 'hb') && S.phase === 'play' && Array.isArray(m.m)) {
@@ -280,6 +291,34 @@ onDirect((m) => {
   }
 });
 
+
+// 포인트 오목: 마지막 배분 전송이 유실되면 한 라운드 뒤에서도 복구한다.
+function sendPoint(packet = S.point.packet()) {
+  sendDirect(S.op, { t:'pt', g:S.g, ...packet });
+}
+function confirmPoint() {
+  if (S?.phase === 'play' && S.point?.confirm(now())) { sendPoint(); render(); }
+}
+function resignPoint() {
+  if (S?.phase !== 'play' || !S.surrender) return;
+  sendDirect(S.op, { t:'resign', g:S.g });
+  result(false, '기권했어요.');
+}
+function receivePoint(m) {
+  const game = S.point;
+  if (m.r === game.previous?.r && game.previous) {
+    if (!m.replay) sendPoint({ ...game.previous, replay:true });
+    return;
+  }
+  if (!game.receive(m,now())) return;
+  if (game.previous?.r === m.r) {
+    sendPoint({ ...game.previous, replay:true });
+    S.rules = S.surrender = false;
+  } else sendPoint();
+  if (game.outcome === 3) end(game.lines.length ? '둘 다 다섯 돌을 이었어요!' : '빈자리가 없어요.', '비겼어요!');
+  else if (game.outcome) result(game.outcome === S.me, game.outcome === S.me ? '다섯 돌을 이었어요!' : '상대가 다섯 돌을 이었어요.');
+  else render();
+}
 
 // ── 승패 → 세계 이동 ──
 function result(win, extra = '') {
@@ -300,6 +339,7 @@ function begin() {
     });
     return;
   }
+  if (S.kind === 'point') S.point = new PointGame(S.me, now());
   if (S.kind === 'rps') { S.round = 1; S.win = 0; S.lose = 0; S.myHand = -1; S.opHand = -1; S.log = []; }
   render();
 }
@@ -370,9 +410,11 @@ function render() {
   if (!S) return show(false);
   show(true);
   const op = name(S.opNick), playing = S.phase === 'play';
-  const board = S.kind === 'omok' && (playing || (S.phase === 'over' && S.moves.length > 0));
+  const board = !!S.point || S.kind === 'omok' && (playing || (S.phase === 'over' && S.moves.length > 0));
   const hadBoardFocus = document.activeElement === el.c;
   el.card.classList.toggle('board', board);
+  el.card.classList.toggle('point', !!S.point);
+  el.card.classList.toggle('reading', playing && !!S.rules);
   el.tag.classList.toggle('match', board && playing);
   el.c.hidden = !board;
   el.b.replaceChildren(); el.extra.replaceChildren();
@@ -385,6 +427,8 @@ function render() {
     button('닫기', close);
   } else if (S.phase === 'asking' || S.phase === 'asked') {
     invite(op);
+  } else if (playing && S.point) {
+    pointPanel(el,S,button,confirmPoint,resignPoint,render);
   } else if (playing && S.kind === 'gugu') {
     el.tag.textContent = '19단 대결';
     el.h.textContent = `내 점수 ${S.myScore}점`;
@@ -427,13 +471,14 @@ function moveCursor(e) {
   e.preventDefault(); draw();
 }
 function draw() {
-  if (!S || S.kind !== 'omok' || el.c.hidden) return;
+  if (!S || (!S.point && S.kind !== 'omok') || el.c.hidden) return;
   if (!el.c.clientWidth) return;
-  const active = S.phase === 'play' && turn() === S.me;
+  const game = S.point;
+  const active = S.phase === 'play' && (game ? game.picking && !S.surrender && !S.rules : turn() === S.me);
   el.c.dataset.active = String(active);
-  const at = S.moves.indexOf(cursor);
+  const at = game ? game.board[cursor] - 1 : S.moves.indexOf(cursor);
   const position = `${Math.floor(cursor / N) + 1}행 ${cursor % N + 1}열, ${at < 0 ? '빈자리' : at % 2 ? '백돌' : '흑돌'}`;
-  el.c.setAttribute('aria-label', `오목판 ${N}×${N}. ${position}. 방향키로 이동, 엔터로 돌 놓기`);
+  el.c.setAttribute('aria-label', `오목판 ${N}×${N}. ${position}. 방향키로 이동, 엔터로 ${game ? '후보 선택' : '돌 놓기'}`);
   el.c.setAttribute('aria-disabled', String(!active));
   const dpr = Math.min(3, devicePixelRatio || 1), size = Math.round(el.c.clientWidth * dpr);
   if (el.c.width !== size || el.c.height !== size) el.c.width = el.c.height = size;
@@ -453,18 +498,20 @@ function draw() {
   for (const [x, y] of [[3,3],[11,3],[7,7],[3,11],[11,11]]) {
     circle(s * (x + .5), s * (y + .5), s * .1); g.fill();
   }
-  S.moves.forEach((i, k) => {
-    const x = s * (i % N + .5), y = s * (Math.floor(i / N) + .5), white = k % 2;
+  const stones = game ? Array.from(game.board.keys()).filter(i => game.board[i]) : S.moves;
+  stones.forEach((i, k) => {
+    const x = s * (i % N + .5), y = s * (Math.floor(i / N) + .5), white = game ? game.board[i] === 2 : k % 2;
     const stone = g.createRadialGradient(x - s * .15, y - s * .2, 0, x, y, s * .44);
     stone.addColorStop(0, white ? '#fff' : '#837f95'); stone.addColorStop(.45, white ? '#fffef6' : '#312d48');
     stone.addColorStop(1, white ? '#c9c5dc' : '#0b081d');
     g.fillStyle = '#65321f80'; circle(x, y + .055 * s, s * .45); g.fill();
     g.fillStyle = stone; circle(x, y, s * .44); g.fill();
-    if (k === S.moves.length - 1) {
+    if (game ? game.last.includes(i) : k === S.moves.length - 1) {
       g.strokeStyle = white ? '#d63450' : '#80f4d1'; g.lineWidth = .09 * s;
       circle(x, y, s * .19); g.stroke();
     }
   });
+  if (game) drawPoints(g,s,game,S.phase === 'play');
   if (el.c.matches(':focus-visible')) {
     g.strokeStyle = '#5b2cc0'; g.lineWidth = .08 * s;
     g.strokeRect((cursor % N + .06) * s, (Math.floor(cursor / N) + .06) * s, s * .88, s * .88);
@@ -480,12 +527,22 @@ export function omokUpdate(t) {
     if (S.phase === 'play') {
       if (t - lastHb > 3000) {
         lastHb = t;
-        sendDirect(S.op, S.kind === 'omok' ? { t: 'hb', g: S.g, m: S.moves } : S.kind === 'gugu' && S.myScore !== null ? { t: 'sc', g: S.g, v: S.myScore } : S.kind === 'rps' && S.myHand >= 0 ? { t: 'rp', g: S.g, r: S.round, h: S.myHand } : { t: 'hb', g: S.g });
+        if (S.point) sendPoint();
+        else sendDirect(S.op, S.kind === 'omok' ? { t: 'hb', g: S.g, m: S.moves } : S.kind === 'gugu' && S.myScore !== null ? { t: 'sc', g: S.g, v: S.myScore } : S.kind === 'rps' && S.myHand >= 0 ? { t: 'rp', g: S.g, r: S.round, h: S.myHand } : { t: 'hb', g: S.g });
       }
       if (t - S.seen > GONE_SEC * 1000) {
         // 19단 대결 중 연결이 끊기면 내 점수로 이긴 것으로
         if (S.kind === 'gugu' && S.myScore !== null && S.myScore >= 0) result(true, `${name(S.opNick)}와 연결이 끊겼어요.`);
         else if (!(S.kind === 'gugu' && S.myScore === null)) end(`${name(S.opNick)}와 연결이 끊겼어요.`);
+      } else if (S.point) {
+        const game = S.point;
+        if (t > game.deadline + GONE_SEC * 1000) {
+          sendDirect(S.op, { t:'quit', g:S.g });
+          end('대결을 동기화하지 못했어요. 다시 신청해 주세요.');
+        } else if (game.expire(t)) {
+          S.rules = S.surrender = false;
+          sendPoint(); render();
+        } else pointClock(el, game, t);
       }
     }
   }
