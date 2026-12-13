@@ -108,6 +108,7 @@ export function initGuide(openGames, context) {
   document.addEventListener('click', e=>{ if (e.target.closest('[data-guide]')) open(); });
   // 기존 게임의 Esc, 숫자 입력, 탭 순환보다 먼저 처리하고, 도감 안에서는 브라우저 기본 조작을 유지한다.
   addEventListener('keydown',e=>{
+    if (document.getElementById('school-dialog')?.open) return;
     const shortcut = e.code==='KeyR' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing;
     if (shortcut || (dialog.open && e.key==='Escape')) {
       e.preventDefault(); e.stopImmediatePropagation();

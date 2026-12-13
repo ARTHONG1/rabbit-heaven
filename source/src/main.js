@@ -1,3 +1,5 @@
+import { initSchoolUI } from './school-ui.js';
+import { school } from './ranking.js';
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
 import { bootUI, initUI, arrival, connection, notify } from './game-ui.js';
 import { vistas, overlookCamera } from './overlook.js';
@@ -242,6 +244,7 @@ async function main() {
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
   // 첫 접속과 다시 도전은 천국도 토끼굴 앞에서 시작한다.
   await warp(start.W.NAME, true);
+  initSchoolUI();
   startNet();
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -254,7 +257,7 @@ async function main() {
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
     let nr = 1;
-    for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
+    for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time, r); }
     setRabbitCount(nr);
     if (now - netT > 500) { netT = now; connection(NET); }
@@ -262,10 +265,10 @@ async function main() {
     if (R.gl) R.draw(CAM, SUN, PLAYER, time, vp);
     else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
-    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex);
+    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * (0.9 + 0.1 * (LOOK >> 6)), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id);
     let ln = 1;
-    for (let i = 0; i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex); }
+    for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
+      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * (0.9 + 0.1 * (r.look >> 6)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school); }
     hideLabelsFrom(ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();

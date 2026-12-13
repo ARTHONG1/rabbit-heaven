@@ -6,6 +6,7 @@ import { P, CAM } from './player.js';
 import { REMOTE, MAXR, sendDirect, onDirect, netOnline } from './net.js';
 import { NICK, nickText } from './names.js';
 import { fate } from './fate.js';
+import { school, prepareRank, reportWin, matchId } from './ranking.js';
 import { guguBattle } from './gugu.js';
 import { PointGame, SIZE as N } from './point-game.js';
 import { pointCSS, pointClock, pointPanel, drawPoints } from './point-ui.js';
@@ -183,24 +184,76 @@ function openGames() {
   S = { phase: 'pick', moves: [] };
   render();
 }
-function pick(kind) {
+// 신청 때 공개 학교 번호를 복사한다. 중계에서 학교 외에 교환하는 순위 정보는 익명 UID와 대결 번호뿐이다.
+const validId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+function schoolMatch(r, offer) {
+  const mySchool = school.public ? school.id : 0, opSchool = r?.school;
+  if (!Number.isSafeInteger(mySchool) || mySchool <= 0 || !Number.isSafeInteger(opSchool) || opSchool <= 0) return null;
+  if (mySchool === opSchool) { S.sameSchool = true; return null; }
+  if (offer && (offer.mySchool !== opSchool || offer.opSchool !== mySchool || !validId(offer.match) || !validId(offer.uid))) return null;
+  return { mySchool, opSchool, match: offer?.match, op: offer?.uid };
+}
+function matchLabel() {
+  if (S.sameSchool) return '같은 학교 친선전';
+  if (!S.rank) return '친선전';
+  return S.rank.me && S.rank.op ? '학교 대항전' : '학교 대항전 준비 중';
+}
+async function rankSignal(s) {
+  const rank = s.rank;
+  let timer;
+  try {
+    // 인증이 지연되거나 실패해도 친선전으로 계속한다.
+    const wait = Math.min(3000, ASK_SEC * 1000 - (now() - s.t0) - 500);
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, wait, ''); });
+    const uid = await Promise.race([prepareRank(), timeout]);
+    if (S === s && s.rank === rank && validId(uid) && uid !== rank.op && school.public && school.id === rank.mySchool) {
+      rank.match ??= matchId();
+      if (validId(rank.match)) {
+        rank.me = uid;
+        const { match, mySchool, opSchool } = rank;
+        return s.me === 1 ? { match, uid, mySchool, opSchool } : { match, uid };
+      }
+    }
+  } catch { /* 친선전 */ } finally { clearTimeout(timer); }
+  s.rank = null;
+}
+async function pick(kind) {
   if (!S || S.phase !== 'pick' || blocked()) return;
   // 고르는 사이 친구가 떠났다면 다른 토끼에게 대신 신청하지 않는다.
   const r = nearby(S.op);
   if (!r || r.id !== S.op) return updateOpponent(r);
   S.g = (Math.random() * 1e9) | 0; S.me = 1; S.seen = S.t0 = now();
   S.kind = kind; S.phase = 'asking';
-  sendDirect(S.op, { t: 'ask', g: S.g, nick: NICK.code, kind });
+  const s = S;
+  s.rank = schoolMatch(r);
   render();
+  let signal;
+  if (s.rank) {
+    signal = await rankSignal(s);
+    if (S !== s || s.phase !== 'asking') return;
+    if (blocked()) { close(); return; }
+    s.t0 = now(); // 상대가 신청을 받은 뒤 20초를 온전히 쓸 수 있게 한다.
+    el.tag.textContent = inviteTag();
+  }
+  sendDirect(s.op, { t: 'ask', g: s.g, nick: NICK.code, kind, ...signal });
 }
-function answer(ok) {
+async function answer(ok) {
   if (!S || S.phase !== 'asked') return;
-  if (ok && blocked()) return;
-  sendDirect(S.op, { t: 'ans', g: S.g, ok });
+  if (ok && (blocked() || S.accepting)) return;
+  const s = S;
+  let signal;
+  if (ok && s.rank) {
+    s.accepting = true;
+    signal = await rankSignal(s);
+    if (S !== s || s.phase !== 'asked') return;
+    if (blocked()) { close(); return; }
+  }
+  sendDirect(S.op, { t: 'ans', g: S.g, ok, ...signal });
   if (ok) { S.phase = 'play'; S.seen = now(); begin(); } else end('대결 신청을 거절했어요.');
 }
 function end(msg, title = '대결 종료') {
   if (!S) return;
+  if (S.phase !== 'play') S.rank = null;
   S.phase = 'over'; S.title = title; S.msg = msg; render();
 }
 function close() {
@@ -229,7 +282,7 @@ function place(i) {
 function after() {
   const w = winner(S.moves);
   if (w === 3) end('빈자리가 없어요.', '비겼어요!');
-  else if (w) result(w === S.me);
+  else if (w) completed(w === S.me);
   else render();
 }
 
@@ -240,13 +293,20 @@ onDirect((m) => {
     if (typeof m.kind !== 'string' || !Number.isInteger(m.nick) || m.nick<0 || m.nick>=1e7 || !Object.hasOwn(KINDS,m.kind)) return;
     if ((S && S.phase !== 'over') || blocked()) { sendDirect(m.from, { t: 'ans', g: m.g, ok: false, busy: true }); return; } // 대국 중·19단 게임 중이면 자동 사양
     S = { g: m.g, op: m.from, opNick: m.nick, me: 2, phase: 'asked', kind: m.kind, moves: [], t0: now(), seen: now() };
+    S.rank = schoolMatch(REMOTE.find(r => r.alive && r.id === m.from), m);
     render(); return;
   }
   if (!S || m.g !== S.g || m.from !== S.op) return;
+  if (S.phase === 'play' && now() - S.seen > GONE_SEC * 1000) S.rank = null;
   S.seen = now();
   if (m.t === 'ans' && S.phase === 'asking') {
     if (m.ok && blocked()) { close(); return; }
-    if (m.ok) { S.phase = 'play'; begin(); }
+    if (m.ok) {
+      const rank = S.rank;
+      if (rank?.me && m.match === rank.match && validId(m.uid) && m.uid !== rank.me) rank.op = m.uid;
+      else S.rank = null;
+      S.phase = 'play'; begin();
+    }
     else end(m.busy ? `${name(S.opNick)}는 지금 대결할 수 없어요.` : `${name(S.opNick)}가 신청을 거절했어요.`);
   } else if (m.t === 'quit' && S.phase !== 'over') {
     end(S.phase === 'play' ? `${name(S.opNick)}가 나갔어요.` : '상대가 신청을 취소했어요.');
@@ -288,11 +348,18 @@ function receivePoint(m) {
     S.surrender = false;
   } else sendPoint();
   if (game.outcome === 3) end(game.lines.length ? '둘 다 다섯 돌을 이었어요!' : '빈자리가 없어요.', '비겼어요!');
-  else if (game.outcome) result(game.outcome === S.me, game.outcome === S.me ? '다섯 돌을 이었어요!' : '상대가 다섯 돌을 이었어요.');
+  else if (game.outcome) completed(game.outcome === S.me, game.outcome === S.me ? '다섯 돌을 이었어요!' : '상대가 다섯 돌을 이었어요.');
   else render();
 }
 
 // ── 승패 → 세계 이동 ──
+// 두 쪽 모두 정상 승부만 보고한다. 기권·연결 종료의 세계 이동은 기존대로 처리한다.
+function completed(win, extra) {
+  if (S.rank?.me && S.rank.op && netOnline() && now() - S.seen <= GONE_SEC * 1000) {
+    void reportWin({ ...S.rank, kind: S.kind, win });
+  }
+  result(win, extra);
+}
 function result(win, extra = '') {
   S.won = win;
   end([extra, fate(win)].filter(Boolean).join('\n'), win ? '이겼어요!' : '아쉽게 졌어요');
@@ -303,8 +370,9 @@ function begin() {
   cursor = (N * N - 1) / 2;
   if (S.kind === 'gugu') {
     S.myScore = null; S.opScore = null; show(false);
-    guguBattle(S.g, `19단 대결 · ${name(S.opNick)}`, (v) => {
-      if (!S) return;
+    const s = S;
+    guguBattle(S.g, `19단 ${matchLabel()} · ${name(S.opNick)}`, (v) => {
+      if (S !== s || s.phase !== 'play') return;
       S.myScore = v; sendDirect(S.op, { t: 'sc', g: S.g, v });
       if (v < 0) { end(fate(false), '기권했어요'); return; }
       render(); judgeGugu();
@@ -320,7 +388,7 @@ function judgeGugu() {
   if (S.opScore !== null && S.opScore < 0) { if (S.myScore === null) return; result(true, `${name(S.opNick)}가 기권했어요.`); return; }
   if (S.myScore === null || S.opScore === null) return;
   const t = `나 ${S.myScore}점 : ${S.opScore}점 ${name(S.opNick)}`;
-  if (S.myScore === S.opScore) end(t, '비겼어요!'); else result(S.myScore > S.opScore, t);
+  if (S.myScore === S.opScore) end(t, '비겼어요!'); else completed(S.myScore > S.opScore, t);
 }
 function hand(h) {
   if (!S || S.kind !== 'rps' || S.phase !== 'play' || S.myHand >= 0) return;
@@ -334,7 +402,7 @@ function judgeRps() {
   if (d === 2) S.win++; else if (d === 1) S.lose++;
   S.log.push({ round: S.round, me: S.myHand, op: S.opHand, result: r });
   S.round++; S.myHand = -1; S.opHand = -1;
-  if (S.win >= 2 || S.lose >= 2) result(S.win > S.lose); else render();
+  if (S.win >= 2 || S.lose >= 2) completed(S.win > S.lose); else render();
 }
 
 // ── 대결 화면 ──
@@ -346,9 +414,10 @@ function countdown(t) {
   el.timer.style.setProperty('--left', left * 100 / ASK_SEC + '%');
   el.timer.lastElementChild.textContent = left + '초';
 }
+const inviteTag = () => `${KINDS[S.kind]} · ${RULES[S.kind]} · ${matchLabel()}`;
 function invite(op) {
   const incoming = S.phase === 'asked';
-  el.tag.textContent = `${KINDS[S.kind]} · ${RULES[S.kind]}`;
+  el.tag.textContent = inviteTag();
   el.h.textContent = incoming ? '대결 신청이 왔어요!' : '대결을 신청했어요';
   el.p.textContent = incoming ? `${op}와 한판 할까요?` : `${op}의 답을 기다리고 있어요.`;
   el.extra.innerHTML = art(S.kind === 'rps' ? 'scissors' : S.kind) + stakes +
@@ -423,13 +492,14 @@ function render() {
     button('규칙', null).dataset.guide = '';
     button('기권', () => { sendDirect(S.op, { t: 'quit', g: S.g }); end('기권했어요.'); });
   } else {
-    el.tag.textContent = `${KINDS[S.kind]} 대결 · ${op}`;
+    el.tag.textContent = `${KINDS[S.kind]} ${matchLabel()} · ${op}`;
     el.h.textContent = S.title;
     el.p.textContent = S.msg;
     if (S.log) rpsScore(op);
     else if (!board) el.extra.innerHTML = art(S.won ? 'cup' : S.kind === 'rps' ? 'scissors' : S.kind);
     button('닫기', close, 'y');
   }
+  if (playing) el.tag.prepend(matchLabel() + (S.kind === 'omok' ? '' : ' · '));
   if (board) draw();
   if (!(hadBoardFocus && board && playing)) el.h.focus({ preventScroll: true });
 }
@@ -499,6 +569,7 @@ function draw() {
 // 매 프레임: 가까운 토끼 찾기(0.25초마다), 신청 시간 초과, 상대 연결 확인
 export function omokUpdate(t) {
   if (S) {
+    if (S.rank && (!netOnline() || (S.phase === 'play' && t - S.seen > GONE_SEC * 1000))) S.rank = null;
     if (S.phase === 'asking' || S.phase === 'asked') countdown(t);
     if (S.phase === 'asking' && t - S.t0 > ASK_SEC * 1000) { sendDirect(S.op, { t: 'quit', g: S.g }); end(`${name(S.opNick)}가 대답하지 않았어요. 대결이 취소됐어요.`); }
     if (S.phase === 'asked' && t - S.t0 > ASK_SEC * 1000) end('시간이 지나 신청이 취소됐어요.');
@@ -541,6 +612,11 @@ export function initOmok(solo, memory) {
     if (e.code === 'Escape') escapeDuel();
   });
   addEventListener('resize', draw);
-  addEventListener('pagehide', () => { if (S && S.phase !== 'pick' && S.phase !== 'over') sendDirect(S.op, { t: 'quit', g: S.g }); });
+  addEventListener('pagehide', () => {
+    if (!S || S.phase === 'pick' || S.phase === 'over') return;
+    S.rank = null;
+    sendDirect(S.op, { t: 'quit', g: S.g });
+    if (S.phase !== 'play') end('대결이 취소됐어요.');
+  });
   return openGames;
 }

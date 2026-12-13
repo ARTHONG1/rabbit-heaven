@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "$scope": {
+      "wins": {
+        ".read": "$scope === 'v1' || $scope === 'trial'",
+        "$s": {
+          ".write": "auth != null && ($scope === 'v1' || $scope === 'trial') && newData.isNumber() && ((!data.exists() && newData.val() === 1) || newData.val() === data.val() + 1) && root.child($scope+'/tickets/'+auth.uid+'/s').val() === $s && newData.parent().parent().child('tickets/'+auth.uid+'/done').val() === true"
+        }
+      },
+      "tickets": {
+        "$uid": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && ($scope === 'v1' || $scope === 'trial') && $uid.matches(/^[a-zA-Z0-9]{20,40}$/) && newData.hasChildren(['m','t']) && newData.child('t').val() === now && newData.child('m').isString() && newData.child('m').val().matches(/^[a-f0-9]{64}$/) && ((auth.uid !== $uid && newData.hasChildren(['s','o','by']) && newData.child('by').val() === auth.uid && newData.child('s').val().matches(/^s[1-9][0-9]{3,4}$/) && newData.child('o').val().matches(/^s[1-9][0-9]{3,4}$/) && newData.child('s').val() !== newData.child('o').val() && !newData.hasChild('done') && newData.child('m').val() !== data.child('m').val() && (!data.exists() || now >= data.child('t').val()+3000)) || (auth.uid === $uid && data.hasChild('s') && data.child('t').val() >= now-60000 && newData.child('m').val() === data.child('m').val() && newData.child('done').val() === true && !newData.hasChild('s') && !newData.hasChild('o') && !newData.hasChild('by') && newData.parent().parent().child('wins/'+data.child('s').val()).val() !== root.child($scope+'/wins/'+data.child('s').val()).val()))",
+          "m": {},
+          "t": {},
+          "s": {},
+          "o": {},
+          "by": {},
+          "done": {},
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    }
+  }
+}

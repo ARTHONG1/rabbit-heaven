@@ -1,3 +1,4 @@
+import { byId } from './schools.js';
 // 닉네임 = 접속 번호: 처음 들어온 브라우저마다 공용 카운터를 1 올려 받은 번호 ("12번 토끼"), 브라우저에 저장
 import { icons, titles } from './expression-art.js';
 const COUNTER = 'https://abacus.jasoncameron.dev/hit/arthong1-rabbit-heaven/visitors';
@@ -29,7 +30,7 @@ export function createLabels(n) {
 }
 // i번째 이름표를 (x,y,z) 위에 놓는다. vp: 열 우선 뷰·투영 행렬
 let visibleStickers=0;
-export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex) {
+export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0) {
   if (i===0) visibleStickers=0;
   const L = POOL[i]; if (!L) return;
   const dx = x - cx, dy = y - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
@@ -43,7 +44,11 @@ export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex) {
       L.x = sx; L.y = sy; L.d.style.transform = `translate(-50%,-100%) translate(${sx | 0}px,${sy | 0}px)`;
     }
   }
-  if (show && L.code !== code) { L.code = code; L.name.textContent = nickText(code); }
+  if (show && (L.code !== code || L.school !== schoolId)) {
+    L.code = code; L.school = schoolId;
+    const badge = byId.get(schoolId)?.short;
+    L.name.textContent = (badge ? badge + ' · ' : '') + nickText(code);
+  }
   // 한 화면에 내 그림 + 친구 그림 6개까지. 외부 문자열은 넣지 않는다.
   const sticker=show && ex>=1 && ex<=6 && (!i || (d2<400 && visibleStickers<6)) ? ex : 0;
   if (sticker && i) visibleStickers++;
