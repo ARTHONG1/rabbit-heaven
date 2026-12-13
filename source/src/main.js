@@ -1,7 +1,7 @@
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
 import { bootUI, initUI, arrival, connection, notify } from './game-ui.js';
 import { vistas, overlookCamera } from './overlook.js';
-import { initMagic } from './magic.js';
+import { initMagic, magicActive } from './magic.js';
 import { initGPU, device } from './gpu.js';
 import { createGL } from './mobile-gl.js';
 import * as HW from './heaven-world.js';
@@ -17,8 +17,9 @@ import { buildWorld } from './build-world.js';
 import { createRenderer, createRealm, useRealm } from './renderer.js';
 import { resize, drawFrame, vp } from './draw.js';
 import { NICK, nickText, ensureNick, createLabels, placeLabel, hideLabelsFrom } from './names.js';
-import { initOmok, omokUpdate } from './omok.js';
-import { initGugu } from './gugu.js';
+import { initGuide } from './guide.js';
+import { initOmok, omokUpdate, duelGuide } from './omok.js';
+import { initGugu, guguActive } from './gugu.js';
 import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
@@ -195,6 +196,7 @@ async function main() {
     P.speed = 0; // 전망을 닫을 때 달리던 관성으로 절벽 쪽에 밀리지 않게 한다.
     fly = -1; CAM.free = true; vista = vistas[CUR.W.NAME];
   };
+  const updateGuide = initGuide(openGames, () => P.lock2 ? (guguActive() ? 'gugu' : magicActive() ? 'magic' : 'busy') : duelGuide());
   const updateUI = initUI(returnToPlayer, openGames, toggleVista);
   ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET; window.__REMOTE = REMOTE;
@@ -240,7 +242,7 @@ async function main() {
     CAM.fov = mobile && !CAM.free && R.w < R.h ? 1.12 : .95;
     if (vista) overlookCamera(CAM, vista, R.w/R.h);
     if (fly >= 0) { fly += dt; flyAt(fly); }
-    updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateUI(); poseRabbit(time);
+    updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateGuide(); updateUI(); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
     let nr = 1;

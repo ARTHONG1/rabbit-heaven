@@ -73,7 +73,7 @@ function open() {
 function start() {
   G={t0:performance.now(), lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};
   el.card.className='card play';
-  el.card.innerHTML=`<header><span></span><button id="gg-x">${VS?'기권':'그만하기'}</button></header>
+  el.card.innerHTML=`<header><span></span><button data-guide>규칙</button><button id="gg-x">${VS?'기권':'그만하기'}</button></header>
     <div class="top"><span id="gg-l"></span><span id="gg-s"></span><span id="gg-t"></span></div>
     <div class="bar"><i id="gg-bar"></i></div><main>
     <section><div id="gg-num"></div><div id="gg-q"></div>
@@ -148,6 +148,7 @@ function finish(why,win) {
     `<b>${rec?'✦ 새 최고 기록!':'최고 기록 '+best()+'점'}</b><br>${message}`,P.travel?'':'다시 하기');
 }
 function close(){ clearInterval(iv); G=null; show(false); }
+export const guguActive = () => !!G;
 export function initGugu(busy) {
   const st=document.createElement('style'); st.textContent=CSS; document.head.append(st);
   document.body.insertAdjacentHTML('beforeend',`<div id="gg"><div class="card"></div></div>`);

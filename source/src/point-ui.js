@@ -37,7 +37,6 @@ export const pointCSS = `
   #ok .point #ok-extra{grid-area:3/2}
   #ok .point #ok-b{grid-area:4/2}
 }
-@media(max-aspect-ratio:6/5){#ok .point.reading #ok-c{display:none}}
 @media(max-height:510px),(max-width:355px){
   #ok .card.board.point{padding:9px;gap:8px 16px}
   #ok .point .tag,#ok .point #ok-p,#ok .point #ok-extra,#ok .point .balance{font-size:13px}
@@ -71,13 +70,6 @@ export function pointPanel(el, session, button, confirm, resign, render) {
     el.p.textContent = '기권하면 패배해요. 유배지에서는 게임 아웃이에요.';
     button('계속하기', () => { session.surrender = false; render(); },'mint');
     button('기권 확정',resign);
-    return;
-  }
-  if (session.rules) {
-    el.h.textContent = '포인트 오목 규칙';
-    el.p.textContent = '규칙을 보는 동안에도 시간이 흘러요.';
-    note('① 번갈아 먼저 골라요. A와 B를 한 칸씩 고르면 중간에 가장 가까운 빈칸이 C가 돼요.\n② 칸마다 1점 이상! 더 많이 낸 쪽이 돌을 놓아요. 동점이면 A·B는 고른 사람, C는 A를 고른 사람이 가져가요.\n③ 다음 점수는 10점 + 남은 점수의 절반(버림). 각 단계 90초 뒤 자동 확정돼요.\n④ 다섯 개 이상 이으면 승리! 동시에 이으면 무승부예요.','hint');
-    button('돌아가기', () => { session.rules = false; render(); },'mint');
     return;
   }
   let action;
@@ -116,7 +108,7 @@ export function pointPanel(el, session, button, confirm, resign, render) {
     note('한 칸씩 고르면 중간에 C가 생겨요.\n세 칸에 몰래 점수를 나눠 돌 5개를 이어요.','hint');
     action = button(g.picking ? `${target} 확정` : '상대 차례',confirm,'y'); action.disabled = !g.picking || g.preview < 0;
   }
-  button('규칙', () => { session.rules = true; render(); });
+  button('규칙', null).dataset.guide = '';
   button('기권', () => { session.surrender = true; render(); });
 }
 

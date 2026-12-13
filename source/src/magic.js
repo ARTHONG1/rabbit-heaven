@@ -2,6 +2,7 @@
 // 1~9를 한 번씩 써서 가로·세로·대각선의 합이 모두 15가 되게 한다 (초등학생 수준: 4칸은 미리 채워 줌)
 import { P, CAM } from './player.js';
 import { CUR } from './realm.js';
+import { discoverTablet } from './guide.js';
 import { TABLET } from './prison-world.js';
 
 const TIME = 300, GIVEN = 4;
@@ -189,6 +190,7 @@ function proximity() {
 }
 function open() {
   if (blocked() || P.lock2) return;
+  discoverTablet();
   previousFocus = document.activeElement;
   P.lock2 = true;
   el.near.style.display = 'none';
@@ -238,7 +240,7 @@ function start() {
   el.card.classList.add('play');
   el.card.innerHTML = `
     <div class="top"><h3 id="ms-title">마방진</h3><span class="goal" id="ms-guide">모든 줄의 합은 <b>15</b></span>
-      <span id="ms-t" role="timer" aria-label="남은 시간">5:00</span><button id="ms-x">그만하기</button></div>
+      <span id="ms-t" role="timer" aria-label="남은 시간">5:00</span><button data-guide>규칙</button><button id="ms-x">그만하기</button></div>
     <div class="bar"><i id="ms-bar"></i></div>
     <div class="work">
       <div class="g" role="group" aria-label="가로, 세로, 대각선의 합을 15로 맞추세요">${grid}</div>
@@ -370,6 +372,7 @@ function keydown(e) {
     cells[(cells.indexOf(selected) + step + cells.length) % cells.length].focus();
   }
 }
+export const magicActive = () => M && !M.done;
 export function initMagic() {
   ui();
   el.wrap.addEventListener('keydown', keydown);
