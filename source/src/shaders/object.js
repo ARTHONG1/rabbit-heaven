@@ -119,6 +119,11 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     case 1u: { // 나무: 결
       let g = sin(lp.y * 3.0 + vnoise(lp.xz * 6.0 + lp.y) * 6.0) * 0.5 + 0.5;
       alb *= (0.75 + 0.35 * g) * tint; rough = 0.7;
+      if (REALM == 0.0 && pixel < .065) {
+        let uv = vec2f(lp.x+lp.z,lp.y+.32*lp.z);
+        let streak = vnoise(uv*vec2f(5.0,84.0)+g*2.0);
+        alb *= 1.0 + (.28*streak-.18)*(1.0-smoothstep(.012,.065,pixel));
+      }
     }
     case 2u: { // 돌: 얼룩, 이끼
       let st = fbm2(lp.xz * 3.0 + lp.y * 2.3 + i.seed * 9.0, 4);
@@ -126,6 +131,12 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       let moss = smoothstep(0.5, 0.9, n.y + 0.4 * fbm2(i.wp.xz * 1.7, 3));
       alb = mix(alb, vec3f(0.98, 0.86, 0.62), moss * 0.25); // 금빛 먼지
       rough = 0.45;
+      if (REALM == 0.0 && pixel < .08) {
+        let split = i.wp.xz + vec2f(.42,1.3)*i.wp.y;
+        let vein = 1.0-smoothstep(.01,.051,abs(vnoise(split*2.3+st*.6)-.41));
+        let fleck = vnoise(split*56.0)-.5;
+        alb *= 1.0+(.29*fleck-.16*vein)*(1.0-smoothstep(.012,.08,pixel));
+      }
       if (REALM == 2.0) { // 유배지 콘크리트: 거푸집 줄, 볼트 구멍, 빗물 자국, 밑동 때, 관공서 투톤 페인트
         let wy = i.wp.y;
         let u = i.wp.x + i.wp.z;
@@ -288,5 +299,79 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     grass = smoothstep(7.0, 12.0, distance(F.cam.xyz, i.wp));
   }
   return vec4f(c, grass);
+}
+`;
+
+// Independent tree pipeline: no rabbit, building or indoor material work in the layered sprays.
+export const CHERRY = common => common + /* wgsl */ `
+@group(1) @binding(0) var flowers: texture_2d<f32>;
+@group(1) @binding(1) var flowerSampler: sampler;
+struct Twig {
+  @builtin(position) pos: vec4f,
+  @location(0) wp: vec3f,
+  @location(1) n: vec3f,
+  @location(2) c: vec3f,
+  @location(3) @interpolate(flat) mat: u32,
+  @location(4) lp: vec3f,
+};
+fn turn(p: vec3f, a: f32) -> vec3f {
+  return vec3f(p.x*cos(a)+p.z*sin(a),p.y,p.z*cos(a)-p.x*sin(a));
+}
+@vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec3f, @location(3) m: f32,
+              @location(4) pr: vec4f, @location(5) ss: vec4f) -> Twig {
+  var wp = turn(p*ss.xyz,pr.w) + pr.xyz;
+  if (m == 28.0) {
+    let tip = 1.0 - fract(c.y*2.0);
+    let breeze = sin(F.cam.w*1.3+wp.x*.52+wp.z*.29)+.35*sin(F.cam.w*2.4+wp.z*1.23);
+    wp += vec3f(.034,.009,.019)*breeze*tip*ss.y;
+  }
+  return Twig(F.vp*vec4f(wp,1.0),wp,turn(n/ss.xyz,pr.w),c,u32(m),p);
+}
+struct Silhouette {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) @interpolate(flat) mat: u32,
+};
+@vertex fn vsShadow(@location(0) p: vec3f, @location(2) c: vec3f, @location(3) m: f32,
+                    @location(4) pr: vec4f, @location(5) ss: vec4f) -> Silhouette {
+  let wp = turn(p*ss.xyz,pr.w)+pr.xyz;
+  return Silhouette(F.lvp*vec4f(wp,1.0),c.xy,u32(m));
+}
+@fragment fn fsShadow(i: Silhouette) {
+  if (i.mat == 28u && textureSampleLevel(flowers,flowerSampler,i.uv,4.0).a < .44) { discard; }
+}
+@fragment fn fs(i: Twig, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+  let dx = dpdx(i.c.xy); let dy = dpdy(i.c.xy);
+  let pixel = length(fwidth(i.wp));
+  var n = normalize(i.n);
+  let sd = normalize(F.sun.xyz);
+  if (i.mat == 28u) {
+    let f = textureSampleGrad(flowers,flowerSampler,i.c.xy,dx,dy);
+    let dist = distance(i.wp,F.cam.xyz);
+    if (f.a < .42-.19*smoothstep(12.0,84.0,dist) || dist < .61) { discard; }
+    if (!ff) { n = -n; }
+    let l = dot(sd,n);
+    let proj = F.lvp*vec4f(i.wp+sd*.12,1.0);
+    let shadow = textureSampleCompareLevel(shadowMap,shadowSmp,proj.xy*vec2f(.5,-.5)+.5,proj.z-.0006);
+    let trans = pow(max(dot(normalize(i.wp-F.cam.xyz),sd),0.0),5.0);
+    let sun = (.28 + .77*abs(l) + .45*trans)*shadow;
+    // Pink bounce from nearby petals keeps shadowed flowers luminous under the game tone curve.
+    let sky = vec3f(.91,.78,.83)+vec3f(.085,.11,.145)*n.y;
+    let pigment = mix(f.rgb*f.rgb,f.rgb,.36);
+    let base = (pigment*vec3f(.99,.91,.92)+vec3f(.05,.09,.066)*f.r)*i.c.z;
+    return vec4f(applyFog(base*(sky+SUNC*sun*F.sun.w*.68),i.wp),1.0);
+  }
+  let p = i.lp;
+  let uv = vec2f(p.x+.71*p.z,p.y)+vec2f(.28*p.z,.11*p.x);
+  let g = vnoise(uv*vec2f(9.0,2.7));
+  let ridge = vnoise(uv*vec2f(36.0,4.2)+vec2f(1.63*g,0.0));
+  let fine = (vnoise(uv*158.0)-.5)*(1.0-smoothstep(.008,.042,pixel));
+  let crack = smoothstep(.61,.83,ridge);
+  let lent = smoothstep(.68,.9,vnoise(uv*vec2f(14.0,105.0)))*g;
+  var bark = mix(vec3f(.032,.016,.021),i.c,ridge*ridge+.23*g+.18*fine)*(1.0-.76*crack)+vec3f(.16,.12,.08)*lent;
+  let moss = smoothstep(.5,.75,vnoise(uv*3.4)+.16*fine-.33*p.y);
+  bark = mix(bark,vec3f(.071,.129,.03)*(1.0+fine),moss);
+  n=normalize(n+vec3f(ridge-.5,fine,g-.5)*.53);
+  return vec4f(applyFog(shade(bark,n,i.wp,.94,.56+.44*smoothstep(.0,1.4,p.y),.0,false),i.wp),1.0);
 }
 `;

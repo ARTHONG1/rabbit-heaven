@@ -4,6 +4,8 @@ import { lookAt, mul, perspectiveRZ } from './math.js';
 import { blockGL } from './shaders/block-light.js';
 import { lodgeGL } from './shaders/lodge-shading.js';
 import { vistas } from './overlook.js';
+import { blossomAtlas } from './blossom-atlas.js';
+import { cherryLevels, cherryLod, contactField } from './cherry.js';
 
 const common = `#version 300 es
 precision highp float;
@@ -36,9 +38,9 @@ void main(){
     n=normalize(n);
     mat=-1;
     if(realm==0){
-      c=mix(vec3(.23,.58,.17),vec3(.58,.72,.23),data.w);
+      local=vec2(data.x,place.x); // 길 마스크, 접지 음영
+      c=mix(vec3(.16,.39,.085),vec3(.49,.64,.16),data.w);
       c=mix(c,vec3(.92,.82,.59),data.z);
-      c=mix(c,vec3(.78,.51,.27),data.x);
       c=mix(vec3(.44,.38,.49),c,smoothstep(.48,.78,n.y));
       c=mix(c,vec3(.95,.88,.78),data.y);
     }else if(realm==1){
@@ -78,28 +80,70 @@ void main(){
     p.xz=yaw*p.xz; n.xz=yaw*n.xz;
     p+=place.xyz;
     if(mat==3 || mat==8) p.x+=.008*pos.y*pos.y*sin(eye.w*1.5+p.z*.31);
+    if(realm==0 && mat==28){
+      float breeze=sin(eye.w*1.68+dot(p.xz,vec2(1.11,.52))+.48*sin(eye.w*2.8+p.y));
+      p.xz+=vec2(.071,.032)*breeze*(1.-fract(data.y*2.));
+    }
   }
   albedo=c; world=p; norm=normalize(n);
   gl_Position=vp*vec4(p,1.);
   gl_Position.z=2.*gl_Position.z-gl_Position.w; // 역 Z [0,1] → [-1,1]
 }`;
 
-const fragment = common + `
+const hashGL = `
+float starHash(vec2 p){
+  vec2 q=fract(p*vec2(123.34,456.21));
+  q+=dot(q,q+45.32);
+  return fract(q.x*q.y);
+}
+`;
+const fragment = common + hashGL + `
 in vec3 world, norm, albedo;
 in vec2 local;
 flat in int mat;
 flat in float glow;
 uniform vec3 player;
 uniform bool preview;
+uniform highp sampler2D blossoms;
 out vec4 color;
-// WebGPU의 goldStars와 같은 털 좌표와 점멸 주기.
-float starHash(vec2 p){
-  vec2 q=fract(p*vec2(123.34,456.21));
-  q+=dot(q,q+45.32);
-  return fract(q.x*q.y);
-}
 ${lodgeGL}
 ${blockGL}
+// 나뭇그늘과 길 가장자리에 모여 있는 꽃잎. 먼 곳의 미세한 결은 픽셀 크기로 걸러낸다.
+vec3 gardenFloor(vec2 p, float pixel, float slope){
+  float patchy=vnoise(p*.78);
+  float fine=1.-smoothstep(.018,.085,pixel);
+  float grain=fine>0. ? fine*(vnoise(p*12.)-.5) : 0.;
+  float path=smoothstep(.08,.9,local.x+.34*(patchy-.5)+.16*grain);
+  vec3 dirt=mix(vec3(.43,.22,.11),vec3(.88,.66,.38),patchy);
+  vec3 base=mix(albedo,dirt,path*slope);
+  float shade=local.y*(1.17-.54*patchy-.2*grain);
+  base*=(.84+.31*patchy+.29*grain)*(1.-shade*vec3(.58,.51,.35));
+  if(fine>0. && slope>0.){
+    vec2 grid=p*5.4, cell=floor(grid);
+    float chance=starHash(cell), edge=4.*path*(1.-path);
+    float density=(.08+.14*path+.45*edge+.65*local.y)*smoothstep(.18,.64,patchy);
+    if(chance<density){
+      vec2 jitter=vec2(starHash(cell+7.3),starHash(cell+18.1))-.5;
+      vec2 q=fract(grid)-.5-.48*jitter;
+      q.y+=q.x*jitter.x*2.4;
+      q*=vec2(5.,7.8);
+      float petal=1.-smoothstep(.47,1.12,dot(q,q)-q.x*.23);
+      base=mix(base,vec3(1.48,.72+.35*jitter.y,.86)*(1.-.36*shade),petal*fine*slope);
+    }
+  }
+  return base;
+}
+vec3 cherryBark(vec3 p, float pixel){
+  if(pixel>=.09) return albedo*.79;
+  vec2 uv=vec2(p.x+.67*p.z,p.y);
+  float bend=vnoise(uv*vec2(6.,1.7));
+  uv.x+=.062*bend;
+  float ridge=vnoise(uv*vec2(35.,4.));
+  float detail=1.-smoothstep(.009,.056,pixel);
+  float scar=smoothstep(.72,.88,vnoise(uv*vec2(9.,81.)));
+  return albedo*(.53+.51*bend+detail*(.87*(ridge-.5)+.63*scar));
+}
+// WebGPU의 goldStars와 같은 털 좌표와 점멸 주기.
 vec3 goldStars(vec2 uv,float t){
   uv*=11.;
   vec2 cell=floor(uv), jitter=vec2(starHash(cell),starHash(cell+13.7));
@@ -138,7 +182,7 @@ void main(){
   bool coat=mat==6 || mat==10 || (mat>=14 && mat<=16);
   bool matte=coat && glow==0.;
   vec3 c=albedo*light;
-  if(mat>=21 || realm>=3){
+  if((mat>=21 && mat<=27) || realm>=3){
     vec4 paint=lodgeSurface(mat,albedo,world,n,v,pixel);
     if(matte) paint.a=0.;
     if(realm==4) c=blockLight(mat,paint,world,n,v,player,eye.w);
@@ -147,15 +191,32 @@ void main(){
     else c=paint.rgb*light;
   }
   float rim=1.-max(0.,dot(n,v));
-  if(mat==-1){
+  if(realm==0 && mat==28){
+    // 투명 픽셀이 밉에서 꽃 가장자리를 어둡게 만들지 않도록 미리 곱한 알파를 복원한다.
+    vec4 spray=texture(blossoms,albedo.xy);
+    if(spray.a<.36 || dist<.58) discard;
+    vec3 petal=spray.rgb/spray.a;
+    float facing=dot(n,v)<0. ? -dot(n,sun.xyz) : dot(n,sun.xyz);
+    float through=max(0.,dot(-v,sun.xyz));
+    through*=through*through;
+    float sunlit=.22+.78*max(facing,0.)+.63*max(-facing,0.)+.44*through*through;
+    vec3 sky=vec3(.68,.39,.55)*(.79+.21*abs(n.y));
+    c=petal*petal*albedo.z*(sky+vec3(1.28,.92,.78)*sunlit);
+  }else if(realm==0 && mat==29){
+    c=cherryBark(world,pixel)*light;
+  }else if(mat==-1){
     vec2 xz=world.xz;
-    float grain=sin(xz.x*1.87+sin(xz.y*2.1))*cos(xz.y*1.63+xz.x);
-    c*=1.+.07*grain+.09*sin(xz.x*.57+xz.y*.38);
-    if(realm==1) c+=vec3(1.7,.22,.022)*(local.x+.24*(1.-smoothstep(.0,.055,abs(grain))))*(.8+.2*sin(eye.w+world.x));
-    if(realm==2){
-      vec2 joint=abs(fract(xz*.25)-.5);
-      c*=.81+.19*smoothstep(.002,.013,min(joint.x,joint.y));
-      c+=vec3(.10,.18,.22)*rim*rim*(.6+.4*grain);
+    if(realm==0){
+      c=gardenFloor(xz,pixel,smoothstep(.52,.8,n.y))*light;
+    }else{
+      float grain=sin(xz.x*1.87+sin(xz.y*2.1))*cos(xz.y*1.63+xz.x);
+      c*=1.+.07*grain+.09*sin(xz.x*.57+xz.y*.38);
+      if(realm==1) c+=vec3(1.7,.22,.022)*(local.x+.24*(1.-smoothstep(.0,.055,abs(grain))))*(.8+.2*sin(eye.w+world.x));
+      if(realm==2){
+        vec2 joint=abs(fract(xz*.25)-.5);
+        c*=.81+.19*smoothstep(.002,.013,min(joint.x,joint.y));
+        c+=vec3(.10,.18,.22)*rim*rim*(.6+.4*grain);
+      }
     }
     if(!preview){
       vec3 delta=world-player; delta.y*=.45;
@@ -183,6 +244,14 @@ void main(){
   }else if(mat==20){
     float wave=sin(world.x*2.+eye.w)*sin(world.z*3.2-eye.w);
     c=mix(vec3(.032,.44,.54),vec3(.65,.93,1.),clamp(rim*rim+.09*wave,0.,1.));
+    if(realm==0){
+      float ripple=vnoise(world.xz*vec2(1.6,6.)+vec2(.23,-.46)*eye.w)-.5;
+      vec3 surface=normalize(vec3(.075*wave,1.,.21*ripple));
+      vec3 reflected=reflect(-v,surface);
+      float gleam=smoothstep(.974,1.,dot(reflected,sun.xyz));
+      c=mix(c,vec3(1.,.74,.62),.53*smoothstep(.48,.95,rim+.16*ripple));
+      c+=vec3(1.,.83,.56)*(.13*ripple+2.1*gleam);
+    }
   }
   c=max(c,vec3(0.));
   if(mat==25) c=sqrt(c/(.49+c));
@@ -201,11 +270,21 @@ void main(){
   ray=vec3(p*span,-1.)*mat3(view);
   gl_Position=vec4(p,-1.,1.);
 }`;
-const skyFragment = common + `
+const skyFragment = common + hashGL + `
 in vec3 ray;
 uniform vec4 opening;
 uniform float sea;
 out vec4 color;
+float cloudNoise(vec2 p){
+  vec2 i=floor(p), u=fract(p);
+  u=u*u*(3.-2.*u);
+  return mix(mix(starHash(i),starHash(i+vec2(1,0)),u.x),
+             mix(starHash(i+vec2(0,1)),starHash(i+1.),u.x),u.y);
+}
+float clouds(vec2 p){
+  float mass=cloudNoise(p);
+  return .66*mass+.34*cloudNoise(p*2.83+mass);
+}
 void main(){
   vec3 d=normalize(ray);
   if(realm>=3){
@@ -229,10 +308,16 @@ void main(){
   float a=1.;
   if(d.y<-.002 && eye.y>sea){
     vec2 p=eye.xz+d.xz*((sea-eye.y)/d.y);
-    vec2 t=p*.21+eye.w*vec2(.061,.029);
-    float wave=.5+.27*sin(t.x+sin(t.y))+.23*sin(t.y*1.8+cos(t.x*1.4));
-    vec3 water=realm==0 ? mix(vec3(.76,.73,.97),vec3(1.,.98,.96),wave) :
-      realm==1 ? mix(vec3(.58,.07,.054),vec3(1.,.71,.09),wave*wave) : mix(vec3(.03,.12,.2),vec3(.11,.32,.4),wave);
+    float wave;
+    vec3 water;
+    if(realm==0){
+      wave=clouds(p*.069+eye.w*vec2(.018,.009));
+      water=mix(vec3(.61,.61,.84),vec3(1.06,.94,.88),smoothstep(.24,.71,wave));
+    }else{
+      vec2 t=p*.21+eye.w*vec2(.061,.029);
+      wave=.5+.27*sin(t.x+sin(t.y))+.23*sin(t.y*1.8+cos(t.x*1.4));
+      water=realm==1 ? mix(vec3(.58,.07,.054),vec3(1.,.71,.09),wave*wave) : mix(vec3(.03,.12,.2),vec3(.11,.32,.4),wave);
+    }
     c=mix(c,water,smoothstep(.002,.16,-d.y));
     if(opening.z>0.){
       float r=length((p-opening.xy)/opening.zw)+.13*(wave-.5);
@@ -240,6 +325,11 @@ void main(){
       c=mix(realm==0 ? vec3(1.,.88,1.) : vec3(1.,.76,.2),c,smoothstep(.9,1.07,r));
     }
   }else{
+    if(realm==0){
+      float cotton=clouds(d.xz*(1.72/(.16+abs(d.y)))+vec2(eye.w*.007,0.));
+      vec3 puff=mix(vec3(.78,.76,.9),vec3(1.06,1.,.95),cotton);
+      c=mix(c,puff,smoothstep(.39,.71,cotton-.17*d.y)*smoothstep(0.,.09,d.y));
+    }
     float s=max(0.,dot(d,sun.xyz));
     c+=(realm==0 ? vec3(1.,.79,.44) : realm==1 ? vec3(1.,.34,.12) : vec3(.57,.77,1.))
       *(.38*pow(s,16.)+.49*pow(s,220.)+smoothstep(.9986,.9991,s));
@@ -263,9 +353,10 @@ function program(gl, vs, fs, uniforms) {
 }
 
 // 원래 격자·대각선을 유지하고, 구름 아래 생략된 칸의 미사용 정점은 업로드하지 않는다.
-function terrain(W) {
+function terrain(W, contact) {
   const { n, res, half } = W.HF, h = W.HGRID;
   const ids = new Int32Array(n*n).fill(-1);
+  const shade = contact ? new Uint8Array(n*n) : null;
   const v = new Float32Array(n*n*10), i = new Uint32Array((n-1)*(n-1)*6);
   let nv = 0, ni = 0;
   function index(k) {
@@ -275,6 +366,7 @@ function terrain(W) {
     const dz = h[row ? k-n : k] - h[row<n-1 ? k+n : k];
     v.set([x,h[k],z,dx,2*res,dz], nv*10);
     if (Math.abs(x)<165 && Math.abs(z)<165) v.set(W.surfaceMask(x,z), nv*10+6);
+    if (shade) shade[nv]=contact[k];
     return ids[k] = nv++;
   }
   for (let z=0; z<n-1; z++) for (let x=0; x<n-1; x++) {
@@ -283,7 +375,7 @@ function terrain(W) {
     const a=index(k), b=index(k+1), c=index(k+n), d=index(k+n+1);
     i[ni++]=a; i[ni++]=c; i[ni++]=b; i[ni++]=b; i[ni++]=c; i[ni++]=d;
   }
-  return { v:v.subarray(0,nv*10), i:i.subarray(0,ni) };
+  return { v:v.subarray(0,nv*10), i:i.subarray(0,ni), shade:shade?.subarray(0,nv) };
 }
 
 const omitted = new Set(['wire','cage','bars','cctv','drum','pallet','chain','rack','drain']);
@@ -292,11 +384,28 @@ export function createGL(canvas) {
   const gl = canvas.getContext('webgl2', { alpha:false, antialias:false, depth:true });
   if (!gl) throw new Error('WebGL2 unavailable');
   const R = { gl, realms:{}, dyn:[], stats:{ gpu:0, gpuN:0, tris:0, below:0, gpuHist:new Float32Array(600) } };
-  const scene = program(gl, vertex, fragment, 'vp ground player preview');
+  const scene = program(gl, vertex, fragment, 'vp ground player preview blossoms');
   const sky = program(gl, skyVertex, skyFragment, 'view span opening sea');
   const proj = new Float32Array(16), view = new Float32Array(16), lowerVP = new Float32Array(16);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.GEQUAL); gl.clearDepth(0);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  // 양면 카드와 기존 메시 모두 뒷면을 그린다. 천국에 처음 들어갈 때만 아틀라스를 만든다.
+  gl.disable(gl.CULL_FACE);
+  const atlas=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,atlas);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.useProgram(scene.id); gl.uniform1i(scene.blossoms,0);
+  function uploadBlossoms() {
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,blossomAtlas());
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
 
   function upload(mesh, capacity=0) {
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
@@ -310,6 +419,11 @@ export function createGL(canvas) {
       gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,a===2 ? 4 : 3,gl.FLOAT,false,40,a*12);
     }
     const part = { vao, type, n:mesh.i.length };
+    if (mesh.shade) {
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER,mesh.shade,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,1,gl.UNSIGNED_BYTE,true,0,0);
+    }
     if (capacity) {
       part.arr = new Float32Array(capacity*8); part.count = 0;
       part.instances = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, part.instances);
@@ -324,14 +438,21 @@ export function createGL(canvas) {
   }
 
   R.createRealm = (W, protos, S) => {
-    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W)), protos:[] };
-    for (const {name,mesh,inst} of protos) {
+    const heaven=S.name==='heaven';
+    const contact=heaven && contactField(protos,W.HF);
+    if (heaven) {
+      uploadBlossoms();
+      protos=cherryLevels(protos);
+    }
+    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W,contact)), protos:[] };
+    for (const {name,mesh,inst,lod} of protos) {
       if (!inst.length) continue;
       const p = upload(mesh,inst.length/8);
       let r2=0;
       const v=mesh.v;
       for (let j=0; j<v.length; j+=10) r2=Math.max(r2,v[j]**2+v[j+1]**2+v[j+2]**2);
       p.name=name; p.src=inst; p.radius=Math.sqrt(r2);
+      if (heaven) p.lod=lod;
       K.protos.push(p);
     }
     if (W.POND) {
@@ -380,6 +501,7 @@ export function createGL(canvas) {
       let j=0;
       for (let k=0; k<s.length; k+=8) {
         const dx=s[k]-x, dy=s[k+1]-y, dz=s[k+2]-z;
+        if (p.lod!==undefined && p.lod!==cherryLod(dx*dx+dy*dy+dz*dz,.55)) continue;
         const r=p.radius*Math.max(s[k+4],s[k+5],s[k+6]);
         const depth=-(dx*view[2]+dy*view[6]+dz*view[10]);
         if (depth < -r || (!preview && depth>45+r*70*(R.quality ?? .55)) ||

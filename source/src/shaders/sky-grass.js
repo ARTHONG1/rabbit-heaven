@@ -16,7 +16,7 @@ struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
 // 풀잎: 카메라 주변 격자에서 해시로 흩뿌림. 높이/마스크는 텍스처에서.
 export const GRASS = (COMMON) => COMMON + /* wgsl */ `
 @group(1) @binding(0) var hmap: texture_2d<f32>;   // r = 높이
-@group(1) @binding(1) var gmap: texture_2d<f32>;   // r = 풀 밀도, g = 꽃, b = 꽃 색상 인덱스
+@group(1) @binding(1) var gmap: texture_2d<f32>;   // r = 풀 밀도, g = 꽃, b = 꽃 색상 인덱스, a = 천국 접촉 음영
 struct Layer { spacing: f32, radius: f32, side: f32, width: f32, inner: f32, hmul: f32, p0: f32, p1: f32 };
 @group(1) @binding(2) var<uniform> L: Layer;
 
@@ -59,6 +59,10 @@ fn blade(vi: u32, ii: u32, shadow: bool) -> VO {
   if (r3 > dens) { o.pos = vec4f(0.0, 0.0, 2.0, 1.0); return o; }
   let isFlower = g.g > 0.5 && r1 < 0.35;
   var hgt = (0.35 + 0.55 * r2) * (0.6 + 0.6 * g.r) * smoothstep(0.0, 0.4, fade) * L.hmul;
+  if (REALM == 0.0) {
+    // 길가의 짧은 풀에서 키 큰 풀밭으로 이어진다. 지면과 같은 큰 색 무늬.
+    hgt *= (0.48 + 0.29 * g.r) * (0.89 + 0.22 * r3);
+  }
   if (isFlower) { hgt = 0.42 + 0.2 * r2; }
   let y0 = texel(hmap, xz).r;
   // 플레이어가 지나가면 눕힘
@@ -83,10 +87,21 @@ fn blade(vi: u32, ii: u32, shadow: bool) -> VO {
   // 둥글게 말린 잎 법선
   let nb = normalize(vec3f(dir.x, 0.0, dir.y) + vec3f(perp.x, 0.0, perp.y) * sideSign * 0.6 + vec3f(0.0, 0.8, 0.0));
   o.n = nb;
-  let dry = smoothstep(0.45, 0.85, vnoise(xz * 0.08));
-  var col = mix(vec3f(0.14, 0.30, 0.05), vec3f(0.38, 0.50, 0.10), r2);
-  col = mix(col, vec3f(0.62, 0.56, 0.22), dry * 0.4);
-  col *= mix(0.35, 1.15, t);
+  var col: vec3f;
+  if (REALM == 0.0) {
+    // 찬 녹색 뿌리에서 빛을 받는 얇은 연둣빛 끝으로. 접촉 그림자는 밑동에 집중.
+    let grove = vnoise(xz * 0.14);
+    let straw = smoothstep(0.42, 0.86, 0.72 * grove + 0.28 * r3);
+    let tip = mix(vec3f(0.167, 0.314, 0.078), vec3f(0.34, 0.40, 0.147), straw);
+    col = mix(vec3f(0.018, 0.055, 0.032), tip, t * (1.16 - 0.16 * t));
+    col *= (0.76 + 0.33 * r2 + 0.16 * grove) * (1.0 - g.a * (0.33 - 0.20 * t));
+    o.n = normalize(nb + vec3f(0.0, 0.20 + 0.36 * t, 0.0));
+  } else {
+    let dry = smoothstep(0.45, 0.85, vnoise(xz * 0.08));
+    col = mix(vec3f(0.14, 0.30, 0.05), vec3f(0.38, 0.50, 0.10), r2);
+    col = mix(col, vec3f(0.62, 0.56, 0.22), dry * 0.4);
+    col *= mix(0.35, 1.15, t);
+  }
   o.flower = 0.0;
   if (isFlower && seg >= segs - 1.0) {
     let pal = array<vec3f, 4>(vec3f(1.2, 1.15, 1.1), vec3f(1.1, 0.55, 0.8), vec3f(1.2, 0.9, 0.3), vec3f(0.7, 0.7, 1.2));
@@ -105,9 +120,12 @@ fn blade(vi: u32, ii: u32, shadow: bool) -> VO {
 
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   var n = normalize(i.n);
-  if (!ff) { n = reflect(n, vec3f(0.0, 1.0, 0.0)) * vec3f(-1.0, 1.0, -1.0); }
+  let heaven = REALM == 0.0;
+  // 천국 풀은 양면 모두 위쪽의 부드러운 빛을 받되 역광 투과는 잎끝에서만 강해진다.
+  if (!heaven && !ff) { n = reflect(n, vec3f(0.0, 1.0, 0.0)) * vec3f(-1.0, 1.0, -1.0); }
   let ao = mix(0.35, 1.0, i.v);
-  var c = shade(i.c, n, i.wp, 0.7, ao, 1.0, false);
+  let transmission = select(1.0, 0.24 + 0.52 * i.v, heaven);
+  var c = shade(i.c, n, i.wp, 0.7, ao, transmission, heaven);
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);
 }

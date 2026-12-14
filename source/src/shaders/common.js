@@ -58,15 +58,97 @@ fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
   return mix(1.0, s / 8.0, edge);
 }
 `;
-const gardenSky = realm => /* wgsl */ `
-const REALM = ${realm}.0;
-const SUNC = vec3f(1.0, 0.80, 0.56);
-const SKYZ = vec3f(0.08, 0.30, 1.0);
-const SKYH = vec3f(1.0, 0.80, 0.62);
-const CLOUD_Y = -14.0;
-const MOON_DIR = vec3f(-0.42, 0.36, -0.83);
+// 천국 전용 대기. 생활동과 블록 세계는 기존 하늘과 안개를 그대로 쓴다.
+const heavenAir = /* wgsl */ `
+fn skyAbove(d: vec3f) -> vec3f {
+  let sd = normalize(F.sun.xyz);
+  let h = max(d.y, 0.0);
+  let mu = max(dot(d, sd), 0.0);
+  let sunward = pow(mu, 6.0);
+  // 복숭아색 수평선에서 청명한 푸른 하늘로. 해를 등진 구름에는 엷은 보랏빛.
+  var c = mix(vec3f(.98,.69,.59), vec3f(.057,.22,.68), pow(min(h * 2.1, 1.0), .44));
+  let wind = vec2f(.005, .0015) * F.cam.w;
+  if (h > .008) {
+    let p = d.xz * (1.77 / (.16 + h)) + wind;
+    let curl = fbm2(p * 1.5, 2);
+    let q = fbm2(p + .74 * curl, 4);
+    let cotton = smoothstep(.33, .71, q - .20 * h) * smoothstep(.008, .09, h);
+    let cloud = mix(vec3f(.63,.61,.83), vec3f(1.33,1.09,.91), q);
+    c = mix(c, cloud, cotton) + SUNC * sunward * cotton * (1.0 - cotton) * 1.65;
+  }
+  if (h < .10) {
+    // 두 겹의 먼 구름 둑 사이로 떠 있는 섬. 방위각 경계 없이 수평선을 잇는다.
+    let bank = fbm2(d.xz * 7.0 + wind, 3);
+    let ridge = .014 + .036 * bank + .014 * vnoise(d.xz * 56.0);
+    let island = smoothstep(.58,.73,vnoise(d.xz * 10.0 + 2.7));
+    c = mix(c, vec3f(.51,.50,.72), island * (1.0 - smoothstep(ridge - .006, ridge, h)) * .65);
+    let lip = .073 * bank - .014;
+    let mist = 1.0 - smoothstep(lip - .015, lip + .025, h);
+    c = mix(c, mix(vec3f(.76,.67,.84), vec3f(1.3,.99,.80), bank), mist * .76);
+  }
+  // 보름달과 해무리는 남기되 넓은 후광보다 해 가까이 빛을 모은다.
+  let md = dot(d, normalize(MOON_DIR));
+  c = mix(c, vec3f(1.9,1.85,1.75), smoothstep(.99955,.9997,md));
+  c += vec3f(.05,.05,.07) * pow(max(md,0.0),200.0);
+  let halo = (mu - .927) * 95.0;
+  c += SUNC * (.38 * sunward + 1.15 * pow(mu,140.0) + .08 * exp(-halo * halo));
+  return c + SUNC * 80.0 * smoothstep(.9994, .9998, mu);
+}
 
-// 천국의 황금 새벽 하늘
+// 구름바다: 같은 바람에 흐르는 굴곡을 해 쪽에서 한 번 더 읽어 골과 볕을 나눈다.
+fn cloudMass(q: vec2f) -> f32 {
+  return fbm2(q + 1.22 * fbm2(q * 1.47, 2), 4);
+}
+fn cloudSea(d: vec3f) -> vec3f {
+  let t = (CLOUD_Y - F.cam.y) / min(d.y, -.002);
+  let horizon = skyAbove(vec3f(d.x, 0.0, d.z) / max(length(d.xz), .001));
+  if (t >= 650.0) { return horizon; }
+  let sd = normalize(F.sun.xyz);
+  let p = F.cam.xz + d.xz * t;
+  let wind = vec2f(.012,.0048) * F.cam.w;
+  let q = p * .032 + wind;
+  let mass = cloudMass(q);
+  let slope = mass - cloudMass(q + sd.xz * .082);
+  let detail = 1.0 - smoothstep(120.0, 420.0, t);
+  let light = clamp(.95 + 1.85 * slope * detail, .69, 1.33);
+  let crest = smoothstep(.24, .69, mass);
+  var c = mix(vec3f(.29,.28,.49), vec3f(1.24,.99,.87), crest) * light;
+  // 2차 층은 더 천천히 흘러 골짜기 아래로 비친다.
+  let lower = fbm2(p * .019 + wind * .36 + 9.0, 3);
+  c = mix(c, vec3f(.65,.54,.79) + SUNC * .46 * lower, (1.0 - crest) * smoothstep(.31,.69,lower));
+  c += SUNC * pow(max(dot(d,sd),0.0),6.0) * (.26 + .45 * crest);
+  let coverage = smoothstep(.002,.11,-d.y) * (1.0 - smoothstep(65.0,650.0,t));
+  return mix(horizon, c, coverage);
+}
+
+fn skyColor(d: vec3f) -> vec3f {
+  if (d.y < -0.002 && F.cam.y > CLOUD_Y) { return cloudSea(d); }
+  return skyAbove(d);
+}
+
+// 큰 섬 사이의 거리에는 옅은 공기층, 낮은 풀밭과 절벽에는 짙은 물안개.
+fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
+  let v = wp - F.cam.xyz;
+  let dist = length(v);
+  let d = v / max(dist, .001);
+  let rim = pow(max(dot(d,normalize(F.sun.xyz)),0.0), 6.0);
+  let haze = mix(vec3f(.62,.64,.84), vec3f(1.22,.87,.63), rim);
+  let air = .0024 * dist + .0046 * max(dist - 12.0, 0.0);
+  let altitude = 1.0 - .38 * smoothstep(5.0, 31.0, (F.cam.y + wp.y) * .5);
+  var y = wp.y;
+  if (F.misc.z > .7 && dist > 15.0 && y < 10.0) {
+    let roll = vnoise(wp.xz * .047 + F.cam.w * vec2f(.012,.0048));
+    y += (roll - .5) * 4.0 * smoothstep(15.0, 38.0, dist);
+  }
+  let meadow = (1.0 - smoothstep(.0, 8.0, y)) * smoothstep(15.0, 70.0, dist);
+  let valley = max(-1.4 - y, 0.0) * smoothstep(9.0, 27.0, dist);
+  let mist = 1.0 - exp(-air * altitude - .17 * meadow - .15 * valley);
+  let bank = mix(vec3f(.89,.78,.91), vec3f(1.21,.94,.78), rim);
+  return mix(mix(col, haze, mist), bank, 1.0 - smoothstep(CLOUD_Y - 2.0, CLOUD_Y + 8.0, y));
+}
+
+`;
+const gardenAir = /* wgsl */ `// 천국의 황금 새벽 하늘
 fn skyAbove(d: vec3f) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let h = max(d.y, 0.0);
@@ -173,7 +255,16 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
   return o;
 }
 
-// 물리 기반 근사 조명: 태양 직사 + 반구 하늘광 + 바운스
+`;
+const gardenSky = realm => /* wgsl */ `
+const REALM = ${realm}.0;
+const SUNC = vec3f(1.0, 0.80, 0.56);
+const SKYZ = vec3f(0.08, 0.30, 1.0);
+const SKYH = vec3f(1.0, 0.80, 0.62);
+const CLOUD_Y = -14.0;
+const MOON_DIR = vec3f(-0.42, 0.36, -0.83);
+
+${realm === 0 ? heavenAir : gardenAir}// 물리 기반 근사 조명: 태양 직사 + 반구 하늘광 + 바운스
 fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matte: bool) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let v = normalize(F.cam.xyz - wp);

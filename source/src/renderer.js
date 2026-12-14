@@ -1,7 +1,9 @@
 // 렌더러: 자원 생성과 파이프라인
 import { device, format, buf, ubuf, shader, MESH_LAYOUT, INST_LAYOUT, uploadMesh } from './gpu.js';
 import { TERRAIN } from './shaders/terrain.js';
-import { OBJECT } from './shaders/object.js';
+import { blossomAtlas } from './blossom-atlas.js';
+import { cherryLevels, contactField } from './cherry.js';
+import { OBJECT, CHERRY } from './shaders/object.js';
 import { SKY, GRASS } from './shaders/sky-grass.js';
 import { WATER, POST } from './shaders/water-post.js';
 
@@ -47,6 +49,7 @@ export function createRenderer(quality) {
       depthStencil: opts.ds || dsMain, multisample: ms,
     });
     const sh = opts.noShadow ? null : device.createRenderPipeline({
+      fragment: opts.cutout ? { module: mod, entryPoint: 'fsShadow', targets: [] } : undefined,
       label: label + '-sh', layout, vertex: { module: mod, entryPoint: 'vsShadow', buffers },
       primitive: { topology: opts.topo || 'triangle-list', cullMode: 'none' },
       depthStencil: { ...dsSh, depthBias: 2, depthBiasSlopeScale: 2.0 },
@@ -66,6 +69,33 @@ export function createRenderer(quality) {
   R.pDown = pp('down', HDR); R.pUp = pp('up', HDR, add); R.pTone = pp('tonemap', format);
   R.postBGL = postBGL;
   return R;
+}
+
+// Generated once per heaven realm. Downsample with premultiplied alpha before reading back
+// straight RGBA, so transparent borders don't darken the pink petals at a distance.
+function createGrove(R, common) {
+  let image = blossomAtlas();
+  const mipLevelCount = 1 + Math.log2(image.width);
+  const texture = device.createTexture({ size:[image.width,image.height], mipLevelCount,
+    format:'rgba8unorm', usage:T.TEXTURE_BINDING | T.COPY_DST });
+  for (let mipLevel=0; mipLevel<mipLevelCount; mipLevel++) {
+    const w=image.width;
+    const data=image.getContext('2d').getImageData(0,0,w,w).data;
+    device.queue.writeTexture({texture,mipLevel},data,{bytesPerRow:w*4},[w,w]);
+    if(w===1) break;
+    const half=document.createElement('canvas');
+    half.width=half.height=w/2;
+    half.getContext('2d').drawImage(image,0,0,w/2,w/2);
+    image=half;
+  }
+  const layout=device.createBindGroupLayout({entries:[
+    {binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{}},
+    {binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{}},
+  ]});
+  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear'});
+  const bg=device.createBindGroup({layout,entries:[{binding:0,resource:texture.createView()},{binding:1,resource:sampler}]});
+  const pipelineLayout=device.createPipelineLayout({bindGroupLayouts:[R.frameBGL,layout]});
+  return {...R.mk(CHERRY(common),'cherry',pipelineLayout,[MESH_LAYOUT,INST_LAYOUT],{cutout:true}),bg};
 }
 
 // 세계 하나의 자원: 지형·높이/풀 텍스처·물·인스턴스·파이프라인. S = { name, common, alb }
@@ -92,7 +122,8 @@ export function createRealm(R, W, protos, S) {
     if (Math.max(HG[a], HG[b], HG[c], HG[d]) < cut) continue; // 구름 아래 칸 생략
     ti[p++] = a; ti[p++] = c; ti[p++] = b; ti[p++] = b; ti[p++] = c; ti[p++] = d;
   }
-  K.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.slice(0, p), U.INDEX), n: p };
+  const heaven = S.name === 'heaven';
+  const contact = heaven && contactField(protos,W.HF);
 
   // ── 높이/풀 텍스처 ──
   K.hmap = device.createTexture({ size: [n, n], format: 'r32float', usage: T.TEXTURE_BINDING | T.COPY_DST });
@@ -106,7 +137,9 @@ export function createRealm(R, W, protos, S) {
     gm[k * 4] = d * 255;
     gm[k * 4 + 1] = mk[3] > 0.5 ? 0 : (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1 > 0.6 ? 255 : 0);
     gm[k * 4 + 2] = ((Math.floor(x / 9) * 7 + Math.floor(z / 9) * 13) & 3) * 85;
+    if (contact) { gm[k*4+3]=contact[k]; mk[3]=contact[k]/255; }
   }
+  K.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.slice(0, p), U.INDEX), n: p };
   K.gmap = device.createTexture({ size: [n, n], format: 'rgba8unorm', usage: T.TEXTURE_BINDING | T.COPY_DST });
   device.queue.writeTexture({ texture: K.gmap }, gm, { bytesPerRow: n * 4 }, [n, n]);
 
@@ -115,13 +148,14 @@ export function createRealm(R, W, protos, S) {
   K.water = buf(new Float32Array([wx0, W.WATER_Y, wz0, wx1, W.WATER_Y, wz0, wx0, W.WATER_Y, wz1, wx1, W.WATER_Y, wz0, wx1, W.WATER_Y, wz1, wx0, W.WATER_Y, wz1]), U.VERTEX);
 
   // ── 인스턴스 원형 ──
-  for (const pr of protos) {
+  if (heaven) K.grove = createGrove(R,S.common);
+  for (const pr of heaven ? cherryLevels(protos) : protos) {
     const g = uploadMesh(pr.mesh);
     const cnt = pr.inst.length / 8;
     // 경계 반지름 (컬링용)
     let rad = 0; for (let k = 0; k < pr.mesh.v.length; k += 10) rad = Math.max(rad, Math.hypot(pr.mesh.v[k], pr.mesh.v[k + 1], pr.mesh.v[k + 2]));
     K.protos.push({
-      ...g, name: pr.name, src: pr.inst, cnt, rad, shadow: pr.shadow,
+      ...g, lod: pr.lod, name: pr.name, src: pr.inst, cnt, rad, shadow: pr.shadow,
       main: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
       sh: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
       mainArr: new Float32Array(pr.inst.length), shArr: new Float32Array(pr.inst.length), nMain: 0, nSh: 0,
@@ -140,7 +174,7 @@ export function createRealm(R, W, protos, S) {
     { topo: 'triangle-strip', targets: [{ format: HDR, blend: grassBlend }] });
   const skyBlend = { color: {srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'}, alpha: {srcFactor:'one',dstFactor:'one-minus-src-alpha'} };
   K.pSky = R.mk(SKY(S.common, S.name), S.name + '-sky', R.lay.L0, [], { targets:[{format:HDR,blend:skyBlend}], ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' }, noShadow: true });
-  K.pWater = R.mk(WATER(S.common), S.name + '-water', R.lay.LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
+  K.pWater = R.mk(WATER(S.common, W), S.name + '-water', R.lay.LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
     { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, noShadow: true });
 
   // 풀 레이어 (가까운 촘촘한 층, 먼 성긴 층)

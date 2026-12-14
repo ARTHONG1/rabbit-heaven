@@ -1,3 +1,4 @@
+import { cherryLod } from './cherry.js';
 // 프레임 그리기: 렌더 타깃, 컬링, 그림자 → 장면 → 물 → 블룸 → 톤매핑
 import { device, ctx, buf, ubuf, uploadMesh } from './gpu.js';
 import { HDR, DEPTH, SAMPLES, SHADOW } from './renderer.js';
@@ -124,7 +125,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
       const x = s[k], y = s[k + 1], z = s[k + 2], sc = Math.max(s[k + 4], s[k + 5], s[k + 6]), r = p.rad * sc;
       const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, d2 = dx * dx + dy * dy + dz * dz;
       const far = 45 + r * 70 * R.quality;
-      if (d2 < far * far && inFrustum(x, y, z, r)) { for (let j = 0; j < 8; j++) p.mainArr[nm * 8 + j] = s[k + j]; nm++; }
+      if ((p.lod === undefined || p.lod === cherryLod(d2, R.quality)) && d2 < far * far && inFrustum(x, y, z, r)) { for (let j = 0; j < 8; j++) p.mainArr[nm * 8 + j] = s[k + j]; nm++; }
       if (R.shadowDirty && p.shadow) { for (let j = 0; j < 8; j++) p.shArr[ns * 8 + j] = s[k + j]; ns++; }
     }
     p.nMain = nm; tris += nm * p.n / 3;
@@ -148,8 +149,18 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   if (R.terrain.n) pass.drawIndexed(R.terrain.n);
   pass.setPipeline(R.pObject.sh);
   for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi]; if (!p.nSh) continue;
+    if (p.lod !== undefined) continue;
     pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p.sh); pass.setIndexBuffer(p.ib, 'uint32');
     pass.drawIndexed(p.n, p.nSh);
+  }
+  if (R.realm.grove) {
+    pass.setPipeline(R.realm.grove.sh);
+    pass.setBindGroup(1,R.realm.grove.bg);
+    for (const p of R.protos) {
+      if (p.lod === undefined || !p.nSh) continue;
+      pass.setVertexBuffer(0,p.vb); pass.setVertexBuffer(1,p.sh); pass.setIndexBuffer(p.ib,'uint32');
+      pass.drawIndexed(p.n,p.nSh);
+    }
   }
   pass.end();
   }
@@ -163,9 +174,20 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   if (R.terrain.n) pass.drawIndexed(R.terrain.n);
   pass.setPipeline(R.pObject.main);
   for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi]; if (!p.nMain) continue;
+    if (p.lod !== undefined) continue;
     pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p.main); pass.setIndexBuffer(p.ib, 'uint32');
     pass.drawIndexed(p.n, p.nMain);
   }
+  if (R.realm.grove) {
+    pass.setPipeline(R.realm.grove.main);
+    pass.setBindGroup(1,R.realm.grove.bg);
+    for (const p of R.protos) {
+      if (p.lod === undefined || !p.nMain) continue;
+      pass.setVertexBuffer(0,p.vb); pass.setVertexBuffer(1,p.main); pass.setIndexBuffer(p.ib,'uint32');
+      pass.drawIndexed(p.n,p.nMain);
+    }
+  }
+  pass.setPipeline(R.pObject.main);
   for (let di = 0; di < R.dyn.length; di++) { const d = R.dyn[di]; if (!d.count) continue;
     pass.setVertexBuffer(0, d.vb); pass.setVertexBuffer(1, d.ib2); pass.setIndexBuffer(d.ib, 'uint32');
     pass.drawIndexed(d.n, d.count);

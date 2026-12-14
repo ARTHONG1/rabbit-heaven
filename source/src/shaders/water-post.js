@@ -1,7 +1,58 @@
-
+// 포물선 다리의 실제 양 끝 높이와 폭으로 반사광선을 교차시킨다. 별도 렌더 패스 없음.
+export function bridgeReflection(W) {
+  if (W?.NAME !== 'heaven' || !W.BRIDGE || !W.bridgeY) return '';
+  const b = W.BRIDGE;
+  const f = x => x.toFixed(6);
+  const y0 = W.bridgeY(0), y1 = W.bridgeY(1);
+  const span = b.z1 - b.z0;
+  return /* wgsl */ `
+const BRIDGE_HALF = ${f(b.w / 2)};
+const ARCH = ${f(4 * b.rise)};
+const GRADE = ${f(y1 - y0 + 4 * b.rise)};
+fn deckY(u: f32) -> f32 {
+  return ${f(y0)} + u * (GRADE - ARCH * u);
+}
+// p.x는 다리 중심 기준, p.z는 다리 길이에 대한 비율. 난간 13칸, 양쪽 교각 각 3개.
+fn bridgeSide(p: vec3f, ray: vec3f, side: f32) -> f32 {
+  if (abs(ray.x) < .001) { return 0.0; }
+  let t = (side * (BRIDGE_HALF - .15) - p.x) / ray.x;
+  let u = p.z + ray.z * t;
+  if (t < 0.0 || t > 70.0 || u < 0.0 || u > 1.0) { return 0.0; }
+  let dh = p.y + ray.y * t - deckY(u);
+  let beam = abs(dh + .45 + .30 * u * (1.0 - u)) - .38;
+  let post = abs(fract(u * 13.0 + .5) - .5) * ${f(Math.abs(span) / 13)} - .065;
+  let rail = min(abs(dh - .92) - .06, max(post, abs(dh - .42) - .53));
+  let offset = abs(u - .5);
+  let pier = max(min(offset, abs(offset - .2)) * ${f(Math.abs(span))} - .21, dh + .65);
+  let aa = .024 + .003 * t;
+  return 1.0 - smoothstep(-aa, aa, min(beam, min(rail, pier)));
+}
+fn bridgeMask(wp: vec3f, r: vec3f) -> f32 {
+  let p = vec3f(wp.x - (${f(b.x)}), wp.y, (wp.z - (${f(b.z0)})) / (${f(span)}));
+  let ray = vec3f(r.xy, r.z / (${f(span)}));
+  var mask = max(bridgeSide(p,ray,-1.0), bridgeSide(p,ray,1.0));
+  // 상판 아래쪽: 광선 높이와 포물선이 만나는 양의 근. 정면과 다리 바로 아래도 채운다.
+  let a = ARCH * ray.z * ray.z;
+  let b = ray.y - ray.z * (GRADE - 2.0 * ARCH * p.z);
+  let c = p.y - deckY(p.z) + .18;
+  if (c < 0.0 && mask < 1.0) {
+    let root = sqrt(b * b - 4.0 * a * c);
+    let t = select((root - b) / max(2.0 * a, 1e-8), -2.0 * c / max(root + b, 1e-8), b >= 0.0);
+    let hit = p + ray * t;
+    if (t < 70.0 && hit.z >= 0.0 && hit.z <= 1.0) {
+      let aa = .024 + .003 * t;
+      mask = max(mask, 1.0 - smoothstep(BRIDGE_HALF - aa, BRIDGE_HALF + aa, abs(hit.x)));
+    }
+  }
+  return mask;
+}
+`;
+}
 
 // 물: 장면 색/깊이 복사본을 읽어 굴절, 하늘 반사, 물가 거품
-export const WATER = (COMMON) => COMMON + /* wgsl */ `
+export const WATER = (COMMON, W) => {
+  const bridge = bridgeReflection(W);
+  return COMMON + bridge + /* wgsl */ `
 @group(1) @binding(0) var sceneCol: texture_2d<f32>;
 @group(1) @binding(1) var hmap: texture_2d<f32>;
 @group(1) @binding(2) var linSmp: sampler;
@@ -42,7 +93,9 @@ fn waveN(xz: vec2f) -> vec3f {
   let depthY = max(i.wp.y - groundH(i.wp.xz), 0.0);
   let thick = depthY / max(v.y, 0.12);
   // 굴절 오프셋 (얕은 곳일수록 작게)
-  let off = n.xz * 0.035 * clamp(depthY, 0.0, 1.0);
+  ${W?.NAME === 'heaven' ? `// 화면에 투영한 잔물결: 시점이 회전해도 굴절은 연못에 고정된다.
+  let ripple = (F.vp * vec4f(n.x, 0.0, n.z, 0.0)).xy;
+  let off = ripple * vec2f(.034,-.034) * smoothstep(.03,1.6,depthY);` : 'let off = n.xz * 0.035 * clamp(depthY, 0.0, 1.0);'}
   let ruv = clamp(uv0 + off, vec2f(0.0), vec2f(1.0));
   var refr = textureSampleLevel(sceneCol, linSmp, ruv, 0.0).rgb;
   // 흡수: 맑은 연못 → 깊어지면 청록
@@ -56,8 +109,17 @@ fn waveN(xz: vec2f) -> vec3f {
   var refl = skyColor(normalize(vec3f(r.x, abs(r.y), r.z))) * 1.05;
   let sd = normalize(F.sun.xyz);
   let spec = pow(max(dot(r, sd), 0.0), 600.0) * 40.0 + pow(max(dot(r, sd), 0.0), 60.0) * 0.6;
-  let fres = 0.35 + 0.65 * pow(1.0 - max(dot(nm, v), 0.0), 5.0);
-  var c = mix(refr, refl, fres) + SUNC * spec * shadowAt(i.wp, vec3f(0.0, 1.0, 0.0));
+  ${W?.NAME === 'heaven' ? `let sh = shadowAt(i.wp, vec3f(0.0, 1.0, 0.0));
+  let bridge = ${bridge ? 'bridgeMask(i.wp, r)' : '0.0'};
+  refl = mix(refl, vec3f(.16,.095,.11) + .09 * SUNC * sh, bridge * .98);
+  // 햇빛이 닿는 얕은 바닥에 잔물결이 모이는 밝은 결.
+  let silk = sin(i.wp.x * 4.2 + n.z * 41.0 + F.cam.w) * sin(i.wp.z * 3.8 + n.x * 38.0 - F.cam.w * .63);
+  let shallows = smoothstep(.03,.35,depthY) * (1.0 - smoothstep(.35,2.7,depthY));
+  refr += vec3f(.22,.32,.24) * smoothstep(.51,.96,silk) * sh * shallows;
+  let base = mix(.07,.33,smoothstep(.04,1.9,depthY));
+  let fres = base + (1.0 - base) * pow(1.0 - saturate(dot(nm, v)), 5.0);
+  var c = mix(refr, refl, fres) + SUNC * spec * sh * (1.0 - bridge);` : `let fres = 0.35 + 0.65 * pow(1.0 - max(dot(nm, v), 0.0), 5.0);
+  var c = mix(refr, refl, fres) + SUNC * spec * shadowAt(i.wp, vec3f(0.0, 1.0, 0.0));`}
   // 물가 거품/얕은 물
   let foam = smoothstep(0.22, 0.0, depthY) * (0.5 + 0.5 * vnoise(i.wp.xz * 6.0 + F.cam.w * 0.4));
   c = mix(c, vec3f(1.0, 0.98, 0.95) * F.sun.w * 0.4, foam * 0.3);
@@ -65,6 +127,7 @@ fn waveN(xz: vec2f) -> vec3f {
   return vec4f(c, 1.0);
 }
 `;
+};
 
 // 후처리: 블룸 다운샘플/블러, 톤매핑, 그레이딩, 비네트, 디더
 export const POST = /* wgsl */ `
