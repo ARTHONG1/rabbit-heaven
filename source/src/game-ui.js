@@ -1,5 +1,5 @@
 // 달빛 여행길: 지도, 프로필, 조작부에 쓰는 작은 그림도 모두 벡터로 그린다.
-import { CAM, P, LOOK, DEFAULT_DIST, zoom, touch, clearInput } from './player.js';
+import { indoors, CAM, P, LOOK, DEFAULT_DIST, zoom, touch, clearInput } from './player.js';
 import { icons } from './expression-art.js';
 import { CUR } from './realm.js';
 import { vistas } from './overlook.js';
@@ -123,8 +123,14 @@ export function initUI(returnToPlayer, openGames, toggleVista) {
   addEventListener('orientationchange',reset);
   screen.orientation?.addEventListener('change',reset);
   document.addEventListener('visibilitychange',()=>{ if(document.hidden) reset(); });
-  let last='';
+  let last='', hall=false;
   return ()=>{
+    const inHall=CUR.W.NAME==='exile' && indoors();
+    if(hall!==inHall){
+      hall=inHall;
+      $('way-exile').lastChild.textContent=hall?'유배지 · 유배동':'유배지';
+      if(CUR.W.NAME==='exile') $('goal').textContent=hall?'중앙 원판에 서 보세요. 양옆 문은 운동장으로 이어져요.':worlds.exile[1];
+    }
     const mode=P.out||P.lock||P.lock2||P.choosing||P.travel||P.help?'hidden':CAM.free?'view':'play';
     if(last!==mode){ last=mode; ui.hidden=mode==='hidden'; ui.classList.toggle('view',mode==='view'); if(mode!=='play') reset(); }
   };

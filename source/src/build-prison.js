@@ -1,6 +1,8 @@
 // 유배지 배치: 둥근 쇠창살 울타리 + 콘서티나 철조망, 층층이 쌓인 감방동, 판옵티콘 감시탑,
 // 철골 감시탑, 철문(샐리포트), 운동장 소품, 바깥 등대 (build-hell.js와 같은 반환 형식)
 import * as W from './prison-world.js';
+import { addHall } from './build-exile-hall.js';
+import { sheltered } from './exile-hall.js';
 import { rng } from './math.js';
 import { Mesh, xf, box, cyl, sphere, torus, lathe, sweep } from './mesh.js';
 
@@ -9,6 +11,7 @@ const PAINT = [0.24, 0.32, 0.36], ORANGE = [0.85, 0.38, 0.12], LAMP = [1.0, 0.72
 const RED = [1.0, 0.1, 0.06], BED = [0.30, 0.32, 0.36], WHITE = [0.85, 0.85, 0.82], GLASS = [0.08, 0.1, 0.12];
 
 export function buildPrison(quality = 1) {
+  W.OBSTACLES.length = 0;
   const R = rng(4455);
   const groups = new Map();
   const add = (name, mesh, x, y, z, ry = 0, s = 1, sy = s, seed = R(), shadow = true, sz = s) => {
@@ -86,6 +89,7 @@ export function buildPrison(quality = 1) {
   // 식탁 (콘크리트 피크닉 테이블) — 동쪽 반원
   for (let i = 0; i < 6; i++) {
     const a = 0.25 + i * 0.22, r = 26 + (i % 2) * 4, x = Math.sin(a) * r, z = Math.cos(a) * r;
+    if (Math.abs(x)<14 && z>17) continue; // 석실과 출입구 확보
     add('table', tableMesh, x, Y, z, a + R() * 0.3, 1, 1, R()); W.OBSTACLES.push([x, z, 1.3]);
   }
   // 운동 기구 (철봉·역기 받침) — 서쪽
@@ -103,6 +107,7 @@ export function buildPrison(quality = 1) {
   // 배수구 덮개 (바닥 철판)
   for (let i = 0; i < 10; i++) {
     const a = i / 10 * Math.PI * 2 + 0.31, r = 11 + (i % 3) * 9;
+    if (sheltered(Math.sin(a)*r,Math.cos(a)*r)) continue;
     add('drain', () => box(0.9, 0.04, 0.9, DARK, 7), Math.sin(a) * r, Y - 0.01, Math.cos(a) * r, a, 1, 1, R(), false);
   }
   // 울타리 밑 드럼통·나무 팔레트
@@ -124,6 +129,7 @@ export function buildPrison(quality = 1) {
     add('rock' + (i % 2), () => rockMesh(i % 2), x, W.height(x, z) - s * 0.3, z, R() * 6, s, s * (0.5 + R() * 0.3));
   }
 
+  addHall(add,Y);
   const out = [];
   for (const [name, g] of groups) out.push({ name, mesh: g.mesh, inst: new Float32Array(g.list), shadow: g.shadow });
   return out;

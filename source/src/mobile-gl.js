@@ -1,3 +1,4 @@
+import { exileGL } from './shaders/exile-light.js';
 import { rabbitPaintGL } from './rabbit.js';
 // 모바일: 기본 프레임 버퍼에 직접 그린다. 정점/인스턴스 형식은 기존 빌더와 공유.
 import { lookAt, mul, perspectiveRZ } from './math.js';
@@ -109,6 +110,7 @@ uniform highp sampler2D blossoms;
 out vec4 color;
 ${lodgeGL}
 ${blockGL}
+${exileGL}
 // 길과 계단의 재는 밝고 거칠게, 안쪽을 향한 단면은 그늘지게 한다.
 vec3 basaltFloor(vec2 p, vec3 n, float pixel){
   float r=length(p-vec2(0.,40.));
@@ -225,7 +227,9 @@ void main(){
     else c=paint.rgb*light;
   }
   float rim=1.-max(0.,dot(n,v));
-  if(realm==0 && mat==28){
+  if(realm==2 && mat>=30 && mat<=35){
+    c=exileLight(mat,albedo,world,n,player,eye.w,pixel);
+  }else if(realm==0 && mat==28){
     // 투명 픽셀이 밉에서 꽃 가장자리를 어둡게 만들지 않도록 미리 곱한 알파를 복원한다.
     vec4 spray=texture(blossoms,albedo.xy);
     if(spray.a<.36 || dist<.58) discard;

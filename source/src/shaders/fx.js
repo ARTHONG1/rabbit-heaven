@@ -1,3 +1,4 @@
+import { HALL } from '../exile-hall.js';
 
 
 // 천국 효과: 폭포 띠, 빛기둥, 꽃잎·빛 알갱이 (모두 정점 셰이더에서 시간·해시로 생성)
@@ -76,6 +77,9 @@ struct VO {
       rp.x = F.cam.x + (fract((rp.x - F.cam.x) / B) - 0.5) * B;
       rp.z = F.cam.z + (fract((rp.z - F.cam.z) / B) - 0.5) * B;
       rp.y += F.cam.y - 6.0;
+      if (REALM == 2.0 && abs(rp.x)<${HALL.halfX+.8} && abs(rp.z-${HALL.z}.0)<${HALL.halfZ+.8} && rp.y<${HALL.roof+2}) {
+        rp.y += 24.0;
+      }
       let slant = vec3f(0.12, -1.0, 0.05);
       let fw = normalize(rp - F.cam.xyz);
       let rt2 = normalize(cross(fw, slant));

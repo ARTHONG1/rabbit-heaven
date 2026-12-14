@@ -1,9 +1,10 @@
+import { exileGPU } from './exile-light.js';
 import { blockGPU } from './block-light.js';
 import { lodgeGPU } from './lodge-shading.js';
 
 
 // 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용
-export const OBJECT = (COMMON) => COMMON + lodgeGPU + blockGPU + /* wgsl */ `
+export const OBJECT = (COMMON) => COMMON + lodgeGPU + blockGPU + exileGPU + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
   @location(0) wp: vec3f,
@@ -108,6 +109,9 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   let pixel = length(fwidth(i.wp));
   var n = normalize(i.n);
   if (!ff && i.mat != 6u && i.mat < 14u) { n = -n; }
+  if (REALM == 2.0 && i.mat >= 30u && i.mat <= 35u) {
+    return vec4f(exileLight(i32(i.mat),i.c,i.wp,n,F.player.xyz,F.cam.w,pixel),1.0);
+  }
   var alb = i.c;
   var rough = 0.85;
   var sss = 0.0;

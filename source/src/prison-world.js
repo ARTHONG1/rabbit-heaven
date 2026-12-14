@@ -1,5 +1,6 @@
 // 유배지: 밤바다 위 바위섬의 둥근 감옥. 넓은 원형 운동장을 높은 쇠창살 울타리가 빙 둘러싸고,
 // 가운데에는 사방을 감시하는 원형 감시탑(판옵티콘)이 있다. (천국·지옥과 같은 API)
+import { HALL, hallFloor, hallBlocked, hallCamera, sheltered } from './exile-hall.js';
 import { fbm, smooth, clamp, mix } from './math.js';
 
 export const NAME = 'exile', WORLD = 180;
@@ -14,7 +15,9 @@ export const TOWERS = [0, 1, 2, 3].map((i) => [Math.sin(i * Math.PI / 2 + Math.P
 export const TABLET = { x: Math.sin(2.55) * 49, z: Math.cos(2.55) * 49 }; // 히든 마방진 석판 (울타리 구석, 드럼통 뒤)
 export const LIGHTHOUSE = { x: 0, z: -67 };                   // 남쪽 바위 끝 등대
 export const PORTAL = { x: 9999, z: 9999, ry: 0 };            // 유배지에는 나가는 포털이 없다 (이겨야만 탈출)
-export const ARRIVE = { x: 0, z: 24, ry: Math.PI };           // 도착: 감시탑을 바라봄
+export const ARRIVE = { x: 0, z: HALL.z+1.9, ry: Math.PI }; // 석실에서 일식 장치를 바라봄
+export const indoorsAt = sheltered;
+export const cameraBlocked = (x,y,z) => hallCamera(x,y-YARD_Y,z);
 export const SPAWN = ARRIVE;
 export const ISLANDS = [[0, 0, 74, 74]];
 
@@ -42,7 +45,7 @@ export function height(x, z) {
   if (tx + tz < 1) return HGRID[k] + (HGRID[k + 1] - HGRID[k]) * tx + (HGRID[k + n] - HGRID[k]) * tz;
   return HGRID[k + n + 1] + (HGRID[k + n] - HGRID[k + n + 1]) * (1 - tx) + (HGRID[k + 1] - HGRID[k + n + 1]) * (1 - tz);
 }
-export const groundY = height;
+export const groundY = (x,z) => height(x,z)+hallFloor(x,z);
 // ── 감방동 위층 복도와 철계단 (밟을 수 있는 면). build-prison.js가 같은 값으로 모델을 만든다 ──
 export const CELL = { CR: RING - 4.5, DEP: 4, FH: 3.6, tiers: 3, ARCS: [[-2.2, -1.0], [0.9, 1.9]] };
 export const WALK_R0 = CELL.CR - CELL.DEP / 2 - 1.5, WALK_R1 = CELL.CR - CELL.DEP / 2; // 복도 폭 1.5m
@@ -68,7 +71,7 @@ export function rail(x, z, y, fromX, fromZ) {
 }
 // 높이 yRef에서 발을 디딜 수 있는 가장 높은 면 (위층 복도·계단은 0.6m 이하로 올려다볼 때만 밟음)
 export function floorAt(x, z, yRef) {
-  let g = height(x, z);
+  let g = groundY(x, z);
   if (CELL.tiers < 2) return g;
   const lim = yRef + 0.6;
   for (let k = 0; k < STAIRS.length; k += 6) {
@@ -101,7 +104,7 @@ export function surfaceMask(x, z) {
 // 둥근 쇠창살 밖과 가운데 감시탑 안으로는 못 간다
 export function blocked(x, z) {
   const r = Math.hypot(x, z);
-  if (r > RING - 1.2 || r < CORE + 0.8) return true;
+  if (hallBlocked(x,z) || r > RING - 1.2 || r < CORE + 0.8) return true;
   if (r > WALK_R1) { const a = Math.atan2(x, z); for (const [a0, a1] of CELL.ARCS) if (a > a0 - 0.01 && a < a1 + 0.01) return true; } // 감방 창살 안쪽
   return false;
 }

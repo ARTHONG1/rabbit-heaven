@@ -7,7 +7,7 @@ import { EXPRESS_MS } from './signals.js';
 import { MAXR } from './net.js';
 
 const keys = new Set();
-const indoors = () => !!CUR.W.INDOORS;
+export const indoors = (x=P.x,z=P.z) => !!CUR.W.INDOORS || !!CUR.W.indoorsAt?.(x,z);
 export const P = { level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, jumpScale: 1, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false, tap:false };
 const fingers = new Map();
@@ -162,7 +162,7 @@ export function updatePlayer(dt) {
     P.fade = 1; P.x = S.x; P.z = S.z; P.vy = 0; P.speed = 0; P.ry = S.ry;
     P.y = CUR.W.groundY(P.x, P.z) + 3; P.ground = false;
     CAM.yaw = S.ry + Math.PI; P.falls = (P.falls || 0) + 1; // 떨어진 횟수(알림·테스트용)
-    const t = document.getElementById('toast'); if (t) { t.textContent = CUR.W.NAME === 'exile' ? '⛓️ 탈출은 불가능해요! 운동장으로 돌아와요' : CUR.W.NAME === 'hell' ? '🔥 용암에 빠졌어요! 지옥도 시작 자리로 돌아와요' : '☁️ 구름 아래로 떨어졌어요! 시작 자리로 돌아와요'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2200); }
+    const t = document.getElementById('toast'); if (t) { t.textContent = CUR.W.NAME === 'exile' ? '⛓️ 탈출은 불가능해요! 유배동으로 돌아와요' : CUR.W.NAME === 'hell' ? '🔥 용암에 빠졌어요! 지옥도 시작 자리로 돌아와요' : '☁️ 구름 아래로 떨어졌어요! 시작 자리로 돌아와요'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2200); }
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
   // 걷는 동안 깡충 위상
@@ -211,14 +211,14 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   const tp=time+((actor.id ?? 0)%101)*.37;
   slot=near?detailCount++:slot-detailCount;
   sR=Math.sin(ry); cR=Math.cos(ry);
-  speed /= multiplier(actor.level, indoors());
+  speed /= multiplier(actor.level, indoors(x,z));
   const moving=Math.min(1, speed/3), idle=1-moving;
   const ph=hop*2*Math.PI;
   const air=ground?moving*Math.max(0,Math.sin(ph)):1;
   const push=ground?moving*Math.cos(ph):0;
   const breathe=.012*Math.sin(tp*3.35)*idle;
   const sq=1+squash+breathe-.084*moving+.047*air;
-  const S=rabbitScale(look,actor.level,indoors());
+  const S=rabbitScale(look,actor.level,indoors(x,z));
   // 부호와 가수(외형·관절)는 그대로 두고 지수에 성장 단계를 담는다.
   const glow=2 ** actor.level;
   xR=x+cR*sway*S; zR=z-sR*sway*S;

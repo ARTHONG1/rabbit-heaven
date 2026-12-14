@@ -31,7 +31,7 @@ import { setupTiming } from './timing.js';
 import { createFX } from './fx-setup.js';
 import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
 import { rabbitScale } from './growth.js';
-import { P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
+import { indoors, P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
 import { initExpressions } from './expressions.js';
 import { sendExpression, REMOTE, MAXR, NET, netUpdate, startNet, netRealm } from './net.js';
 
@@ -62,10 +62,10 @@ export const HELL_VIEWS = [
 ];
 // 유배지 뷰포인트
 export const EXILE_VIEWS = [
-  [[0, 6, 40], [0, 8, 0]],                 // 1 운동장에서 가운데 감시탑
+  [[0, 5.4, 38.7], [0, 5.7, 20]],          // 1 유배동 붉은 눈
   [[-28, 5, -14], [-46, 5, -28]],          // 2 감방동
   [[0, 40, 75], [0, 0, 0]],                // 3 둥근 쇠창살 울타리 전체
-  [[40, 4, 22], [52, 7, 28]],              // 4 쇠창살 울타리
+  [[-5, 4.8, 24], [2, 4.8, 40]],          // 4 벽화와 배식창
   [[0, 3, -12], [0, 3, -28]],              // 5 농구장
   [[20, 55, 95], [0, 0, 0]],                // 6 바다 위 감옥섬
 ];
@@ -170,7 +170,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
     returnToPlayer();
     // 현재 세계 아래로 보이는 지형도 준비한다.
-    const leavingHell = CUR.W === LW;
+    const leavingLowerWorld = CUR.W === LW || CUR.W === PW;
     const returnGate = CUR.W === DW && to === 'heaven' ? HW.LODGE_GATE :
       CUR.W === BW && to === 'hell' ? LW.BLOCK_GATE : null;
     if (to === 'heaven' || to === 'lodge') ensureHell();
@@ -182,8 +182,9 @@ async function main() {
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
     if (CUR.W.INDOORS || returnGate) CAM.pitch = returnGate ? .32 : .235;
+    else if (to === 'exile') CAM.pitch = .035;
     else if (to === 'hell') CAM.pitch = .105; // 계단과 붉은 달이 함께 보이는 도착 구도
-    else if (leavingHell) CAM.pitch = .32;
+    else if (leavingLowerWorld) CAM.pitch = .32;
     updateCamera(1);
     cool = 3; side = 0; R.shadowDirty = true;
     arrival(to);
@@ -325,12 +326,11 @@ async function main() {
     if (R.gl) R.draw(CAM, SUN, PLAYER, time, vp);
     else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
-    const inside = !!CUR.W.INDOORS;
-    if (inside) updateExit(vp, CUR.W.PORTAL);
-    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,inside), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);
+    if (CUR.W.INDOORS) updateExit(vp, CUR.W.PORTAL);
+    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,indoors()), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);
     let ln = 1;
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * rabbitScale(r.look,r.level,inside), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait, r.level); }
+      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * rabbitScale(r.look,r.level,indoors(r.x,r.z)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait, r.level); }
     finishLabels(glassView ? 0 : ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();
