@@ -1,6 +1,8 @@
 // 석실은 운동장과 같은 좌표계. 양쪽 개구부를 걸어서 통과하고 대결/통신은 유지한다.
 export const HALL = { z:30, halfX:11, halfZ:10, roof:9.5, gap:2.8, doorHeight:7.5, slab:.06 };
 const {z:cz, halfX:w, halfZ:d, gap, roof, doorHeight} = HALL;
+export const LO = Object.freeze([2,7,6,9,5,1,4,3,8]);
+export const atSeal = (x,z) => Math.hypot(x,z-HALL.z) <= 1.18;
 export const beds = [-1,1].flatMap(s => [-1,1].map(t => [s*9,t*7.3]));
 export const sheltered = (x,z) => Math.abs(x) <= w+.9 && Math.abs(z-cz) <= d+.9;
 // [중심 x,z, 반폭, 반깊이, 밑면, 윗면]. z와 높이는 모두 석실 기준.

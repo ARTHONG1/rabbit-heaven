@@ -129,7 +129,7 @@ export function initUI(returnToPlayer, openGames, toggleVista) {
     if(hall!==inHall){
       hall=inHall;
       $('way-exile').lastChild.textContent=hall?'유배지 · 유배동':'유배지';
-      if(CUR.W.NAME==='exile') $('goal').textContent=hall?'중앙 원판에 서 보세요. 양옆 문은 운동장으로 이어져요.':worlds.exile[1];
+      if(CUR.W.NAME==='exile') $('goal').textContent=hall?'가운데 다섯 점 위에 서 보세요. 양옆 문은 운동장으로 이어져요.':worlds.exile[1];
     }
     const mode=P.out||P.lock||P.lock2||P.choosing||P.travel||P.help?'hidden':CAM.free?'view':'play';
     if(last!==mode){ last=mode; ui.hidden=mode==='hidden'; ui.classList.toggle('view',mode==='view'); if(mode!=='play') reset(); }

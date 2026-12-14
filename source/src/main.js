@@ -66,7 +66,7 @@ export const EXILE_VIEWS = [
   [[-28, 5, -14], [-46, 5, -28]],          // 2 감방동
   [[0, 40, 75], [0, 0, 0]],                // 3 둥근 쇠창살 울타리 전체
   [[-5, 4.8, 24], [2, 4.8, 40]],          // 4 벽화와 배식창
-  [[0, 3, -12], [0, 3, -28]],              // 5 농구장
+  [[0, 10.25, 30.05], [0, 2, 30]],        // 5 실내 마방진을 위에서
   [[20, 55, 95], [0, 0, 0]],                // 6 바다 위 감옥섬
 ];
 
@@ -182,7 +182,7 @@ async function main() {
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
     if (CUR.W.INDOORS || returnGate) CAM.pitch = returnGate ? .32 : .235;
-    else if (to === 'exile') CAM.pitch = .035;
+    else if (to === 'exile') CAM.pitch = .29;
     else if (to === 'hell') CAM.pitch = .105; // 계단과 붉은 달이 함께 보이는 도착 구도
     else if (leavingLowerWorld) CAM.pitch = .32;
     updateCamera(1);

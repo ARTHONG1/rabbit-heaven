@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/prison-world.js';
-import { HALL, beds } from '../src/exile-hall.js';
+import { LO, atSeal, HALL, beds } from '../src/exile-hall.js';
 import { buildPrison } from '../src/build-prison.js';
 
 W.bakeHeights();
@@ -87,4 +87,16 @@ test('hall duels still lead to Hell on a win and stop play on a loss',async t=>{
   assert.equal(NET.state,'게임 아웃');
   assert.match(dialog.innerHTML,/다시 도전하기/);
   assert.deepEqual(warps,['hell']);
+});
+
+test('central inscription is a walkable magic square, not triggered on spawn',()=>{
+  assert.deepEqual([...LO].sort(),[1,2,3,4,5,6,7,8,9]);
+  assert.equal(LO[4],5);
+  for(const [a,b,c] of [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]){
+    assert.equal(LO[a]+LO[b]+LO[c],15);
+  }
+  assert.equal(atSeal(W.ARRIVE.x,W.ARRIVE.z),false);
+  assert.equal(atSeal(0,z),true);
+  assert.equal(atSeal(1.3,z),false);
+  for(let x=-2;x<=2;x+=.25) for(let d=-2;d<=2;d+=.25) assert.ok(clear(x,z+d));
 });

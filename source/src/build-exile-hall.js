@@ -1,9 +1,10 @@
 import { Mesh, box, cyl, sphere, torus, xf } from './mesh.js';
 import { HALL, shell, beds } from './exile-hall.js';
+import { pavement } from './exile-pavement.js';
 import { mural } from './exile-mural.js';
 
-const stone=[.54,.39,.28], ash=[.175,.134,.105], ink=[.045,.025,.021];
-const gold=[.68,.332,.088], teal=[.046,.124,.13], ember=[1,.33,.062];
+const stone=[.46,.425,.39], ash=[.175,.134,.105], ink=[.045,.025,.021];
+const gold=[.35,.295,.25], teal=[.115,.125,.13], ember=[.64,.47,.32];
 const pi=Math.PI;
 // 30 안료와 직물, 31 사암, 32 발광, 33 황동, 34 일식 원판, 35 석재 바닥.
 function slab(m,x,y,z,w,h,d,c=stone,mat=31,ry=0) {
@@ -15,7 +16,7 @@ function ring(m,x,y,z,r,t,c,mat,vertical=false) {
 function room() {
   const m=new Mesh();
   for(const [x,z,w,d,y,top] of shell) slab(m,x,y,z,2*w,top-y,2*d);
-  slab(m,0,-.1,0,23.6,.1+HALL.slab,20,[.29,.213,.173],35);
+  slab(m,0,-.1,0,23.6,.1+HALL.slab,20,[.375,.343,.31],35);
   // 상·하인방, 켜켜이 쌓은 주두, 벽화 받침과 출구의 불빛.
   for(const s of [-1,1]) {
     for(const [y,h,depth,color] of [[.06,.55,.34,ash],[.62,.07,.28,gold],[.74,.32,.22,teal],[1.09,.05,.26,gold],[7.51,.12,.28,gold],[7.65,.45,.34,teal],[8.1,.46,.51,ash],[8.56,.06,.52,ember],[8.66,.76,.74,ink]]) {
@@ -43,14 +44,10 @@ function room() {
     for(const y of [1.35,7.2]) slab(m,0,y,s*9.94,21,.047,.08,ink,30);
   }
   for(let i=-2;i<=2;i++) slab(m,i*4.55,9.05,0,.46,.44,20,ink);
-  // 천장의 채광 원과 바닥에 박은 황동 천문도.
+  // 천장의 채광 원과 바닥에 새긴 마방진.
   m.merge(cyl(3.8,3.8,.22,64,ink,30),xf(0,8.81,0));
   for(const r of [1.6,3.35,3.72]) ring(m,0,8.79,0,r,.055,ember,32);
-  for(const r of [1.18,1.38,3.95,4.42]) ring(m,0,.066,0,r,.032,gold,33);
-  for(let i=0;i<48;i++) {
-    const a=i*pi/24;
-    slab(m,4.18*Math.sin(a),.064,4.18*Math.cos(a),.061,.012,i%4?.14:.34,i%4?gold:ember,i%4?33:32,a);
-  }
+  m.merge(pavement(),xf(0,0,0));
   return m;
 }
 function dial() {

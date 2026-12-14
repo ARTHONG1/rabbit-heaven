@@ -1,12 +1,12 @@
-// 유배지 히든 게임: 마방진 — 운동장 구석의 빛나는 석판을 찾아 8분 안에 3×3 마방진을 풀면 바로 천국도로!
+// 유배지 히든 게임: 마방진 — 실내 중앙이나 운동장 구석의 석판을 찾아 8분 안에 3×3 마방진을 풀면 바로 천국도로!
 // 1~9를 한 번씩 써서 가로·세로·대각선의 합이 모두 15가 되게 한다 (초등학생 수준: 4칸은 미리 채워 줌)
 import { P, CAM } from './player.js';
 import { CUR } from './realm.js';
 import { discoverTablet } from './guide.js';
+import { LO, atSeal } from './exile-hall.js';
 import { TABLET } from './prison-world.js';
 
 const TIME = 8 * 60, GIVEN = 4;
-const LO = [2, 7, 6, 9, 5, 1, 4, 3, 8]; // 낙서(洛書) 마방진
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const DIGITS = LO.slice().sort();
 const LINE_NAMES = ['첫째 가로줄', '둘째 가로줄', '셋째 가로줄', '첫째 세로줄', '둘째 세로줄', '셋째 세로줄', '오른쪽 아래 대각선', '왼쪽 아래 대각선'];
@@ -185,7 +185,7 @@ function ui() {
 const byId = id => document.getElementById('ms-' + id);
 const blocked = () => P.lock || P.out || P.help || P.travel || P.choosing || CAM.free || CUR.W.NAME !== 'exile';
 function proximity() {
-  near = !blocked() && !P.lock2 && Math.hypot(P.x - TABLET.x, P.z - TABLET.z) < 3.5;
+  near = !blocked() && !P.lock2 && (atSeal(P.x,P.z) || Math.hypot(P.x - TABLET.x, P.z - TABLET.z) < 3.5);
   el.near.style.display = near ? 'block' : 'none';
 }
 function open() {

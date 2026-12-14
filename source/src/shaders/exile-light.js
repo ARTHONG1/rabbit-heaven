@@ -40,17 +40,22 @@ const light = /* glsl */ `
   float wash = 1.0-smoothstep(0.0,4.5,abs(corner.x-7.25));
   float lamp = 1.0-smoothstep(.0,3.7,length(corner-vec2(10.6,3.1)));
   vec3 lit = vec3(.36,.36,.41)*(.87+.13*n.y);
-  lit += vec3(1.0,.66,.38)*wall*(.37+.55*wash+.52*lamp);
-  lit += vec3(.88,.17,.046)*(1.0-smoothstep(1.0,7.7,length(q-vec3(0.0,4.23,-9.1))));
-  if (m==33) { lit+=vec3(1.0,.84,.54)*(.4+max(n.y,0.0)); }
-  if (m==35) {
+  lit += vec3(.93,.86,.79)*wall*(.37+.55*wash+.52*lamp);
+  lit += vec3(.44,.105,.062)*(1.0-smoothstep(1.0,7.7,length(q-vec3(0.0,4.23,-9.1))));
+  if (m==33) { lit+=vec3(.88,.82,.74)*(.4+max(n.y,0.0)); }
+  if (m==35 || (m==30 && q.y<.1 && n.y>.9)) {
     lit*=.45+.55*smoothstep(.0,1.9,side);
-    lit+=vec3(.97,.74,.50)*spot;
+    lit+=vec3(.76,.72,.66)*spot;
     lit*=.36+.64*smoothstep(.18,1.0,length(p.xz-playerPos.xz));
     lit*=.5+.5*smoothstep(.0,1.2,length(max(vec2(0.0),abs(corner-vec2(9.0,7.3))-vec2(1.1,2.0))));
-    lit+=vec3(.98,.47,.08)*alignMoon*(1.0-smoothstep(.0,.31,abs(length(q.xz)-1.38)));
+    float border = max(corner.x,corner.y);
+    lit+=vec3(1.0,.46,.14)*alignMoon*(1.0-smoothstep(.02,.13,abs(border-2.05)));
+    float imprint = 1.0-smoothstep(.15,.56,distance(p.xz,playerPos.xz));
+    lit+=vec3(.85,.52,.21)*imprint;
   }
-  return col*lit;
+  vec3 tone = col*lit;
+  float grey = dot(tone,vec3(.2126,.7152,.0722));
+  return mix(tone,vec3(grey),.42);
 `;
 export const exileGL = `vec3 exileLight(int m,vec3 base,vec3 p,vec3 n,vec3 playerPos,float time,float pixel){${light}}`;
 export const exileGPU = `fn exileLight(m:i32,base:vec3f,p:vec3f,n:vec3f,playerPos:vec3f,time:f32,pixel:f32)->vec3f {${wgsl(light)}}`;
