@@ -1,4 +1,4 @@
-import { MemoryGame } from './memory-game.js';
+import { MemoryGame, MEMORY_MS, memoryTime } from './memory-game.js';
 import { faces, paw } from './memory-art.js';
 
 // 같은 g로 양쪽에서 같은 순서로 섞는다. 0도 유효한 시드다 (Mulberry32).
@@ -25,9 +25,9 @@ function extendsTurn(game, flips, next) {
   return true;
 }
 
-const STEP = 220, REVEAL = 1000;
+const STEP = 220, REVEAL = 1000, TURN_MS = 12_000, GRACE = 1000;
 
-export function createMemoryDuel({ el, me, g, send, finish }) {
+export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
   const game = new MemoryGame(seeded(g));
   const score = [0,0,0], owners = new Map(), other = 3 - me;
   let round = 0, flips = [], shown = 0, timer, stopped = false;
@@ -45,7 +45,7 @@ export function createMemoryDuel({ el, me, g, send, finish }) {
     card.type = 'button'; card.dataset.index = i;
     card.innerHTML = `<span class="back">${paw}<b>${i+1}</b></span><span class="face"></span>`;
     card.onclick = () => {
-      if (!canPick() || game.open.includes(i) || game.matched.has(game.deck[i])) return;
+      if (expired() || !canPick() || game.open.includes(i) || game.matched.has(game.deck[i])) return;
       flips.push(i);
       outgoing = { g, round, flips: flips.slice() };
       reveal();
@@ -56,11 +56,62 @@ export function createMemoryDuel({ el, me, g, send, finish }) {
   });
   el.extra.append(style,board);
 
-  function paint() {
+  const start = Date.now(), endAt = start + MEMORY_MS;
+  let turnEnd = start + TURN_MS, alarm;
+
+  function stop() {
+    stopped = true;
+    clearTimeout(timer); clearTimeout(alarm);
+    for (const card of cards) card.disabled = true;
+  }
+
+  function finishByScore() {
+    stop();
+    const a = score[me], b = score[other];
+    finish(a === b ? null : a > b, `나 ${a}쌍 : 상대 ${b}쌍`);
+  }
+
+  // 타이머 실행이 늦어져도 클릭·수신 시각으로 검사한다. 유예는 상대의 전송에만 적용한다.
+  function expired(now = Date.now()) {
+    if (stopped) return true;
+    if (game.complete) return false;
+    const timeoutAt = turnEnd + (turn() === me ? 0 : GRACE);
+    // 수신 유예는 차례 마감과 전체 마감 중 어느 쪽이 먼저였는지 바꾸지 않는다.
+    if (turnEnd < endAt && now >= timeoutAt) {
+      stop();
+      onTimeout(turn() === me);
+      return true;
+    }
+    if (now < endAt || turnEnd < endAt) return false;
+    // 마감 전에 수신한 연속 정답은 아직 한 장씩 보여 주는 중이어도 점수에 포함한다.
+    for (let n = shown - shown % 2; n + 1 < flips.length; n += 2) {
+      if (game.deck[flips[n]] === game.deck[flips[n+1]]) score[turn()]++;
+    }
+    finishByScore();
+    return true;
+  }
+
+  function status(now) {
+    clearTimeout(alarm);
     const miss = game.open.length === 2;
+    const total = endAt - now, left = turnEnd - now;
+    const urgent = Math.min(total,left) <= 5000;
+    const remaining = turnEnd === Infinity ? '확인 중' : left <= 0 ? '수신 대기' : `차례 ${Math.ceil(Math.min(left,total)/1000)}초`;
+    const clock = game.complete ? '' : `<span role="timer" class="md-time${urgent?' urgent':''}">${urgent?'곧 마감! ':''}${remaining} · 전체 ${memoryTime(total)}</span>`;
     const hint = game.complete ? '여덟 쌍을 모두 찾았어요!' : miss ? '다른 동물이에요!' :
       turn() !== me ? '상대 차례' : game.open.length ? '내 차례 · 한 장 더!' : '내 차례 · 두 장을 골라요';
-    el.p.innerHTML = `<span class="md-score"><b>나 ${score[me]}쌍</b> : <b>상대 ${score[other]}쌍</b></span><strong>${hint}</strong>`;
+    el.p.innerHTML = `<span class="md-score"><b>나 ${score[me]}쌍</b> : <b>상대 ${score[other]}쌍</b></span><strong>${hint}</strong>${clock}`;
+    if (!game.complete) {
+      const wait = Math.min(total > 0 ? total % 1000 || 1000 : GRACE, left > 0 ? left % 1000 || 1000 : left + GRACE);
+      alarm = setTimeout(() => {
+        const now = Date.now();
+        if (!expired(now)) status(now);
+      },wait);
+    }
+  }
+
+  function paint() {
+    status(Date.now());
     cards.forEach((card,i) => {
       const animal = game.deck[i], owner = owners.get(animal);
       const up = !!owner || game.open.includes(i);
@@ -83,9 +134,7 @@ export function createMemoryDuel({ el, me, g, send, finish }) {
   // 여러 번 보내고, 확인만 유실돼도 이미 확정된 결과를 막지 않는다.
   function settle(attempt = 0) {
     if (attempt >= 4 && (turn() !== me || acknowledged || attempt >= 20)) {
-      stopped = true;
-      const a = score[me], b = score[other];
-      finish(a === b ? null : a > b, `나 ${a}쌍 : 상대 ${b}쌍`);
+      finishByScore();
       return;
     }
     timer = setTimeout(() => settle(attempt+1),250);
@@ -97,13 +146,17 @@ export function createMemoryDuel({ el, me, g, send, finish }) {
     timer = null;
     if (shown === flips.length) return;
     const i = flips[shown++], result = game.flip(i);
+    // 첫 장은 기존 시계를 유지하고, 두 장이 모이면 연출이 끝난 뒤부터 새 12초다.
+    if (result !== 'first' || shown < flips.length) turnEnd = Infinity;
     if (result === 'miss') {
       round++; flips = []; shown = 0;
       timer = setTimeout(() => {
         timer = null;
+        if (expired()) return;
         game.hideMiss();
-        paint();
+        turnEnd = Date.now() + TURN_MS;
         if (flips.length) reveal();
+        else paint();
       },REVEAL);
     } else {
       if (result === 'match' || result === 'complete') {
@@ -112,8 +165,10 @@ export function createMemoryDuel({ el, me, g, send, finish }) {
       }
       if (!game.complete) timer = setTimeout(() => {
         timer = null;
-        if (turn() === me) paint();
-        else reveal();
+        if (expired()) return;
+        if (result === 'match') turnEnd = Date.now() + TURN_MS;
+        if (shown < flips.length) reveal();
+        else paint();
       },STEP);
     }
     paint();
@@ -124,7 +179,7 @@ export function createMemoryDuel({ el, me, g, send, finish }) {
   }
 
   function receive(data) {
-    if (stopped || data?.g !== g || data.round !== round || !Array.isArray(data.flips)) return;
+    if (expired() || data?.g !== g || data.round !== round || !Array.isArray(data.flips)) return;
     const next = data.flips;
     if (data.ack === true && game.complete && turn() === me) {
       if (next.length === flips.length && flips.every((i,n) => next[n] === i)) acknowledged = true;
@@ -133,12 +188,12 @@ export function createMemoryDuel({ el, me, g, send, finish }) {
     if (data.ack !== undefined || game.complete || turn() === me || !extendsTurn(game,flips,next)) return;
     flips = next.slice();
     if (!timer) reveal();
+    else if (shown % 2) turnEnd = Infinity; // 첫 장 연출 중 두 번째 카드까지 도착
   }
 
   paint();
-  return { receive, sync, destroy() {
-    stopped = true;
-    clearTimeout(timer);
+  return { receive, sync, get settled() { return stopped || game.complete; }, destroy() {
+    stop();
     board.remove(); style.remove();
   } };
 }
@@ -149,11 +204,13 @@ const CSS = `
 #ok [data-mode=memory] #ok-h{font-size:clamp(21px,4vmin,30px)}
 #ok [data-mode=memory] .tag{font-size:clamp(13px,2.1vmin,17px)}
 #ok [data-mode=memory] #ok-p{display:grid;gap:4px;font-size:clamp(14px,2.2vmin,18px)}
+#ok .md-time{font-variant-numeric:tabular-nums;color:var(--mint);font-weight:800;font-size:.94em}
+#ok .md-time.urgent{color:#ffaeaa;text-decoration:underline}
 #ok .md-score{display:flex;align-items:center;justify-content:center;gap:.7em;border-radius:16px;background:#18123f88;padding:3px 14px}
 #ok .md-score b{color:var(--mint);font-size:1.12em}#ok .md-score b+b{color:var(--gold)}
 #ok [data-mode=memory] #ok-b{width:100%;padding-bottom:5px}
 #ok [data-mode=memory] #ok-b button{font-size:16px;min-height:42px;padding:6px 18px}
-#ok [data-mode=memory] #ok-extra{width:min(100%,max(232px,100dvh - 252px));padding-bottom:6px}
+#ok [data-mode=memory] #ok-extra{width:min(100%,max(232px,100dvh - 278px));padding-bottom:6px}
 #ok .memory-duel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(8px,1.6vmin,13px);width:100%}
 #ok .card .memory-duel button[data-index]{position:relative;aspect-ratio:1;min-height:0;min-width:0;padding:0;border:0;border-radius:16%;background:none;box-shadow:none;perspective:540px;opacity:1;translate:none;filter:none;touch-action:manipulation}
 #ok .memory-duel button:disabled{cursor:default}

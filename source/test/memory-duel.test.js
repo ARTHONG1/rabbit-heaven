@@ -16,14 +16,15 @@ function element() {
 }
 
 function duel(t,g = 0) {
-  t.mock.timers.enable({ apis:['setTimeout'] });
+  t.mock.timers.enable({ apis:['setTimeout','Date'] });
   const tick = ms => t.mock.timers.tick(ms);
   function player(me) {
-    const el = { extra:element(), p:element() }, packets = [], results = [];
+    const el = { extra:element(), p:element() }, packets = [], results = [], timeouts = [];
     const api = createMemoryDuel({ el, me, g, send:data => packets.push(structuredClone(data)),
+      onTimeout:local => timeouts.push(local),
       finish:(won,text) => results.push([won,text]) });
     const cards = el.extra.children.at(-1).children;
-    return { ...api, el, cards, packets, results, pick:i => cards[i].onclick(),
+    return { ...api, el, cards, packets, results, timeouts, pick:i => cards[i].onclick(),
       up:() => cards.filter(c => c.classList.contains('up')).map(c => c.dataset.index) };
   }
   const a = player(1), b = player(2);
@@ -43,14 +44,14 @@ const pairs = [0,12,1,8,2,14,3,6,4,9,5,15,7,11,10,13];
 const packet = (flips,round = 0) => ({ g:0,round,flips });
 
 for (const [g,animal] of [[0,'여우'],[1,'병아리'],[0x7fffffff,'개구리']]) {
-  test(`seed ${g}: both peers show the same first animal and there is no turn deadline`,t => {
+  test(`seed ${g}: both peers show the same first animal until the turn deadline`,t => {
     const { a,b,play,tick } = duel(t,g);
     assert.equal(a.cards.length,16);
     assert.deepEqual(a.up(),[]);
     b.pick(0);
     assert.equal(b.packets.length,0);
     play(a,[0]);
-    tick(600000);
+    tick(11000);
     a.pick(0);
     assert.equal(a.packets.length,1);
     for (const p of [a,b]) {
@@ -141,13 +142,118 @@ test('destroy cancels reveal and result callbacks, removes the board and stops s
   const { a,b,tick } = duel(t);
   b.receive(packet([0,1])); tick(220);
   for (const i of pairs) { a.pick(i); tick(220); }
+  a.destroy(); b.destroy();
   for (const p of [a,b]) {
-    p.destroy();
     assert.ok(p.el.extra.children.every(node => node.removed));
     const count = p.packets.length;
     p.sync(); p.receive(packet([2])); p.pick(2);
-    for (let n=0; n<24; n++) tick(250);
+    tick(180000);
+    assert.deepEqual(p.timeouts,[]);
     assert.equal(p.packets.length,count);
     assert.deepEqual(p.results,[]);
+  }
+});
+
+test('one deadline covers both flips; timeout is immediate locally and delayed only for the peer',t => {
+  const { a,b,tick } = duel(t);
+  assert.match(a.el.p.innerHTML,/차례 12초 · 전체 3:00/);
+  tick(7000);
+  assert.match(a.el.p.innerHTML,/곧 마감! 차례 5초/);
+  tick(4700); a.pick(0); b.receive(a.packets[0]);
+  tick(299);
+  assert.deepEqual(a.timeouts,[]);
+  tick(1);
+  assert.deepEqual(a.timeouts,[true]);
+  assert.ok(a.cards.every(c => c.disabled));
+  a.pick(12); a.sync();
+  assert.equal(a.packets.length,1);
+  tick(999);
+  assert.deepEqual(b.timeouts,[]);
+  tick(1);
+  b.receive(packet([0,12])); tick(180000);
+  assert.deepEqual(b.up(),[0]);
+  assert.deepEqual(b.timeouts,[false]);
+  assert.deepEqual(a.results,[]);
+  assert.deepEqual(b.results,[]);
+});
+
+test('delayed timers cannot admit clicks or packets after the deadline',t => {
+  const { a,b } = duel(t);
+  t.mock.timers.setTime(12000); a.pick(0);
+  t.mock.timers.setTime(13000); b.receive(packet([0,12]));
+  assert.deepEqual(a.packets,[]);
+  assert.deepEqual(b.up(),[]);
+  assert.deepEqual(a.timeouts,[true]);
+  assert.deepEqual(b.timeouts,[false]);
+});
+
+test('a second card sent before timeout can arrive in grace, even as a recovered pair',t => {
+  const { a,b,tick } = duel(t);
+  a.pick(0); tick(11999); a.pick(12);
+  tick(999); b.receive(a.packets.at(-1));
+  tick(220); tick(220);
+  assert.deepEqual(b.up(),[0,12]);
+  assert.match(b.el.p.innerHTML,/차례 12초/);
+  assert.deepEqual(b.timeouts,[]);
+  assert.deepEqual(a.timeouts,[]);
+});
+
+test('a bonus turn starts after the match animation and a handoff starts after hiding a miss',t => {
+  const { a,b,play,tick } = duel(t);
+  tick(11000); play(a,[0,12]);
+  tick(11559); play(a,[1,2]);
+  tick(779);
+  assert.equal(b.cards[1].disabled,true);
+  tick(1);
+  assert.equal(b.cards[1].disabled,false);
+  tick(11999);
+  assert.deepEqual(b.timeouts,[]);
+  tick(1);
+  assert.deepEqual(b.timeouts,[true]);
+  tick(1000);
+  assert.deepEqual(a.timeouts,[false]);
+});
+
+// Each missed pair takes 10 seconds: 9 seconds of play + 1 second of reveal.
+function lastTenSeconds(t) {
+  const game = duel(t), { a,b,play,tick } = game;
+  for (let n=0; n<17; n++) {
+    tick(8780); play(n%2 ? b : a,[0,1]); tick(780);
+  }
+  assert.equal(Date.now(),170000);
+  return game;
+}
+
+test('a turn expiring just before three minutes still takes precedence on both screens',t => {
+  const { a,b,play,tick } = duel(t);
+  for (let n=0; n<17; n++) {
+    tick(n===0 ? 6280 : 8780); play(n%2 ? b : a,[0,1]); tick(780);
+  }
+  assert.equal(Date.now(),167500);
+  tick(12000);
+  assert.deepEqual(b.timeouts,[true]);
+  tick(500);
+  assert.deepEqual(a.results,[]);
+  tick(500);
+  assert.deepEqual(a.timeouts,[false]);
+});
+
+test('at three minutes compare only pairs, including a received pair still animating',t => {
+  const { a,b,tick } = lastTenSeconds(t);
+  tick(9500); b.pick(0); tick(499); b.pick(12);
+  a.receive(b.packets.at(-1));
+  tick(1);
+  b.pick(1); a.receive(packet([0,12,1,8],17)); tick(180000);
+  assert.deepEqual(a.results,[[false,'나 0쌍 : 상대 1쌍']]);
+  assert.deepEqual(b.results,[[true,'나 1쌍 : 상대 0쌍']]);
+  for (const p of [a,b]) assert.deepEqual(p.timeouts,[]);
+});
+
+test('the overall clock runs during a miss and a tied score is a normal draw',t => {
+  const { a,b,play,tick } = lastTenSeconds(t);
+  tick(9000); play(b,[0,1]); tick(560);
+  for (const p of [a,b]) {
+    assert.deepEqual(p.results,[[null,'나 0쌍 : 상대 0쌍']]);
+    assert.deepEqual(p.timeouts,[]);
   }
 });

@@ -44,3 +44,70 @@ test('each pair scores once and only the eighth ends the round', () => {
   assert.ok(game.complete);
   assert.equal(new MemoryGame().turns,0);
 });
+
+async function solo(t) {
+  const cards = Array.from({length:16},(_,index) => ({
+    dataset:{index}, closest() { return this; }, classList:{toggle() {}},
+    focus() {}, setAttribute(key,value) { this[key] = value; }
+  }));
+  const board = { children:cards, firstChild:cards[0], replaceChildren() {} };
+  const clock = { classList:{toggle() {}} }, message = {}, again = {}, exit = {}, writes = [];
+  const dialog = {
+    showModal() { this.open = true; }, close() { this.open = false; }, setAttribute() {},
+    querySelector:s => ({section:board,p:message,'.clock':clock,'.again':again,'.exit':exit})[s],
+    querySelectorAll:() => [{},{},{}]
+  };
+  again.focus = () => { again.focused = true; };
+  const globals = {
+    location:{hostname:'localhost',search:'?solo'}, matchMedia:() => ({matches:false}),
+    document:{head:{append() {}},body:{append() {}},createElement:tag => tag === 'dialog' ? dialog : {}},
+    localStorage:{getItem:() => null, setItem:(key,value) => writes.push([key,value])}
+  };
+  for (const [key,value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+  }
+  const { initMemory } = await import('../src/memory.js');
+  writes.length = 0; // Ignore player preferences initialized by dependencies.
+  t.mock.timers.enable({apis:['Date','setTimeout']});
+  t.mock.method(Math,'random',() => .9999); // unshuffled: pair i with i+8
+  const game = initMemory(); game.launch();
+  const pick = index => board.onclick({target:cards[index]});
+  return {game, cards, pick, message, clock, again, exit, writes, tick:ms => t.mock.timers.tick(ms)};
+}
+
+test('solo timeout during a miss leaves the record alone and retry gives three fresh minutes',async t => {
+  const { cards, pick, message, clock, again, writes, tick } = await solo(t);
+  assert.match(clock.textContent,/3:00/);
+  tick(175000);
+  assert.match(clock.textContent,/곧 종료! 0:05/);
+  tick(4500); pick(0); pick(1); tick(500);
+  assert.match(message.textContent,/미완료/);
+  assert.ok(cards.every(card => card['aria-disabled'] === 'true'));
+  assert.ok(!again.hidden && again.focused);
+  assert.deepEqual(writes,[]);
+  again.onclick(); tick(600);
+  assert.match(clock.textContent,/3:00/);
+  assert.match(message.textContent,/3분/);
+  for (let i=0; i<8; i++) { pick(i); pick(i+8); }
+  tick(180000);
+  assert.match(message.textContent,/모두 찾았어요/);
+  assert.deepEqual(writes,[['ace-memory-best','8']]);
+});
+
+test('a late last card cannot set a record even before the clock callback runs',async t => {
+  const { pick, message, writes } = await solo(t);
+  for (let i=0; i<7; i++) { pick(i); pick(i+8); }
+  pick(7); t.mock.timers.setTime(180000); pick(15);
+  assert.match(message.textContent,/미완료/);
+  assert.deepEqual(writes,[]);
+});
+
+test('closing solo cancels both pending reveal and deadline',async t => {
+  const { game, pick, message, tick, exit, again } = await solo(t);
+  pick(0); pick(1); exit.onclick(); tick(181000);
+  assert.equal(game.active(),false);
+  assert.equal(again.hidden,true);
+  assert.match(message.textContent,/다른 동물/);
+});

@@ -14,6 +14,8 @@ export const memoryCSS = `
 #memory .exit{padding:0;width:42px;font-size:26px;line-height:1;border-radius:50%}
 #memory .stats{padding:9px 0;border-radius:14px;background:#18103180;justify-content:space-evenly;color:#e1daff;font-size:.95em}
 #memory .stats b{color:#ffda75;font-size:1.1em;white-space:nowrap}#memory .stats span:first-child b{color:#80f4d1}
+#memory .stats .clock{font-weight:900;color:#affce2;white-space:nowrap}
+#memory .stats .clock.urgent{color:#ffaeaa;text-decoration:underline}
 #memory section{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--gap);padding:2px 0 5px}
 #memory section button{position:relative;aspect-ratio:1;min-width:0;min-height:0;padding:0;border:0;background:none;box-shadow:none;perspective:560px;translate:none;filter:none}
 #memory section span{position:absolute;inset:0;border-radius:16%;border:2px solid #dcd7ff;display:grid;place-items:center;backface-visibility:hidden;-webkit-backface-visibility:hidden;pointer-events:none}
@@ -33,5 +35,6 @@ export const memoryCSS = `
  #memory[open]{--side:min(100dvh - 48px,51vw);grid-template-columns:minmax(175px,min(35vw,265px)) var(--side);grid-template-rows:auto 1fr auto;column-gap:16px}
  #memory section{grid-area:1/2/4/3;align-self:center}#memory header{flex-wrap:wrap;justify-content:center}#memory h2{width:100%}
  #memory .stats{flex-direction:column;gap:3px;justify-content:center;padding:4px}#memory footer{flex-wrap:wrap}}
+@media(max-width:440px) and (orientation:portrait){#memory .stats{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:5px}}
 @media(max-width:360px){#memory .stats{font-size:12px}#memory footer{font-size:13px}}
 `;

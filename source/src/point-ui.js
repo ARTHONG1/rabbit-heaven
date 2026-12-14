@@ -22,7 +22,8 @@ export const pointCSS = `
 #ok .card.point .bid button{padding:0;width:clamp(38px,11vw,44px);font-size:22px;line-height:1}
 #ok .point .hint{background:#19143599;border-radius:15px;padding:9px 12px;line-height:1.6;text-align:left}
 #ok .point .balance{color:var(--gold);font-size:15px}
-#ok .point .clock{color:var(--gold)}
+#ok .point .clock{display:block;color:var(--gold);font-variant-numeric:tabular-nums}
+#ok .point .clock.urgent{color:#ffaca8;font-weight:950}
 @media(min-width:560px) and (min-aspect-ratio:6/5){
   #ok .card.board.point{--side:min(680px,100dvh - 60px,96vw - 340px);grid-template-rows:1fr auto auto auto 1fr;column-gap:22px}
   #ok .point #ok-c{grid-area:1/1/6/2;width:100%}
@@ -42,27 +43,33 @@ export const pointCSS = `
 `;
 
 export function pointClock(el, game, time) {
-  const n = Math.max(0,Math.ceil((game.deadline-time)/1000));
-  const value = n ? `${n}초` : '동기화 중';
-  if (el.clock.textContent !== value) el.clock.textContent = value;
+  const me = game.me, mine = game.running(me);
+  const due = game.due(mine ? me : 3 - me);
+  const seconds = Math.max(0,Math.ceil((due-time)/1000));
+  const bank = Math.ceil(game.remaining(me,time)/1000);
+  const total = `${Math.floor(bank/60)}:${String(bank%60).padStart(2,'0')}`;
+  let status = '공개 대기 중';
+  if (Number.isFinite(due)) {
+    const who = mine ? (game.bidding ? '내 배분' : '내 차례') : '상대';
+    const warning = seconds <= 5 ? (mine ? ' · 서둘러요!' : ' · 마감 임박') : '';
+    status = seconds ? `${who} ${seconds}초${warning}` : '시간 종료 · 판정 중';
+  }
+  const value = `${status} · 내 총시간 ${total}`;
+  if (el.clock.textContent !== value) {
+    el.clock.textContent = value;
+    el.clock.classList.toggle('urgent',seconds <= 5);
+  }
 }
 
 export function pointPanel(el, session, button, confirm, resign, render) {
   const {point:g, me} = session;
   const mine = g.first === me, letter = mine ? 'A' : 'B';
-  el.tag.textContent = `포인트 오목 · ${g.round}라운드 · 나 ${me === 1 ? '흑돌' : '백돌'} · `;
+  el.tag.textContent = `포인트 오목 · ${g.round}라운드 · 나 ${me === 1 ? '흑돌' : '백돌'}`;
   el.clock = document.createElement('span'); el.clock.className = 'clock'; el.tag.append(el.clock);
   pointClock(el,g,performance.now());
   function note(text,cls='') {
     const node = document.createElement('div'); node.className = cls; node.textContent = text; el.extra.append(node);
     return node;
-  }
-  if (session.surrender) {
-    el.h.textContent = '정말 기권할까요?';
-    el.p.textContent = '기권하면 패배해요. 유배지에서는 게임 아웃이에요.';
-    button('계속하기', () => { session.surrender = false; render(); },'mint');
-    button('기권 확정',resign);
-    return;
   }
   let action;
   if (g.bidding) {
@@ -74,7 +81,7 @@ export function pointPanel(el, session, button, confirm, resign, render) {
       const value = document.createElement('strong'), buttons = document.createElement('div');
       box.append(value,buttons);
       const change = delta => {
-        if (g.locked || (delta > 0 ? !g.left : g.bids[k] === 1)) return;
+        if (g.locked || performance.now() >= g.due(me) || (delta > 0 ? !g.left : g.bids[k] === 1)) return;
         g.bids[k] += delta; refresh();
       };
       const minus = button('−', () => change(-1),'',buttons), plus = button('+', () => change(1),'',buttons);
@@ -101,7 +108,7 @@ export function pointPanel(el, session, button, confirm, resign, render) {
     action = button(g.picking ? `${target} 확정` : '상대 차례',confirm,'y'); action.disabled = !g.picking || g.preview < 0;
   }
   button('규칙', null).dataset.guide = '';
-  button('기권', () => { session.surrender = true; render(); });
+  button('기권',resign);
 }
 
 export function drawPoints(ctx,s,game,playing) {

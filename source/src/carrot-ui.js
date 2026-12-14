@@ -1,3 +1,4 @@
+import { warned } from './carrot-game.js';
 import { nickText } from './names.js';
 import { carrotCSS } from './carrot-style.js';
 
@@ -58,11 +59,11 @@ function harvest(total) {
   return pile.slice(0,total).map(([x,y,r]) => `<use href="#cg-root" transform="translate(${x} ${y}) rotate(${r})"/>`).join('');
 }
 
-export function createCarrotUI({root, me, players, submit, leave}) {
+export function createCarrotUI({root, me, players, submit, leave, exile}) {
   root.innerHTML = `<style>${carrotCSS}</style><section class="cg" aria-label="무거운 13">${defs}
     <div class="cg-head">
       <h2>무거운 <b>13</b></h2><span class="cg-round"></span>
-      <button type="button" data-guide>규칙</button><button type="button" class="cg-exit">나가기</button>
+      <button type="button" data-guide>규칙</button><button type="button" class="cg-exit">기권</button>
     </div>
     <div class="cg-clock"><span role="timer"></span><div><i></i></div><span class="cg-count"></span></div>
     <div class="cg-tip" role="status" tabindex="-1"></div>
@@ -80,8 +81,8 @@ export function createCarrotUI({root, me, players, submit, leave}) {
     <div class="cg-team" role="list" aria-label="참가자와 남은 하트" style="--cols:${Math.min(players.length,4)}">
       ${players.map(p => `<div role="listitem" class="cg-player${p.id===me?' cg-me':''}"><span></span><strong></strong><small></small></div>`).join('')}
     </div>
-    <dialog aria-labelledby="cg-exit-title"><h3 id="cg-exit-title">게임에서 나갈까요?</h3>
-      <p>나가면 다시 참여할 수 없어요.</p><button type="button" autofocus>계속하기</button> <button type="button" class="cg-leave">나가기</button>
+    <dialog aria-labelledby="cg-exit-title"><h3 id="cg-exit-title">기권하면 패배해요</h3>
+      <p>${exile?'유배지에서 지면 게임 아웃이에요. ':''}친구들은 계속해요. 이 창에서도 시간은 흘러요.</p><button type="button" autofocus>계속하기</button> <button type="button" class="cg-leave">기권 확정</button>
     </dialog>
   </section>`;
   const get = sel => root.querySelector(sel);
@@ -94,25 +95,33 @@ export function createCarrotUI({root, me, players, submit, leave}) {
     row.querySelector('span').textContent = players[i].id===me ? '나' : names[i];
     row.title = names[i];
   });
-  get('.cg-exit').onclick = () => dialog.showModal();
+  const exit = get('.cg-exit');
+  function escape() {
+    if (exit.disabled || !mine) return;
+    if (dialog.open) dialog.close();
+    else if (mine.out) leave();
+    else dialog.showModal();
+  }
+  exit.onclick = escape;
   dialog.querySelector('button').onclick = () => dialog.close();
   get('.cg-leave').onclick = () => { dialog.close(); leave(); };
   board.onkeydown = e => {
     if (e.key !== 'Escape') return;
     e.stopPropagation();
-    if (!dialog.open && !e.repeat) dialog.showModal();
+    e.preventDefault();
+    if (!e.repeat) escape();
   };
 
   let basketIndex = -1, cardIndex = -1, submitted = false, enabled = false;
-  let round, phase, locked, tick, count, alive, mine;
+  let round, phase, locked, tick, count, alive, mine, warning, goneCount;
   function choice() {
     bins.forEach((b,i) => b.setAttribute('aria-pressed', i===basketIndex));
     cards.forEach((b,i) => b.setAttribute('aria-pressed', i===cardIndex));
     const ready = basketIndex >= 0 && cardIndex >= 0;
     confirm.disabled = !enabled || !ready;
     confirm.textContent = enabled ? (ready ? `${labels[basketIndex]}에 ${hand[cardIndex]}개 넣기` : '선택 확정')
-      : mine.out ? '관전 중' : phase==='show' ? '결과 공개' : phase==='open' ? '공개 준비 중' : '확정 완료';
-    if (enabled) tip.textContent = ready ? '확정하면 바꿀 수 없어요.' : basketIndex >= 0 ? '당근 카드 한 장을 골라요.'
+      : mine.out ? '관전 중' : phase==='show' ? '결과 공개' : phase==='open' ? '공개 준비 중' : submitted ? '확정 완료' : '선택 마감';
+    if (enabled) tip.textContent = warning ? '이번에도 확정하지 않으면 기권패예요!' : ready ? '확정하면 바꿀 수 없어요.' : basketIndex >= 0 ? '당근 카드 한 장을 골라요.'
       : cardIndex >= 0 ? '당근을 담을 바구니를 골라요.' : '바구니와 카드를 골라요. 13개를 넘으면 펑!';
   }
   bins.forEach((b,i) => b.onclick = () => { if (enabled) { basketIndex = i; choice(); } });
@@ -133,7 +142,7 @@ export function createCarrotUI({root, me, players, submit, leave}) {
       : submitted ? `${labels[basketIndex]}에 ${hand[cardIndex]}개 확정! 친구들을 기다려요.` : '친구들의 선택을 기다려요.';
   }
 
-  function paintBoard(state,last) {
+  function paintBoard(state,last,gone,quits) {
     board.classList.toggle('cg-show', !!last);
     bins.forEach((b,i) => {
       const total = last ? last.totals[i] : state.baskets[i];
@@ -151,30 +160,39 @@ export function createCarrotUI({root, me, players, submit, leave}) {
       const p = state.players.find(p => p.id===players[i].id);
       const move = last?.moves.find(m => m.id===p.id), hurt = !!last?.hurt.includes(p.id);
       const info = move ? `${move.auto?'자동 ':''}${labels[move.basket]} +${move.card}${hurt?' · ♥−1':''}` : '';
-      row.classList.toggle('cg-out',!!p.out);
+      const out = p.forfeit || quits.has(p.id) ? '기권패' : p.out && !p.disconnected ? '탈락'
+        : p.disconnected || gone.has(p.id) ? '연결 종료' : '';
+      row.classList.toggle('cg-out',!!out);
       row.classList.toggle('cg-hurt',hurt);
-      row.querySelector('strong').textContent = p.out ? '탈락' : '♥'.repeat(p.hp) + '♡'.repeat(3-p.hp);
+      row.querySelector('strong').textContent = out || '♥'.repeat(p.hp) + '♡'.repeat(3-p.hp);
       row.querySelector('small').textContent = info;
-      row.setAttribute('aria-label',`${p.id===me?'나, ':''}${names[i]}, ${p.out?'탈락':`하트 ${p.hp}개`} ${info}`);
+      row.setAttribute('aria-label',`${p.id===me?'나, ':''}${names[i]}, ${out || `하트 ${p.hp}개`} ${info}`);
     });
     if (last) {
       const burst = last.burst.map(i => labels[i]).join('·');
-      tip.textContent = !burst ? '모든 바구니가 안전해요!' : `${burst} 바구니가 터졌어요! ` +
+      tip.textContent = state.result && !last.moves.length ? '승부가 끝났어요. 결과 확인 중…'
+        : warning && !mine.out && !state.result ? '자동 선택됐어요. 다음에도 놓치면 기권패예요!'
+        : !burst ? '모든 바구니가 안전해요!' : `${burst} 바구니가 터졌어요! ` +
         (last.hurt.includes(me) ? (mine.out ? '하트가 없어 탈락했어요.' : '내 하트 −1') : '넣은 토끼는 하트 −1');
     }
   }
 
   // 같은 라운드에서는 시계와 확정 인원만 갱신한다. 손패·바구니는 라운드 전환 때만 바뀐다.
   function update(frame) {
-    const {state} = frame;
+    const {state,gone,quits} = frame;
     const last = frame.phase==='show' ? state.last : null;
     const nextRound = last ? last.round : state.round;
-    if (round!==nextRound || phase!==frame.phase || locked!==frame.locked) {
-      const redraw = round!==nextRound || phase!==frame.phase;
+    if (round!==nextRound || phase!==frame.phase || locked!==frame.locked || goneCount!==gone.size) {
+      const redraw = round!==nextRound || phase!==frame.phase || goneCount!==gone.size;
+      goneCount = gone.size;
       if (round!==nextRound || last) { basketIndex = cardIndex = -1; submitted = false; }
       round = nextRound; phase = frame.phase; locked = frame.locked;
       mine = state.players.find(p => p.id===me);
-      alive = state.players.filter(p => !p.out).length;
+      warning = warned(state,me);
+      alive = state.players.filter(p => !p.out && !gone.has(p.id)).length;
+      exit.textContent = mine.out ? '관전 종료' : '기권';
+      exit.disabled = !!state.result;
+      if (dialog.open && (mine.out || state.result)) dialog.close();
       enabled = phase==='pick' && !locked && !mine.out && !submitted;
       if (enabled) {
         bins.forEach(b => b.disabled = false);
@@ -189,15 +207,15 @@ export function createCarrotUI({root, me, players, submit, leave}) {
           if (at>=0) available.splice(at,1);
         });
         get('.cg-round').textContent = `${round}라운드`;
-        paintBoard(state,last);
+        paintBoard(state,last,gone,quits);
         tick = count = null;
       }
     }
     const sec = Math.max(0,Math.ceil(frame.seconds));
-    if (tick!==sec) {
+    if (tick!==sec || clock.classList.contains('cg-low')!==(enabled && sec<=5)) {
       tick = sec;
-      clock.classList.toggle('cg-low',phase==='pick' && sec<=5);
-      clock.firstElementChild.textContent = phase==='pick' ? `${sec}초` : last ? '공개' : '대기';
+      clock.classList.toggle('cg-low',enabled && sec<=5);
+      clock.firstElementChild.textContent = phase==='pick' ? `${enabled && sec<=5?'서둘러요! ':''}${sec}초` : last ? '공개' : '대기';
       clock.querySelector('i').style.width = `${phase==='pick' ? Math.min(100,sec*100/15) : 100}%`;
     }
     if (count!==frame.count) {
@@ -205,5 +223,5 @@ export function createCarrotUI({root, me, players, submit, leave}) {
       countText.textContent = last ? `${alive}명 생존` : `${count}/${alive}명 확정`;
     }
   }
-  return {update, destroy() { if (dialog.open) dialog.close(); root.replaceChildren(); }};
+  return {update, escape, destroy() { if (dialog.open) dialog.close(); root.replaceChildren(); }};
 }

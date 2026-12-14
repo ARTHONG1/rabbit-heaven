@@ -13,11 +13,12 @@ import { NICK, nickText } from './names.js';
 import { CUR } from './realm.js';
 import { fate } from './fate.js';
 import { school, prepareRank, reportWin, matchId } from './ranking.js';
-import { guguBattle } from './gugu.js';
+import { guguBattle, stopGuguBattle } from './gugu.js';
+import { GRACE, OmokClock, seconds, mmss, expired, rpsResult } from './duel-clock.js';
 import { PointGame, SIZE as N } from './point-game.js';
 import { pointCSS, pointClock, pointPanel, drawPoints } from './point-ui.js';
 const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13' };
-const RULES = { omok: '다섯 돌 잇기', gugu: '100초 곱셈', rps: '3판 2선승', point: '비밀 점수 대결', memory: '동물 짝 찾기', carrot: '3~8인 심리전' };
+const RULES = { omok: '한 수 1분 · 각 3분', gugu: '100초 · 제출 25초', rps: '8초 · 2선승', point: '선택 15초 · 배분 25초', memory: '두 장 12초 · 3분', carrot: '15초 · 최대 12회' };
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
 const GONE_SEC = 15;
 const cooldown = new Map();
@@ -114,6 +115,13 @@ const CSS = `
   #ok #ok-extra{gap:4px}
 }
 #ok header{position:relative}
+#ok .duel-time{color:var(--gold);font-size:clamp(15px,2.3vmin,19px);font-variant-numeric:tabular-nums}
+#ok .duel-time.urgent{color:#ffa6ac}
+#duel-confirm{color:#fff9ec;background:#312851;border:2px solid #ac9cdb;border-radius:24px;text-align:center;width:min(360px,92vw);padding:22px 16px;box-shadow:0 12px 44px #130b32aa}
+#duel-confirm::backdrop{background:#10072799}
+#duel-confirm p{font-weight:700;line-height:1.6;margin:0 0 18px}
+#duel-confirm button{border:0;border-radius:14px;background:#80f4d1;color:#201b3e;font:800 16px system-ui;padding:12px 16px;cursor:pointer}
+#duel-confirm button+button{margin-left:10px;background:#ffc2c1}
 #ok .card #inbox{position:absolute;right:0;top:0;display:flex;align-items:center;gap:7px;min-width:0;min-height:36px;padding:4px 6px 4px 11px;background:#211b43;font-size:14px;color:#eeeaff;box-shadow:none}
 #ok #inbox::after{content:'OFF';padding:5px 8px;border-radius:14px;color:#fff;background:#645981;font-size:12px}
 #ok #inbox[aria-checked=true]::after{content:'ON';background:var(--mint);color:var(--ink)}
@@ -186,6 +194,15 @@ function ui() {
   };
   el.c.onkeydown = moveCursor;
   el.c.onfocus = el.c.onblur = draw;
+  el.time = document.createElement('div'); el.time.className='duel-time'; el.time.role='timer';
+  el.card.querySelector('header').append(el.time);
+  el.confirm = document.createElement('dialog'); el.confirm.id='duel-confirm';
+  el.confirm.setAttribute('aria-label','기권 확인');
+  el.confirm.innerHTML='<p>기권하면 패배해요.<br>유배지에서는 게임 아웃이에요.</p>';
+  button('계속하기',()=>el.confirm.close(),'',el.confirm).autofocus=true;
+  button('기권 확정',resign,'',el.confirm);
+  el.confirm.onkeydown=e=>e.stopPropagation();
+  document.body.append(el.confirm);
   new ResizeObserver(draw).observe(el.c);
 }
 function button(title, fn, style = '', parent = el.b) {
@@ -214,7 +231,11 @@ function show(on) {
 }
 function escapeDuel() {
   if (!S && carrot.active) return carrot.escape();
-  if (!S || S.phase === 'play') return;
+  if (!S) return;
+  if (S.phase === 'play') {
+    if (S.kind!=='gugu' || S.myScore!==null) askResign();
+    return;
+  }
   close();
 }
 function updateCounts(t) {
@@ -449,7 +470,7 @@ function signal() {
   const {op,kind,channel,g,rank,done,confirmed} = S;
   if (!confirmed) return sendDirect(op,{t:S.direct?'accept':'paired',g,kind,channel});
   const info = rank?.me ? {uid:rank.me, match:rank.match, mySchool:rank.mySchool, opSchool:rank.opSchool} : null;
-  sendDirect(op,{t:'ready',g,done:!!done, ack:S.phase === 'play', ...info});
+  sendDirect(op,{t:'ready',version:2,g,done:!!done, ack:S.phase === 'play', ...info});
 }
 function ready(m) {
   if (S.phase === 'play') {
@@ -457,6 +478,7 @@ function ready(m) {
     return;
   }
   if (S.phase !== 'count') return;
+  if (m.version!==2) { close(); notify('게임 버전이 달라요. 두 사람 모두 새로고침해 주세요.'); return; }
   S.confirmed = true; NET.wait = '';
   const r = S.rank;
   if (r && !S.done && m.mySchool === r.opSchool && m.opSchool === r.mySchool &&
@@ -471,7 +493,10 @@ function ready(m) {
   countdown(now());
 }
 function end(msg, title = '대결 종료') {
-  if (!S) return;
+  if (!S || S.phase==='over') return;
+  el.confirm.close();
+  el.card.inert=false;
+  if (S.kind==='gugu') stopGuguBattle();
   if (S.phase !== 'play') S.rank = null;
   else cooldown.set(S.op,now()+15000);
   S.memory?.destroy(); S.memory = null;
@@ -499,9 +524,10 @@ function winner(m) {
   return m.length >= N * N ? 3 : 0;
 }
 function place(i) {
-  if (S?.point && S.phase === 'play' && !S.surrender && S.point.select(i)) return render();
+  if (S?.point && S.phase === 'play' && S.point.select(i)) return render();
   if (!S || S.kind !== 'omok' || S.phase !== 'play' || turn() !== S.me || i < 0 || i >= N * N || S.moves.includes(i)) return;
-  S.moves.push(i); sendDirect(S.op, { t: 'mv', g: S.g, m: S.moves }); after();
+  if (!S.clock.move(now())) return;
+  S.moves.push(i); sendDirect(S.op, { t: 'mv', g: S.g, m: S.moves, spent:S.clock.spent }); after();
 }
 function after() {
   const w = winner(S.moves);
@@ -516,29 +542,46 @@ onDirect((m) => {
   if (!Number.isInteger(m.from) || !Number.isInteger(m.g)) return;
   if (m.t === 'ask' || m.t === 'accept' || m.t === 'join-ok') return invitation(m);
   if (m.t === 'pair' || m.t === 'paired') return pair(m);
+  if (receipt && receipt.g===m.g && receipt.op===m.from && now()<receipt.until) {
+    if (m.t==='resign') sendDirect(m.from,{t:'ackResign',g:m.g});
+    return;
+  }
   if (!S || m.g !== S.g || m.from !== S.op || S.phase === 'over') return;
   if (pending()) {
     if (m.t === 'quit' || (m.t === 'unavailable' && S.phase === 'asking')) dismiss(false);
     return;
   }
-  if (S.phase === 'play' && now() - S.seen > GONE_SEC * 1000) S.rank = null;
+  if (S.phase === 'play' && now() - S.seen > GONE_SEC * 1000) return disconnect();
   S.seen = now();
   if (m.t === 'ready') return ready(m);
   if (m.t === 'quit') {
     if (S.phase === 'count') { close(); notify('친구가 대결을 취소했어요.'); return; }
-    end(`${name(S.opNick)}가 나갔어요.`);
+    end('연결이 끊겨 승패 없이 종료했어요.');
+  } else if (S.phase!=='play') return;
+  else if (m.t==='resign') {
+    receipt={op:S.op,g:S.g,until:now()+15000};
+    sendDirect(S.op,{t:'ackResign',g:S.g});
+    if (S.resigning) end('두 사람이 동시에 기권했어요.');
+    else result(true,'상대가 기권했어요.');
+  } else if (m.t==='ackResign' && S.resigning) {
+    result(false,'기권했어요.');
   } else if (m.t === 'mem' && S.phase === 'play' && S.memory) {
     S.memory.receive(m.data);
   } else if (S.point && m.t === 'pt' && S.phase === 'play') {
     receivePoint(m);
-  } else if (S.point && m.t === 'resign' && S.phase === 'play') {
-    result(true, '상대가 기권했어요.');
-  } else if (m.t === 'sc' && S.kind === 'gugu' && S.phase === 'play' && Number.isSafeInteger(m.v) && m.v>=-1) { S.opScore = m.v; S.opAt = now(); judgeGugu();
-  } else if (m.t === 'rp' && S.kind === 'rps' && S.phase === 'play') { if (m.r === S.round && Number.isInteger(m.h) && m.h>=0 && m.h<3) { S.opHand = m.h; judgeRps(); }
+  } else if (S.kind==='gugu' && (m.t==='sc' || m.t==='progress') && Number.isSafeInteger(m.v) && m.v>=0 && S.opScore===null) {
+    if (m.t==='sc') S.opScore=m.v;
+    else if (Number.isFinite(m.at) && m.at>S.opSubmit && m.at<100000 && m.at<=now()-S.started+GRACE) {
+      S.opSubmit=m.at; S.opPoints=m.v;
+    }
+    judgeGugu();
+  } else if (m.t === 'rp' && S.kind === 'rps' && S.phase === 'play') {
+    if (m.r === S.round && now()<S.until+GRACE && S.opHand<0 && Number.isInteger(m.h) && m.h>=0 && m.h<3) { S.opHand = m.h; judgeRps(); }
+    else if (m.r===S.previousHand?.r && S.previousHand && !m.replay) sendDirect(S.op,{...S.previousHand,replay:true});
   } else if (S.kind === 'omok' && (m.t === 'mv' || m.t === 'hb') && S.phase === 'play' && Array.isArray(m.m)) {
     // 상대 목록이 내 목록을 이어 가고 한 수 더 많을 때만 반영
     const a = m.m, b = S.moves;
-    if (Number.isInteger(a[a.length - 1]) && a.length === b.length + 1 && b.every((v, k) => v === a[k]) && a[a.length - 1] >= 0 && a[a.length - 1] < N * N && !b.includes(a[a.length - 1])) { S.moves = a.slice(); after(); }
+    if (Number.isInteger(a[a.length - 1]) && a.length === b.length + 1 && b.every((v, k) => v === a[k]) && a[a.length - 1] >= 0 && a[a.length - 1] < N * N && !b.includes(a[a.length - 1]) && turn()!==S.me && Number.isFinite(m.spent) && S.clock.move(now(),m.spent)) { S.moves = a.slice(); after(); }
   }
 });
 
@@ -550,10 +593,31 @@ function sendPoint(packet = S.point.packet()) {
 function confirmPoint() {
   if (S?.phase === 'play' && S.point?.confirm(now())) { sendPoint(); render(); }
 }
-function resignPoint() {
-  if (S?.phase !== 'play' || !S.surrender) return;
-  sendDirect(S.op, { t:'resign', g:S.g });
-  result(false, '기권했어요.');
+// 기권은 취소·접속 종료와 다른 신호다. 결과창을 닫은 뒤에도 짧게 수신 확인한다.
+let receipt;
+function canResign() {
+  return S?.phase==='play' && !S.resigning && !S.idle && !S.memory?.settled;
+}
+function askResign() {
+  if (canResign() && !el.confirm.open) el.confirm.showModal();
+}
+function resign() {
+  if (!canResign()) { el.confirm.close(); return; }
+  S.resigning=lastHb=now();
+  P.lock=true;
+  sendDirect(S.op,{t:'resign',g:S.g});
+  el.confirm.close();
+  el.card.inert=true;
+}
+function disconnect() {
+  sendDirect(S.op,{t:'quit',g:S.g});
+  end('연결을 확인할 수 없어 승패 없이 종료했어요.');
+}
+function timeout(loser) {
+  if (!S || S.phase!=='play' || !loser || S.resigning) return;
+  if (!netOnline() || now()-S.seen>5500) return;
+  if (loser===3) return end('두 사람 모두 시간 안에 선택하지 않았어요.');
+  result(loser!==S.me,loser===S.me?'시간을 초과했어요.':'상대가 시간을 초과했어요.');
 }
 function receivePoint(m) {
   const game = S.point;
@@ -564,7 +628,6 @@ function receivePoint(m) {
   if (!game.receive(m,now())) return;
   if (game.previous?.r === m.r) {
     sendPoint({ ...game.previous, replay:true });
-    S.surrender = false;
   } else sendPoint();
   if (game.outcome === 3) end(game.lines.length ? '둘 다 다섯 돌을 이었어요!' : '빈자리가 없어요.', '비겼어요!');
   else if (game.outcome) completed(game.outcome === S.me, game.outcome === S.me ? '다섯 돌을 이었어요!' : '상대가 다섯 돌을 이었어요.');
@@ -572,7 +635,7 @@ function receivePoint(m) {
 }
 
 // ── 승패 → 세계 이동 ──
-// 두 쪽 모두 정상 승부만 보고한다. 기권·연결 종료의 세계 이동은 기존대로 처리한다.
+// 학교 순위에는 정상 승부만 보고한다. 기권·시간패는 개인 결과만 반영한다.
 function completed(win, extra) {
   if (S.rank?.me && S.rank.op && netOnline() && now() - S.seen <= GONE_SEC * 1000) {
     void reportWin({ ...S.rank, kind: S.kind, win });
@@ -580,6 +643,7 @@ function completed(win, extra) {
   result(win, extra);
 }
 function result(win, extra = '') {
+  if (S?.phase!=='play') return;
   S.won = win; S.eliminated = !win && CUR.W.NAME === 'exile';
   end([extra, fate(win)].filter(Boolean).join('\n'), win ? '이겼어요!' : '아쉽게 졌어요');
 }
@@ -588,29 +652,44 @@ function begin() {
   S.seen = now();
   cursor = (N * N - 1) / 2;
   if (S.kind === 'gugu') {
-    S.myScore = null; S.opScore = null; show(false);
+    S.myScore = null; S.opScore = null;
+    S.myPoints=S.opPoints=S.mySubmit=S.opSubmit=0;
+    show(false);
     const s = S;
     guguBattle(S.g, `19단 ${matchLabel()} · ${name(S.opNick)}`, (v) => {
       if (S !== s || s.phase !== 'play') return;
       S.myScore = v; sendDirect(S.op, { t: 'sc', g: S.g, v });
-      if (v < 0) { S.eliminated = CUR.W.NAME === 'exile'; end(fate(false), '기권했어요'); return; }
       render(); judgeGugu();
+    },{
+      onSubmit(points) {
+        s.mySubmit=now()-s.started; s.myPoints=points;
+        sendProgress(); judgeGugu();
+      },
+      onResign:resign,
+      onTimeout() { s.idle=true; render(); }
     });
     return;
   }
+  if (S.kind === 'omok') S.clock=new OmokClock(now());
   if (S.kind === 'point') S.point = new PointGame(S.me, now());
-  if (S.kind === 'rps') { S.round = 1; S.win = 0; S.lose = 0; S.myHand = -1; S.opHand = -1; S.log = []; }
+  if (S.kind === 'rps') { S.until=now()+8000; S.round = 1; S.win = 0; S.lose = 0; S.myHand = -1; S.opHand = -1; S.log = []; }
   render();
 }
+function sendProgress() {
+  sendDirect(S.op,S.myScore===null ? {t:'progress',g:S.g,at:S.mySubmit,v:S.myPoints} : {t:'sc',g:S.g,v:S.myScore});
+}
 function judgeGugu() {
-  if (!S || S.kind !== 'gugu' || S.phase === 'over') return;
-  if (S.opScore !== null && S.opScore < 0) { if (S.myScore === null) return; result(true, `${name(S.opNick)}가 기권했어요.`); return; }
-  if (S.myScore === null || S.opScore === null) return;
-  const t = `나 ${S.myScore}점 : ${S.opScore}점 ${name(S.opNick)}`;
-  if (S.myScore === S.opScore) end(t, '비겼어요!'); else completed(S.myScore > S.opScore, t);
+  if (S?.phase!=='play' || S.kind!=='gugu' || S.resigning) return;
+  // 한쪽이 목숨을 다 쓴 뒤 상대가 확정 점수를 앞서면 더 기다릴 필요가 없다.
+  const a=S.myScore??S.myPoints, b=S.opScore??S.opPoints;
+  if (S.myScore===null && (S.opScore===null || a<=b)) return;
+  if (S.opScore===null && b<=a) return;
+  const t = `나 ${a}점 : ${b}점 ${name(S.opNick)}`;
+  if (a===b) end(t, '비겼어요!'); else completed(a>b,t);
 }
 function hand(h) {
   if (!S || S.kind !== 'rps' || S.phase !== 'play' || S.myHand >= 0) return;
+  if (now()>=S.until) return;
   S.myHand = h; sendDirect(S.op, { t: 'rp', g: S.g, r: S.round, h }); judgeRps();
 }
 function judgeRps() {
@@ -620,8 +699,12 @@ function judgeRps() {
   const r = d === 0 ? '무' : d === 2 ? '승' : '패';
   if (d === 2) S.win++; else if (d === 1) S.lose++;
   S.log.push({ round: S.round, me: S.myHand, op: S.opHand, result: r });
-  S.round++; S.myHand = -1; S.opHand = -1;
-  if (S.win >= 2 || S.lose >= 2) completed(S.win > S.lose); else render();
+  S.previousHand={t:'rp',g:S.g,r:S.round,h:S.myHand};
+  S.round++; S.myHand = -1; S.opHand = -1; S.until=now()+8000;
+  const won=rpsResult(S.win,S.lose,S.log.length);
+  if (won===null) end('7판을 마쳤어요.', '비겼어요!');
+  else if (won!==undefined) completed(won);
+  else render();
 }
 
 // ── 대결 화면 ──
@@ -653,22 +736,16 @@ function memoryPanel(op) {
   el.tag.textContent = op; el.h.textContent = '동물 메모리';
   s.memory = createMemoryDuel({el, me:s.me, g:s.g,
     send:data => sendDirect(s.op,{t:'mem',g:s.g,data}),
+    onTimeout(local) {
+      if (S===s && s.phase==='play') s.memoryLoser=local?s.me:3-s.me;
+    },
     finish(win,summary) {
       if (s !== S || s.phase !== 'play') return;
       if (win === null) end(summary,'비겼어요!'); else completed(win,summary);
     }
   });
-  function controls(confirm) {
-    el.b.replaceChildren();
-    if (!confirm) {
-      button('규칙',null).dataset.guide = '';
-      button('기권',()=>controls(true));
-    } else {
-      button('계속하기',()=>controls(false),'mint');
-      button('기권 확정',()=>{ sendDirect(s.op,{t:'quit',g:s.g}); end('기권했어요.'); });
-    }
-  }
-  controls(false);
+  button('규칙',null).dataset.guide = '';
+  button('기권',askResign);
 }
 function rpsScore(op) {
   const last = S.log.at(-1);
@@ -695,6 +772,7 @@ function render() {
   const op = name(S.opNick), playing = S.phase === 'play';
   const board = !!S.point || S.kind === 'omok' && (playing || (S.phase === 'over' && S.moves.length > 0));
   const hadBoardFocus = document.activeElement === el.c;
+  el.time.hidden=true; el.card.inert=playing && !!S.resigning;
   el.card.dataset.mode = playing ? S.kind : S.phase;
   el.card.classList.toggle('board', board);
   el.card.classList.toggle('point', !!S.point);
@@ -730,24 +808,26 @@ function render() {
   } else if (playing && S.kind === 'memory') {
     memoryPanel(op);
   } else if (playing && S.point) {
-    pointPanel(el,S,button,confirmPoint,resignPoint,render);
+    pointPanel(el,S,button,confirmPoint,askResign,render);
   } else if (playing && S.kind === 'gugu') {
     el.tag.textContent = '19단 대결';
-    el.h.textContent = `내 점수 ${S.myScore}점`;
-    el.p.textContent = `${op}가 끝내길 기다리고 있어요.`;
+    el.h.textContent = S.idle?'시간 종료':`내 점수 ${S.myScore}점`;
+    el.p.textContent = S.idle?'결과 확인 중…':`${op}가 끝내길 기다리고 있어요.`;
+    if (!S.idle) button('기권',askResign);
     el.extra.innerHTML = art('gugu');
   } else if (playing && S.kind === 'rps') {
-    el.tag.textContent = `${S.round}판 · 3판 2선승`;
+    el.tag.textContent = `${S.round}/7판 · 2선승`;
     el.h.textContent = '가위바위보';
     el.p.textContent = S.myHand < 0 ? '낼 손을 골라 주세요!' : `${RPS[S.myHand]} 선택! 상대를 기다리고 있어요.`;
     rpsScore(op); choices(true);
+    button('기권',askResign);
     button('규칙', null).dataset.guide = '';
   } else if (playing) {
     players(op);
     el.h.textContent = turn() === S.me ? '내 차례예요!' : '상대 차례예요';
     el.p.textContent = turn() === S.me ? '빈 교차점을 눌러 돌을 놓으세요.' : '돌 다섯 개를 먼저 이으면 승리!';
     button('규칙', null).dataset.guide = '';
-    button('기권', () => { sendDirect(S.op, { t: 'quit', g: S.g }); end('기권했어요.'); });
+    button('기권',askResign);
   } else {
     el.tag.textContent = `${KINDS[S.kind]} ${matchLabel()} · ${op}`;
     el.h.textContent = S.title;
@@ -780,7 +860,7 @@ function draw() {
   if (!S || (!S.point && S.kind !== 'omok') || el.c.hidden) return;
   if (!el.c.clientWidth) return;
   const game = S.point;
-  const active = S.phase === 'play' && (game ? game.picking && !S.surrender : turn() === S.me);
+  const active = S.phase === 'play' && (game ? game.picking : turn() === S.me);
   el.c.dataset.active = String(active);
   const at = game ? game.board[cursor] - 1 : S.moves.indexOf(cursor);
   const position = `${Math.floor(cursor / N) + 1}행 ${cursor % N + 1}열, ${at < 0 ? '빈자리' : at % 2 ? '백돌' : '흑돌'}`;
@@ -824,6 +904,52 @@ function draw() {
   }
 }
 
+function clockText(left, text) {
+  el.time.hidden=false;
+  const urgent=left<=5;
+  const value=left<=0?'시간 종료 · 판정 중':text+(urgent?' · 곧 마감!':'');
+  if (el.time.textContent!==value) {
+    el.time.textContent=value;
+    el.time.classList.toggle('urgent',urgent);
+  }
+}
+function playTick(t) {
+  if (t-S.seen>GONE_SEC*1000) return disconnect();
+  if (S.resigning) {
+    if (t-S.resigning>GRACE) return result(false,'기권했어요.');
+    if (t-lastHb>250) { lastHb=t; sendDirect(S.op,{t:'resign',g:S.g}); }
+    return;
+  }
+  if (t-lastHb>2500) {
+    lastHb=t;
+    if (S.memory && !S.memoryLoser) S.memory.sync();
+    else if (S.point) sendPoint();
+    else if (S.clock) sendDirect(S.op,{t:'hb',g:S.g,m:S.moves,spent:S.clock.spent});
+    else if (S.kind==='gugu') sendProgress();
+    else if (S.kind==='rps' && S.myHand>=0) sendDirect(S.op,{t:'rp',g:S.g,r:S.round,h:S.myHand});
+    else sendDirect(S.op,{t:'hb',g:S.g});
+  }
+  if (S.clock) {
+    const c=S.clock, left=seconds(c.deadline-t);
+    clockText(left,`${turn()===S.me?'내 차례':'상대 차례'} ${left}초 · 내 총시간 ${mmss(c.remaining(S.me,t))}`);
+    if (t>=c.deadline+GRACE) timeout(turn());
+  } else if (S.point) {
+    const game=S.point;
+    pointClock(el,game,t);
+    if (t>game.deadline+GONE_SEC*1000) return disconnect();
+    timeout(expired(t,game.due(1),game.due(2)));
+  } else if (S.kind==='rps') {
+    const left=seconds(S.until-t);
+    clockText(left,`${S.myHand<0?'선택':'상대 대기'} ${left}초`);
+    if (t>=S.until+GRACE) timeout((S.myHand<0?S.me:0)+(S.opHand<0?3-S.me:0));
+  } else if (S.kind==='gugu') {
+    if (t>S.started+115000) return disconnect();
+    const mine=S.myScore===null && S.mySubmit<75000 ? S.mySubmit+25000 : Infinity;
+    const other=S.opScore===null && S.opSubmit<75000 ? S.opSubmit+25000 : Infinity;
+    const loser=expired(t-S.started,mine,other);
+    if (loser) timeout(loser===3?3:loser===1?S.me:3-S.me);
+  } else if (S.memoryLoser) timeout(S.memoryLoser);
+}
 export function omokUpdate(t) {
   if (carrot?.active) {
     carrot.tick(t);
@@ -836,28 +962,7 @@ export function omokUpdate(t) {
   if (S) {
     if (S.rank && (!netOnline() || (S.phase === 'play' && t-S.seen > GONE_SEC*1000))) S.rank = null;
     if (S.phase === 'count') return countdown(t);
-    if (S.phase === 'play') {
-      if (t - lastHb > 3000) {
-        lastHb = t;
-        if (S.memory) S.memory.sync();
-        else if (S.point) sendPoint();
-        else sendDirect(S.op, S.kind === 'omok' ? { t: 'hb', g: S.g, m: S.moves } : S.kind === 'gugu' && S.myScore !== null ? { t: 'sc', g: S.g, v: S.myScore } : S.kind === 'rps' && S.myHand >= 0 ? { t: 'rp', g: S.g, r: S.round, h: S.myHand } : { t: 'hb', g: S.g });
-      }
-      if (t - S.seen > GONE_SEC * 1000) {
-        // 19단 대결 중 연결이 끊기면 내 점수로 이긴 것으로
-        if (S.kind === 'gugu' && S.myScore !== null && S.myScore >= 0) result(true, `${name(S.opNick)}와 연결이 끊겼어요.`);
-        else if (!(S.kind === 'gugu' && S.myScore === null)) end(`${name(S.opNick)}와 연결이 끊겼어요.`);
-      } else if (S.point) {
-        const game = S.point;
-        if (t > game.deadline + GONE_SEC * 1000) {
-          sendDirect(S.op, { t:'quit', g:S.g });
-          end('대결을 동기화하지 못했어요. 다시 찾아 주세요.');
-        } else if (game.expire(t)) {
-          S.surrender = false;
-          sendPoint(); render();
-        } else pointClock(el, game, t);
-      }
-    }
+    if (S.phase === 'play') playTick(now());
   }
   if (t - lastNear < 250) return; lastNear = t;
   if (S?.phase === 'pick') updateCounts(t);
@@ -868,7 +973,7 @@ export function initOmok(solo, memory) {
   ui(); carrot = initCarrot(el,show,openGames); el.solo = solo; el.memory = memory;
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !e.ctrlKey) openGames();
-    if (e.code === 'Escape') escapeDuel();
+    if (e.code === 'Escape' && !e.defaultPrevented) escapeDuel();
   });
   addEventListener('resize', draw);
   document.addEventListener('visibilitychange', () => {
@@ -882,7 +987,7 @@ export function initOmok(solo, memory) {
     if (!S || S.phase === 'pick' || S.phase === 'over') return;
     S.rank = null;
     sendDirect(S.op, { t: 'quit', g: S.g });
-    if (S.phase !== 'play' || S.memory) end('대결이 취소됐어요.');
+    end('대결이 취소됐어요.');
   });
   return openGames;
 }

@@ -15,6 +15,7 @@ export const carrotCSS = `
 #ok .cg-clock div,#ok .cg-fill{display:block;flex:1;height:9px;border-radius:8px;overflow:hidden;background:#1c123f88;box-shadow:0 1px #ffffff38}
 #ok .cg-clock i,#ok .cg-fill i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#55d6b2,#b0fbb4);transition:width .35s}
 #ok .cg-low{color:#ffc1ac}
+#ok .cg-low [role=timer]{font-weight:950;text-decoration:underline;text-underline-offset:.2em}
 #ok .cg-low i{background:#ff907f}
 #ok .cg-tip{font-size:clamp(14px,2.35vmin,20px);font-weight:850;outline:none}
 #ok .cg-bins,#ok .cg-turn,#ok .cg-hand,#ok .cg-team{display:grid;gap:var(--space);grid-template-columns:repeat(3,minmax(0,1fr))}

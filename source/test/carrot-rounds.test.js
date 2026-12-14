@@ -26,7 +26,7 @@ test('choices stay private until ready, no revision, timeout supplies missing mo
   assert.equal(submit(1,1,2),true);assert.equal(submit(1,2,1),false);assert.equal(submit(2,12),false);
   run(14900,(to,m)=>{assert.equal(m.basket,undefined);assert.equal(m.card,undefined);return false;});
   for(const c of clients) assert.equal(c.count,1);
-  run(800);
+  run(800); assert.equal(clients[0].turn,0); run(900);
   assert.deepEqual(clients[0].state.baskets,[2,2,0]);assert.equal(clients[2].state.last.moves.filter(m=>m.auto).length,2);
 });
 test('missed reveal repaired from public moves, ignores replays and invalid frames',()=>{
@@ -62,4 +62,132 @@ test('one different consenting school only, never same school, private winner, t
   assert.equal(rankPair(list.slice(0,3),1,false),null);
   for(const winner of [0,null,55]) assert.equal(rankPair(list,winner,false),null);
   assert.equal(rankPair(list,1,true),null);
+});
+
+test('deadline closes local inputs, allows in-flight confirmations for one second only',()=>{
+  const {clients,run,submit}=match(3);
+  run(14900);
+  assert.ok(submit(1,1,3));
+  let delayed;
+  run(400,(_,m)=>{ if (m.from===1 && m.ready) { delayed=m; return true; } });
+  assert.ok(delayed); assert.equal(submit(0),false); assert.equal(submit(2),false);
+  clients[0].receive(delayed,15300);
+  clients[0].receive({...delayed,from:2,at:15000},15400);
+  clients[0].receive({...delayed,from:2},16001);
+  assert.deepEqual([...clients[0].ready],[1]);
+  run(1300);
+  for (const c of clients) {
+    assert.equal(c.state.last.moves[1].auto,false);
+    assert.equal(c.state.last.moves[2].auto,true);
+    assert.ok(c.dirty);
+  }
+});
+
+test('quitting leader transfers play, timed choices and last standing win exactly once',()=>{
+  const {clients,run,submit}=match(4);
+  run(11000); submit(1,2); submit(2,1);
+  assert.equal(clients[0].leave(true),true);
+  assert.equal(clients[0].leave(true),false);
+  run(400);
+  assert.ok(clients[1].own); assert.equal(clients[1].due,15000);
+  submit(3); run(800);
+  for (const c of clients.slice(1)) {
+    assert.equal(c.state.players[0].forfeit,'quit'); assert.ok(c.dirty);
+    assert.deepEqual(c.state.baskets,[1,1,1]);
+  }
+  clients[2].leave(true); clients[3].leave(true); run(5000);
+  const winner=clients[1];
+  assert.ok(winner.done && !winner.abort);
+  assert.equal(winner.state.result.winner,1);
+  assert.equal(winner.state.result.loser,null);
+  assert.equal(winner.leave(true),false);
+  assert.equal(winner.turn,2);
+});
+
+test('all active players can forfeit simultaneously without awarding an observer',()=>{
+  const {clients,run}=match(3);
+  for (const c of clients) Object.assign(c.state.players[0],{hp:0,out:1});
+  clients[1].leave(true); clients[2].leave(true); run(5000);
+  assert.ok(clients[0].done);
+  assert.equal(clients[0].state.result.winner,null);
+  assert.equal(clients[0].state.result.loser,null);
+});
+
+test('leaving as an eliminated observer is not a forfeit and preserves natural standings',()=>{
+  const {clients,run,submit}=match(3);
+  for (const c of clients) {
+    Object.assign(c.state.players[0],{hp:0,out:1});
+    c.state.round=2; c.state.players[1].hp=1; c.state.baskets[0]=13;
+  }
+  assert.equal(clients[0].leave(true),false);
+  run(100); submit(1); submit(2,2); run(5000);
+  for (const c of clients.slice(1)) {
+    assert.equal(c.quits.size,0); assert.ok(c.done);
+    assert.equal(c.state.result.winner,2);
+    assert.equal(c.state.result.loser,0);
+    assert.equal(c.state.players[0].forfeit,undefined);
+  }
+});
+
+test('timeout host hands off the second reveal; non-submitters lose, survivor wins',()=>{
+  const {clients,run,submit}=match(3);
+  run(20500); submit(2,2);
+  run(16000);
+  for (const c of clients) {
+    assert.equal(c.state.players[0].forfeit,'timeout');
+    assert.equal(c.state.players[1].forfeit,'timeout');
+    assert.equal(c.state.result.winner,2);
+  }
+  clients[0].leave(); clients[1].leave(); run(5000);
+  assert.ok(clients[2].own && clients[2].done && clients[2].dirty);
+  assert.equal(clients[2].state.result.loser,null);
+});
+
+test('timeout exit with two players remaining keeps the next round playable',()=>{
+  const {clients,run,submit}=match(3);
+  run(20400); submit(1); submit(2);
+  run(16100);
+  assert.equal(clients[0].mine.forfeit,'timeout');
+  clients[0].leave(); run(4500);
+  assert.ok(clients[1].own && submit(1,1,2) && submit(2,2,2));
+  run(1200);
+  assert.equal(clients[1].turn,3);
+  assert.deepEqual(clients[1].state,clients[2].state);
+});
+
+test('stale heartbeats and a missing reveal do not turn a disconnect into a second miss',()=>{
+  const {clients,run,submit}=match(3);
+  run(20500); submit(0); submit(1); submit(2);
+  run(10000,(id,m)=>m.from===1 && m.basket!==undefined || id===1 && m.phase==='open');
+  assert.ok(!clients[0].state.players[1].forfeit);
+  assert.ok(!clients[0].done);
+});
+
+test('a stale frame never extends input, and a recorded result outranks a late resignation',()=>{
+  const {clients,run,submit}=match(3);
+  const old={...clients[0].frame(0),from:0,base:0,log:[]};
+  run(10000);clients[1].receive(old,10000);
+  assert.equal(clients[1].due,15000);
+  for (const c of clients) { c.state.round=12; c.state.players[2].hp=2; c.state.players[1].hp=1; submit(c.me); }
+  run(1000);
+  for (const c of clients) { assert.equal(c.state.result.winner,0); assert.equal(c.leave(true),false); }
+  clients[0].receive({type:'exit',from:1,quit:true,turn:0},11001);
+  run(5000);
+  assert.ok(clients[0].done); assert.equal(clients[0].state.result.loser,1);
+});
+
+test('silent peers disconnect rather than giving a lone device a timeout victory',()=>{
+  const {clients,run,submit}=match(3);
+  run(20400); submit(0);
+  run(12500); run(12000,(id,m)=>id===0 || m.from===0);
+  assert.ok(clients[0].abort && !clients[0].done);
+  assert.equal(clients[0].state.result,null);
+  assert.equal(clients[0].turn,1);
+});
+
+test('disagreement on a pending final result cancels rather than rewarding either side',()=>{
+  const {clients,run,submit}=match(3);
+  for (const c of clients) { c.state.round=12; submit(c.me); }
+  run(5000,(_,m)=>{ if (m.type==='pulse' && m.result && m.from===2) m.result='different'; });
+  for (const c of clients) assert.ok(c.abort && !c.done);
 });

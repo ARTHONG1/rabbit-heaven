@@ -6,10 +6,18 @@ import { fate } from './fate.js';
 // 대결 모드: 같은 시드로 같은 문제, 끝나면 점수를 콜백으로 (승패·세계 이동은 battle 쪽에서)
 let VS = null, rnd = Math.random;
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-export function guguBattle(seed, title, onEnd) { VS = { onEnd, title }; rnd = seeded(seed); show(true); start(); }
+export function guguBattle(seed, title, onEnd, {onSubmit, onResign, onTimeout} = {}) {
+  stopGuguBattle();
+  VS = { title, onEnd, onSubmit, onResign, onTimeout };
+  rnd = seeded(seed); show(true); start();
+}
+export function stopGuguBattle() {
+  if(!VS) return;
+  VS=null; rnd=Math.random; close();
+}
 
-const LIVES = 3, TIME = 100, KEY = 'rabbit-heaven-gugu-best';
-let G = null, el = {}, iv = 0;
+const LIVES = 3, TIME = 100, IDLE = 25, KEY = 'rabbit-heaven-gugu-best';
+let G = null, el = {}, clock = 0;
 const best = () => { try { return Number(localStorage.getItem(KEY)) || 0; } catch { return 0; } };
 
 const CSS = `
@@ -33,6 +41,12 @@ const CSS = `
 #gg .bar{height:.55em;border-radius:12px;background:#191431;overflow:hidden}
 #gg-bar{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#62dfe5,var(--mint),var(--gold));transform-origin:left;transition:transform .11s linear}
 #gg .urgent #gg-bar{background:#ff7793}#gg .urgent #gg-t{color:#ff9eb3}
+#gg-clock,#gg-reminder{font-size:.9em;font-weight:750;color:var(--mint)}
+#gg-clock:not(:empty){margin-top:.35em}
+#gg #gg-clock.warn,#gg #gg-reminder.warn{color:#ff9eb3;font-weight:950}
+#gg #gg-confirm{width:min(520px,94vw);margin:auto}
+#gg-confirm::backdrop{background:#10092fc9}
+#gg-confirm button{margin:.4em .2em}
 #gg main{display:grid;grid-template-columns:1.4fr 1fr;align-items:center;gap:3%;margin:clamp(20px,4vmin,42px) 0 6px}
 #gg main section{background:#16103266;box-shadow:inset 0 3px 14px #17103055;border:1px solid #ecdfff33;border-radius:26px;height:100%;display:grid;justify-items:center;align-content:center;gap:clamp(8px,2.1vmin,28px)}
 #gg-num{color:#c8bffc;font-weight:750;font-size:.95em}#gg-q{font:900 min(5.6vw,10dvh,76px)/1.1 system-ui;letter-spacing:-.04em;white-space:nowrap}
@@ -68,20 +82,19 @@ function summary(icon,title,rows,text,action) {
 function open() {
   show(true);
   summary(mathIcon,'19단 곱셈 도전',[['제한 시간','100초'],['목숨','3개'],['최고 기록',best()+'점']],
-    '2단부터 19단까지, 맞힐수록 큰 수가 나와요.<br><b>100초를 버티면 한 단계 위로! 천국도라면 그대로!</b><br>목숨을 다 쓰면 한 단계 내려가요.<br><small>유배지에서 지면 처음부터 다시 시작해요.</small>','도전 시작');
+    '2단부터 19단까지, 맞힐수록 큰 수가 나와요.<br><b>정답을 1개 이상 맞히고 100초를 버티면 성공! 성공하면 한 단계 위로, 천국도라면 그대로!</b><br>목숨을 다 쓰면 한 단계 내려가요.<br><small>유배지에서 지면 처음부터 다시 시작해요.</small>','도전 시작');
 }
 function start() {
-  G={t0:performance.now(), lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};
   el.card.className='card play';
   el.card.innerHTML=`<header><span></span><button data-guide>규칙</button><button id="gg-x">${VS?'기권':'그만하기'}</button></header>
     <div class="top"><span id="gg-l"></span><span id="gg-s"></span><span id="gg-t"></span></div>
-    <div class="bar"><i id="gg-bar"></i></div><main>
+    <div class="bar"><i id="gg-bar"></i></div><div id="gg-clock" role="timer"></div><main>
     <section><div id="gg-num"></div><div id="gg-q"></div>
     <input aria-label="곱셈 정답" id="gg-in" inputmode="none" autocomplete="off" maxlength="3" placeholder="?">
     <div id="gg-fb" role="status">숫자를 누르고 확인!</div></section>
     <div class="pad">${[1,2,3,4,5,6,7,8,9,'del',0,'ok'].map(k=>`<button data-k="${k}" ${k==='ok'?'class="y"':k==='del'?'aria-label="한 글자 지우기"':''}>${k==='ok'?'확인':k==='del'?'⌫':k}</button>`).join('')}</div></main>`;
   el.card.querySelector('header span').textContent=VS?.title||'19단 곱셈 도전';
-  for(const id of ['l','s','t','bar','q','in','num','fb','x']) el[id]=document.getElementById('gg-'+id);
+  for(const id of ['l','s','t','bar','q','in','num','fb','x','clock']) el[id]=document.getElementById('gg-'+id);
   el.in.onkeydown=e=>{
     if(e.key==='Enter'){e.preventDefault(); submit();}
     else if(el.in.readOnly && G && !G.wait && !e.ctrlKey && !e.metaKey) {
@@ -95,8 +108,10 @@ function start() {
     if(k==='ok') submit(); else if(k==='del') el.in.value=el.in.value.slice(0,-1); else if(el.in.value.length<3) el.in.value+=k;
     if(G) el.in.focus({preventScroll:true});
   };
-  el.x.onclick=()=>finish('이번 도전 기록',VS?'quit':undefined);
-  next(); hud(); tick(); iv=setInterval(tick,100);
+  el.x.onclick=()=>{ if(VS) askResign(); else if(playing()) finish('이번 도전 기록'); };
+  const t0=performance.now();
+  G={t0, deadline:t0+TIME*1000, idle:VS?t0+IDLE*1000:Infinity, lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};
+  next(); hud(); tick();
 }
 function next() {
   const top=Math.min(19,9+Math.floor(G.ok/2));
@@ -106,56 +121,117 @@ function next() {
   G.a=a; G.b=b; G.wait=false;
   el.num.textContent=`${G.ok+(LIVES-G.lives)+1}번째 문제 · ${G.streak}연속 정답`;
   el.q.textContent=`${a} × ${b} =`;
-  el.in.readOnly=matchMedia('(pointer:coarse)').matches; el.in.value=''; el.in.focus({preventScroll:true});
+  el.in.readOnly=matchMedia('(pointer:coarse)').matches; el.in.value='';
+  if(!el.confirm.open) el.in.focus({preventScroll:true});
 }
 function submit() {
-  if(!G||G.wait||el.in.value==='') return;
-  if(left()<=0) return tick();
-  const ans=G.a*G.b;
-  if(Number(el.in.value)===ans) {
+  const now=performance.now();
+  if(!playing(now)||G.wait||el.confirm.open||el.in.value==='') return;
+  const round=G, ans=G.a*G.b, correct=Number(el.in.value)===ans;
+  if(correct) {
     G.ok++; G.streak++; G.peak=Math.max(G.streak,G.peak);
     const pts=10+(G.a>9||G.b>9?5:0)+Math.min(G.streak-1,5)*2;
     G.score+=pts;
-    el.fb.innerHTML=`<b>✦ 정답! +${pts}점</b>`; hud(); next();
+    el.fb.innerHTML=`<b>✦ 정답! +${pts}점</b>`;
   } else {
     G.lives--; G.streak=0; G.wait=true; el.in.readOnly=true;
-    el.fb.innerHTML=`<b class="miss">정답은 ${ans}이에요!</b>`; hud();
-    const round=G;
-    if(!G.lives) el.x.disabled=true;
-    setTimeout(()=>{ if(G===round) G.lives?next():finish('목숨을 다 썼어요',false); },900);
+    el.fb.innerHTML=`<b class="miss">정답은 ${ans}이에요!</b>`;
   }
+  hud();
+  if(VS) {
+    G.idle=now+IDLE*1000;
+    VS.onSubmit?.(G.score);
+    if(G!==round) return; // 제출 직후 상대의 확정 점수를 앞서서 대결이 끝날 수 있다.
+    if(!G.lives) return finish('목숨을 다 썼어요',false);
+    tick(now);
+  }
+  if(correct) return next();
+  if(!G.lives) el.x.disabled=true;
+  round.feedback=setTimeout(()=>{
+    if(G!==round) return;
+    if(!G.lives) finish('목숨을 다 썼어요',false);
+    else if(playing()) next();
+  },900);
 }
-function left(){ return Math.max(0,TIME-(performance.now()-G.t0)/1000); }
 function hud() {
   el.l.setAttribute('aria-label',`목숨 ${G.lives}개`);
   el.l.innerHTML=Array.from({length:LIVES},(_,i)=>`<svg aria-hidden="true" viewBox="0 0 32 32" class="${i<G.lives?'':'lost'}"><path d="M16 29C11 25 2 18 2 11C2 3 11 1 16 8C21 1 30 3 30 11C30 18 21 25 16 29Z"/></svg>`).join('');
   el.s.textContent=G.score+'점';
 }
-function tick() {
-  if(!G||!G.lives) return;
-  const s=left();
+// 탭 복귀 등으로 시계가 늦게 갱신돼도 먼저 닥친 마감으로 판정한다. 동시 마감은 점수 비교.
+function playing(now=performance.now()) {
+  if(!G||!G.lives) return false;
+  if(now<Math.min(G.idle,G.deadline)) return true;
+  if(G.idle<G.deadline) {
+    const timeout=VS.onTimeout;
+    stopGuguBattle(); timeout?.();
+  } else if(!VS&&!G.ok) finish('정답이 없어요. 다시 도전해요!');
+  else finish('100초 도전 성공!',true);
+  return false;
+}
+function tick(now=performance.now()) {
+  if(!playing(now)) return;
+  const s=(G.deadline-now)/1000, idle=(G.idle-now)/1000;
   el.t.textContent=`${Math.ceil(s)}초`; el.bar.style.transform=`scaleX(${s/TIME})`;
-  el.card.classList.toggle('urgent',s<=10);
-  if(s<=0) finish('100초 도전 성공!',true);
+  el.card.classList.toggle('urgent',s<=5);
+  const warning=Math.min(s,idle)<=5;
+  const text=idle<s ? `답안 제출까지 ${Math.ceil(idle)}초${warning?' · 지금 제출하세요!':' · 미제출 시 패배'}`
+    : warning ? `곧 종료돼요! ${Math.ceil(s)}초` : VS ? '시간이 끝나면 점수를 비교해요' : '';
+  for(const item of [el.clock,el.reminder]) {
+    if(item.textContent!==text) item.textContent=text;
+    item.classList.toggle('warn',warning);
+  }
+  clearTimeout(clock);
+  clock=setTimeout(tick,Math.min(100,G.deadline-now,G.idle-now));
+}
+function askResign() {
+  if(!VS||!playing()) return;
+  if(el.confirm.open) {
+    el.confirm.close(); el.in.focus({preventScroll:true});
+  } else el.confirm.showModal();
 }
 function finish(why,win) {
   if(!G) return;
-  clearInterval(iv); const g=G; G=null;
-  if(VS){ const v=VS; VS=null; rnd=Math.random; show(false); v.onEnd(win==='quit'?-1:g.score); return; }
+  const g=G;
+  if(VS){ const end=VS.onEnd; stopGuguBattle(); end(g.score); return; }
+  reset();
   const message=typeof win==='boolean'?fate(win):'';
   const rec=g.score>best(); if(rec) try{ localStorage.setItem(KEY,g.score); } catch{}
   summary(icons[win===false?6:8],why,[['점수',g.score+'점'],['정답',g.ok+'개'],['최장 연속',g.peak+'개']],
     `<b>${rec?'✦ 새 최고 기록!':'최고 기록 '+best()+'점'}</b><br>${message}`,P.travel?'':'다시 하기');
 }
-function close(){ clearInterval(iv); G=null; show(false); }
+function reset(){ clearTimeout(clock); clearTimeout(G?.feedback); G=null; }
+function close(){
+  reset();
+  if(el.confirm.open) el.confirm.close();
+  show(false);
+}
 export const guguActive = () => !!G;
 export function initGugu(busy) {
   const st=document.createElement('style'); st.textContent=CSS; document.head.append(st);
-  document.body.insertAdjacentHTML('beforeend',`<div id="gg"><div class="card"></div></div>`);
+  document.body.insertAdjacentHTML('beforeend',`<div id="gg"><div class="card"></div>
+    <dialog class="card" id="gg-confirm" aria-labelledby="gg-warning">
+      <h2 id="gg-warning">기권하면 패배해요</h2>
+      <p>유배지에서는 게임 아웃이에요.<br>고르는 동안에도 시간은 계속 흘러요.</p>
+      <div id="gg-reminder" role="timer"></div>
+      <button id="gg-continue" class="y" autofocus>계속하기</button><button id="gg-resign">기권 확정</button>
+    </dialog></div>`);
   el.wrap=document.getElementById('gg'); el.card=el.wrap.firstChild;
+  el.confirm=document.getElementById('gg-confirm'); el.reminder=document.getElementById('gg-reminder');
+  el.confirm.oncancel=e=>{ e.preventDefault(); askResign(); };
+  document.getElementById('gg-continue').onclick=askResign;
+  document.getElementById('gg-resign').onclick=()=>{
+    if(!el.confirm.open||!playing()) return;
+    const resign=VS.onResign;
+    stopGuguBattle(); resign?.();
+  };
   const launch=()=>{ if(!busy()&&!VS) open(); };
   addEventListener('keydown',e=>{
-    if(e.code==='Escape'&&el.wrap.style.display==='grid'&&G?.lives!==0) VS?finish('기권','quit'):close();
+    if(e.code!=='Escape'||el.wrap.style.display!=='grid') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if(e.repeat) return;
+    if(VS) askResign();
+    else if(!G||playing()) close();
   });
   window.__gugu={open:launch,get:()=>G};
   return launch;

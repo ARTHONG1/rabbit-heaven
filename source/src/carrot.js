@@ -1,3 +1,4 @@
+import {CUR} from './realm.js';
 import {fate} from './fate.js';
 import {carrotRank} from './carrot-rank.js';
 import {P, CAM, clearInput} from './player.js';
@@ -33,13 +34,13 @@ const css=`
 @media(max-height:490px){#ok .patch{gap:10px;font-size:14px}#ok .patch .caps{grid-template-columns:repeat(6,1fr)}#ok .patch svg{width:38px}}
 `;
 const now=()=>performance.now();
-const me=NET.id;
+const me=NET.id, RULES=2;
 export function initCarrot(el,show,back) {
   const style=document.createElement('style'); style.textContent=css; document.head.append(style);
   const root=document.createElement('div'); root.id='harvest'; el.card.append(root);
   const [edit,exit]=el.near.querySelectorAll('button');
   let party,game,view,channel,rank,receipt,mode='',offline=0,selected=5;
-  const send=(id,m)=>sendDirect(id,{...m,t:'garden',channel});
+  const send=(id,m)=>sendDirect(id,{...m,t:'garden',channel,rules:RULES});
   function panel(content) {
     clearInput(); el.card.dataset.mode='carrot'; show(true);
     el.wrap.removeAttribute('aria-describedby'); el.wrap.setAttribute('aria-label','무거운 13');
@@ -52,7 +53,7 @@ export function initCarrot(el,show,back) {
     show(false);
   }
   function stop() {
-    if (game && !game.done) game.leave();
+    if (game && !game.done) game.leave(false,now());
     else if (party && !party.started && !party.closed) party.leave();
     if (mode) hide();
     rank=party=game=null; channel=''; offline=0; NET.wait='';
@@ -76,7 +77,7 @@ export function initCarrot(el,show,back) {
     const changing=party?.own;
     selected=changing?party.cap:5; mode='setup';
     panel(`<h2 tabindex="-1">${carrotBadge}무거운 13</h2>
-      <p>바구니에 당근을 담아요. <b>13개까지 안전, 14개부터 펑!</b><br>나를 포함해 몇 명이서 할까요?</p>
+      <p>바구니에 당근을 담아요. <b>13개까지 안전, 14개부터 펑!</b><br>한 라운드 15초 · 최대 12라운드<br>첫 미제출은 자동 선택, 2회 연속이면 기권패예요.<br>나를 포함해 몇 명이서 할까요?</p>
       <div class="caps">${[3,4,5,6,7,8].map(n=>`<button data-cap="${n}">${n}명</button>`).join('')}</div>
       <button class="y" data-recruit>${changing?'정원 변경하기':'모집 시작하기'}</button>
       ${changing?'':`<button class="mint" data-find>모집 중인 게임 찾기</button>`}
@@ -96,7 +97,7 @@ export function initCarrot(el,show,back) {
     const one=n+1===cap;
     const left=due ? Math.max(1,Math.ceil((due-t)/1000)) : 0;
     const text=offline?'다시 연결 중…':!key && party.invite?'🥕 초대받은 모임에 참여 중…\n👑 방장 곁에 머물러요':!key?'🥕 무거운 13 · 찾는 중\n👑 방장 5m 안에 1초 머물러요':
-      `${own?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n`+(left?`다 모였어요! ${left}초 뒤 시작`:
+      `${own?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n`+(left?`다 모였어요! ${left}초 뒤 시작\n매번 15초 · 2회 연속 미제출은 기권패`:
         `${'●'.repeat(n)}${'○'.repeat(cap-n)} ${one?'한 명만 더!':n===cap?'준비 중…':'모집 중'}`);
     if (el.status.textContent!==text) {
       el.status.className='gather'+(one||left?' gold':''); el.status.textContent=text;
@@ -108,25 +109,41 @@ export function initCarrot(el,show,back) {
     if (document.querySelector('#guide[open]')) document.querySelector('#guide [data-go=close]')?.click();
     NET.wait=''; mode='game'; rank=undefined; panel('');
     game=new Rounds(party.list.map(p=>p.id),me,t,(id,m)=>send(id,{...m,key:party.key,rev:party.rev}));
-    view=createCarrotUI({root,me,players:party.list,submit:move=>game.submit(move,now()),leave:stop});
+    view=createCarrotUI({root,me,players:party.list,exile:CUR.W.NAME==='exile',
+      submit:move=>netOnline() && game.submit(move,now()),leave});
     root.querySelector('.cg-tip').focus();
+  }
+  function leave() {
+    if (mode!=='game' || game.state.result || game.abort || game.mine.forfeit) return;
+    if (!game.mine.hp) return stop();
+    if (game.leave(true,now())) loss(false);
+  }
+  function loss(timeout) {
+    if (mode!=='game') return;
+    if (timeout) game.leave(false,now());
+    mode='over'; view.destroy(); view=null; rank=null;
+    const outcome=fate(false);
+    panel(`<h2 tabindex="-1">${timeout?'2회 연속 미제출로 기권패예요':'기권해서 졌어요'}</h2>
+      <p>${outcome}</p><small>학교 순위에는 반영하지 않아요.</small>
+      <button data-close class="mint">돌아가기</button>`);
+    root.querySelector('[data-close]').onclick=stop;
   }
   function finish() {
     const {winner,loser,ranks}=game.state.result;
     const draw=winner===null, win=winner===me, lost=loser===me;
     const title=draw?'무승부예요!':win?'👑 내가 1등이에요!':`${ranks.find(r=>r.id===me).place}등으로 마쳤어요`;
-    const outcome=draw?'공동 1등이라 모두 이 세계에 남아요.':win||lost?fate(win):'이 세계에서 계속 놀아요!';
+    const outcome=draw?'공동 1등이라 남은 친구들은 이 세계에 남아요.':win||lost?fate(win):'이 세계에서 계속 놀아요!';
     const rows=ranks.map(({id,place})=>{
       const p=game.state.players.find(p=>p.id===id);
       const name=nickText(party.list.find(a=>a.id===id).nick)||'친구 토끼';
-      return `<div class="rank-row${id===me?' me':''}"><b>${id===winner?'👑 ':''}${place}등</b><span>${id===me?'나 · ':''}${name}</span><i>${p.hp?'♥'.repeat(p.hp):p.out+'R 탈락'}</i></div>`;
+      return `<div class="rank-row${id===me?' me':''}"><b>${id===winner?'👑 ':''}${place}등</b><span>${id===me?'나 · ':''}${name}</span><i>${p.hp?'♥'.repeat(p.hp):p.forfeit?'기권패':p.disconnected?'연결 종료':p.out+'R 탈락'}</i></div>`;
     }).join('');
     // 마지막 결과가 유실되면 창을 닫은 뒤에도 짧게 재전송한다.
     if (game.own) receipt={game,key:party.key,rev:party.rev,channel,until:now()+12000};
     const saved=rank?.submit();
     view.destroy(); view=null; mode='over';
     panel(`<h2 tabindex="-1">${title}</h2><p>${outcome}</p><div>${rows}</div>
-      <small role="status">${game.dirty?'연결이 끊기거나 나간 친구가 있어 학교 순위에는 반영하지 않아요.':saved?'학교 기록 확인 중…':'내 학교 기록은 그대로예요.'}</small>
+      <small role="status">${game.dirty?'시간 초과·기권·중도 이탈이 있는 판은 학교 순위에 반영하지 않아요.':saved?'학교 기록 확인 중…':'내 학교 기록은 그대로예요.'}</small>
       <button data-close class="mint">돌아가기</button>`);
     const status=root.querySelector('small');
     saved?.then(ok=>{status.textContent=ok?(win?'우리 학교 1승!':'우승 학교 기록을 확인했어요.'):'학교 기록을 반영하지 못했어요.';});
@@ -135,11 +152,29 @@ export function initCarrot(el,show,back) {
   function receive(m) {
     if (receipt && m.type==='pulse' && m.key===receipt.key && m.rev===receipt.rev && m.channel===receipt.channel && now()<receipt.until) {
       const {game:g,key,rev,channel:room}=receipt;
-      if (g.ids.includes(m.from) && m.turn===g.turn) sendDirect(m.from,{...g.frame(now()),base:g.turn,log:[],t:'garden',channel:room,key,rev});
+      if (g.ids.includes(m.from) && m.turn===g.turn) sendDirect(m.from,{...g.frame(now()),base:g.turn,log:[],t:'garden',channel:room,key,rev,rules:RULES});
       return;
     }
     if (!party || m.channel!==channel || !Number.isInteger(m.from) || mode==='over') return;
     const t=now();
+    // 명단/응답 단계부터 검사해 구버전끼리 다르게 판정하는 경기를 막는다.
+    if (m.rules!==RULES && m.type==='join' && party.own && !game && !party.full) {
+      if (REMOTE.some(r=>r.id===m.from && r.alive && r.wait==='carrot' && (r.tx-P.x)**2+(r.tz-P.z)**2<=25)) {
+        notify('참가하려는 친구의 규칙이 달라요. 새로고침 후 다시 참여해 주세요.');
+      }
+      return;
+    }
+    if (m.rules!==RULES || m.type==='refresh') {
+      const host=m.from===party.host && m.key===party.key;
+      const member=party.own && party.list.some(p=>p.id===m.from) && m.key===party.key;
+      const joining=!party.key && party.asked && party.target===m.from;
+      if ((m.type==='list' && (host || joining)) || (member && m.type==='ack') ||
+          ((host || member) && m.rev===party.rev && ['go','frame','pulse','refresh'].includes(m.type))) {
+        if (m.type!=='refresh') for (const p of party.list) if (p.id!==me) send(p.id,{type:'refresh',key:party.key,rev:party.rev});
+        stop(); notify('무거운 13 규칙이 달라요. 모두 새로고침한 뒤 다시 모여 주세요.');
+      }
+      return;
+    }
     if (game) {
       if (m.key===party.key && m.rev===party.rev) {
         if (m.type==='school') rank?.receive(m);
@@ -178,15 +213,17 @@ export function initCarrot(el,show,back) {
     }
     game.tick(t);
     if (game.abort) { stop(); notify('친구와 연결이 끊겨 대결을 마쳤어요.'); return; }
+    if (game.mine.forfeit==='timeout') return loss(true);
     if (game.state.result && rank===undefined) rank=carrotRank(party,game,send);
     rank?.tick(t);
     if (game.done) return finish();
-    view.update({phase:game.phase,state:game.state,seconds:(game.due-t)/1000,locked:!!game.choice,count:game.count});
+    view.update({phase:game.phase,state:game.state,seconds:(game.due-t)/1000,locked:!!game.choice || (game.phase==='pick' && t>=game.due),
+      count:game.count,gone:game.gone,quits:game.quits});
   }
   return {setup,tick,receive,stop,
     get recruiting(){return !mode && party?.own && !party.full && !party.closed && !party.started ? party : null;},
     join(host,key){ if (!mode && !party) begin(0,{host,key}); },
     get active(){return !!(party||mode);},get guide(){return mode==='over'?'busy':'carrot';},
-    escape(){ if (mode==='setup') hide(); else if (mode==='over') stop(); },
+    escape(){ if (mode==='setup') hide(); else if (mode==='over') stop(); else view?.escape(); },
     edit(){ if (mode) return; if (party?.own) setup(); else {stop(); back();} }};
 }

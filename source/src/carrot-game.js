@@ -42,14 +42,28 @@ function standings(players) {
   });
   const winner = sorted[0].hp > sorted[1].hp ? sorted[0].id : null;
   const last = ranks[ranks.length - 1];
-  const loser = winner !== null && last.place === ranks.length ? last.id : null;
+  const loser = winner !== null && last.place === ranks.length && !players.some(p => p.forfeit) ? last.id : null;
   return { winner, loser, ranks };
+}
+
+// 하트 탈락 후 관전을 끝낸 사람은 탈락 시점과 원래 순위를 유지한다.
+export function departures(state, gone, quits) {
+  if (state.result) return state;
+  const players = state.players.map(p => {
+    if (!p.hp || !gone.includes(p.id)) return p;
+    return { ...p, hp:0, out:state.round, ...(quits.includes(p.id) ? {forfeit:'quit'} : {disconnected:true}) };
+  });
+  return { ...state, players };
+}
+
+export function warned(state, id) {
+  return !!state.last?.moves.some(m => m.id === id && m.auto);
 }
 
 export function resolveRound(state, moves) {
   const { round, players } = state;
   const living = players.filter(p => p.hp > 0);
-  if (state.result || !Array.isArray(moves) || moves.length !== living.length) {
+  if (state.result || !Array.isArray(moves) || moves.length !== (living.length <= 1 ? 0 : living.length)) {
     throw new Error('Expected one move per living player in an open round');
   }
   const byId = new Map();
@@ -60,7 +74,10 @@ export function resolveRound(state, moves) {
   }
 
   // 도착 순서가 아니라 참가 순서로 기록하고, 모두 더한 뒤 한 번에 판정한다.
-  const ordered = living.map(p => byId.get(p.id));
+  // 두 번째 연속 미제출은 자동 카드를 실제로 넣기 전에 동시 기권 처리한다.
+  const remaining = living.filter(p => !(byId.get(p.id)?.auto && warned(state,p.id)));
+  const settled = remaining.length <= 1;
+  const ordered = settled ? [] : remaining.map(p => byId.get(p.id));
   const before = state.baskets.slice(), totals = before.slice();
   for (const { basket, card } of ordered) totals[basket] += card;
   const burst = [], hurt = [];
@@ -73,6 +90,8 @@ export function resolveRound(state, moves) {
     const { id } = player;
     const cards = player.cards.slice();
     if (!player.hp) return { ...player, cards };
+    if (!remaining.includes(player)) return { ...player, hp:0, out:round, forfeit:'timeout', cards };
+    if (settled) return { ...player, cards };
     const { basket, card } = byId.get(id);
     cards.splice(cards.indexOf(card), 1);
     const hit = burst.includes(basket);

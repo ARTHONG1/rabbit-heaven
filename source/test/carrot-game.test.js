@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, resolveRound, validMove, autoMove } from '../src/carrot-game.js';
+import { newGame, resolveRound, validMove, autoMove, departures, warned } from '../src/carrot-game.js';
 
 const hand = [1, 1, 2, 2, 3, 3];
 const play = (id, basket = 0, card = 1) => ({ id, basket, card });
@@ -73,7 +73,7 @@ test('two full hands: refill at round 7 without resetting totals, stop after 12'
     assert.equal(game.round, round);
     assert.equal(game.result, null);
     for (const p of game.players) assert.deepEqual(p.cards, hand.slice((round - 1) % 6));
-    game = resolveRound(game, game.players.map(p => autoMove(game, p.id)));
+    game = resolveRound(game, game.players.map(p => ({ ...autoMove(game, p.id), auto:false })));
     if (round === 6) assert.deepEqual(game.baskets, [6, 8, 10]);
   }
   assert.equal(game.round, 12);
@@ -138,4 +138,51 @@ test('all remaining players eliminated together tie for first with no loser', ()
   assert.equal(end.round, 5);
   assert.deepEqual(end.result, { winner:null, loser:null, ranks:[rank('a', 1), rank('b', 1)] });
   assert.throws(() => resolveRound(end, []));
+});
+
+test('a manual confirmation resets the warning; consecutive misses forfeit without playing a card', () => {
+  let g = newGame([0,1,2,3]);
+  const playRound = (...missed) => resolveRound(g, g.players.filter(p => p.hp).map(p =>
+    missed.includes(p.id) ? autoMove(g,p.id) : play(p.id,2,p.cards.at(-1))));
+  g = playRound(0,1);
+  assert.ok(warned(g,0));
+  const cards = g.players[1].cards;
+  g = playRound(1);
+  assert.equal(g.players[1].forfeit,'timeout');
+  assert.deepEqual(g.players[1].cards,cards);
+  assert.deepEqual(g.last.moves.map(m => m.id),[0,2,3]);
+  assert.equal(warned(g,0),false);
+  g = playRound(0);
+  assert.ok(g.players[0].hp && warned(g,0));
+});
+
+test('one survivor wins without a final burst, simultaneous forfeits have no winner', () => {
+  let g = newGame([0,1,2]);
+  g = resolveRound(g,g.players.map(p => autoMove(g,p.id)));
+  g.baskets[0] = 13; g.players[0].hp = 1;
+  const misses = g.players.map(p => autoMove(g,p.id));
+  const all = resolveRound(g,misses);
+  assert.ok(all.players.every(p => p.forfeit==='timeout'));
+  assert.equal(all.result.winner,null);
+  assert.equal(all.result.loser,null);
+  const one = resolveRound(g,[play(0),...misses.slice(1)]);
+  assert.equal(one.result.winner,0);
+  assert.equal(one.result.loser,null);
+  assert.deepEqual(one.last.moves,[]);
+  assert.deepEqual(one.baskets,g.baskets);
+  assert.equal(departures(one,[0],[0]),one);
+});
+
+test('a forfeit protects even an earlier sole last place; observers do not forfeit', () => {
+  const g = newGame([0,1,2,3]);
+  g.round = 12; g.players[0].hp = 0; g.players[0].out = 3; g.players[1].hp = 2;
+  const left = departures(g,[0,1],[0,1]);
+  assert.equal(left.players[0].forfeit,undefined);
+  assert.equal(left.players[1].forfeit,'quit');
+  left.players[2] = { ...left.players[2], hp:2 };
+  const end = resolveRound(left,[play(2),play(3)]);
+  assert.equal(end.result.winner,3);
+  assert.equal(end.result.loser,null);
+  assert.equal(resolveRound(departures(g,[0],[]),[play(1),play(2),play(3)]).result.winner,null);
+  assert.equal(resolveRound(departures(g,[0,2],[]),[play(1),play(3)]).result.loser,0);
 });
