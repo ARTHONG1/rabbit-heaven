@@ -3,7 +3,7 @@ import { Mesh, xf } from './mesh.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { rabbitScale } from './growth.js';
 
-export function chessBunny() {
+export function chessBunny(paw=null) {
   const m=new Mesh(), ear=rabbitEar(true), front=rabbitLeg(false,true), back=rabbitLeg(true,true);
   const nod=-.16, hy=1.026, hz=.354;
   m.merge(rabbitBody(true),xf(0,0,0));
@@ -19,16 +19,16 @@ export function chessBunny() {
       return fn(x*c-y*s,x*s+y*c,z);
     };
     m.merge(ear,{p:tilt(root.p),n:tilt(root.n)});
-    m.merge(front,xf(side*.123,.45,.318,side*.06));
+    (side===1 && paw ? paw : m).merge(front,xf(side*.123,.45,.318,side*.06));
     m.merge(back,xf(side*.242,.38,-.201,side*.072));
   }
   return m;
 }
 
 // 내 진영은 흑·백 모두 +Z. 토끼의 로컬 +Z(코)가 자기 폰의 전진 방향과 같아야 한다.
-export function chessSeat(near,look,sin,cos,lean=0) {
+export function chessSeat(near,look,sin,cos,lean=0,fit=1) {
   // 야외 연승 확대는 제외하고 원래 체격을 유지한다. 가까운 쪽은 머리의 투영 높이만큼 더 물린다.
-  const scale=1.32*rabbitScale(look,0), y=-.415;
+  const scale=fit*1.32*rabbitScale(look,0), y=-.415;
   const gap=near ? .73*scale+(1.06*scale+y)*cos/sin : .65*scale;
   const distance=4.53+gap-lean;
   return [0,y,near?distance:-distance,near?Math.PI:0,scale,look];

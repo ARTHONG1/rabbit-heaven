@@ -309,8 +309,8 @@ async function main() {
     updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateGuide(); updateUI(); poseRabbit(time);
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
-    // 체스판이 화면을 덮는 동안에도 시계와 통신은 유지하되 뒤쪽 월드는 그리지 않는다.
-    if ($('chess')) { requestAnimationFrame(frame); return; }
+    // 체스·오목판이 화면을 덮는 동안에도 시계와 통신은 유지하되 뒤쪽 월드는 그리지 않는다.
+    if ($('chess') || $('ok')?.classList.contains('table-open')) { requestAnimationFrame(frame); return; }
     let nr = 1;
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time, r); }

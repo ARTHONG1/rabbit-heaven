@@ -18,7 +18,9 @@ import { school, prepareRank, reportWin, matchId } from './ranking.js';
 import { guguBattle, stopGuguBattle } from './gugu.js';
 import { GRACE, OmokGame, seconds, mmss, rpsHand, rpsResult } from './duel-clock.js';
 import { PointGame, SIZE as N } from './point-game.js';
-import { pointCSS, pointClock, pointPanel, drawPoints } from './point-ui.js';
+import { pointCSS, pointClock, pointPanel } from './point-ui.js';
+import { openTable } from './omok-controls.js';
+import { omokCSS } from './omok-style.js';
 const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스' };
 const RULES = { omok: '한 수 1분 · 각 5분', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초 · 각 6분', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 각 8분 · 한 수 최대 90초' };
 const VERSION = 3, HAND_MS = 15000;
@@ -89,24 +91,10 @@ const CSS = `
 #ok .timer{display:flex;align-items:center;justify-content:center;gap:.7em;width:min(100%,320px);color:var(--gold);font-variant-numeric:tabular-nums}
 #ok .timer i{flex:1;height:9px;background:#18123faa;border-radius:10px;overflow:hidden}
 #ok .timer i::before{content:'';display:block;width:var(--left,100%);height:100%;border-radius:10px;background:linear-gradient(90deg,var(--mint),var(--gold));transition:width .4s}
-#ok .board{padding:clamp(14px,2.3vmin,26px);gap:14px;justify-items:center}
-#ok .board #ok-h{font-size:clamp(22px,4vmin,34px)}
-#ok .board #ok-p{font-size:clamp(14px,2.1vmin,18px)}
 #ok .players{display:flex;align-items:center;justify-content:center;gap:.7em;font-size:clamp(13px,2.1vmin,18px)}
 #ok .players span{display:flex;align-items:center;gap:.35em}
 #ok .players i{flex:none;width:1em;height:1em;border-radius:50%;border:1px solid #c3bcff;background:radial-gradient(at 30% 25%,#656080,#09051d 72%)}
 #ok .players i.white{background:radial-gradient(at 30% 25%,white,#dcdbea 72%)}
-#ok #ok-c{display:block;width:min(100%,max(220px,100dvh - 288px));height:auto;aspect-ratio:1;border:0;padding:0;margin:0;touch-action:manipulation;
-  border-radius:2.5%;box-shadow:0 0 0 3px #ffeca9,0 5px 0 3px #a45e49,0 10px 14px #160c4988;cursor:default}
-#ok #ok-c[data-active=true]{cursor:crosshair}
-@media(min-width:560px) and (min-aspect-ratio:6/5){
-  #ok .card.board{--side:min(680px,100dvh - 68px,96vw - 266px);width:min(96vw,calc(var(--side) + 364px));
-    grid-template-columns:var(--side) minmax(0,1fr);grid-template-rows:1fr auto auto 1fr;column-gap:clamp(16px,3vmin,32px)}
-  #ok .board #ok-c{grid-area:1/1/5/2;width:100%}
-  #ok .board header{grid-area:2/2;gap:12px}
-  #ok .board #ok-b{grid-area:3/2}
-  #ok .board .players{flex-direction:column;gap:.25em}
-}
 @media(max-height:500px){
   #ok .card:not(.board){gap:8px;padding:10px 16px 14px}
   #ok header{gap:2px}
@@ -175,7 +163,7 @@ const CSS = `
 `;
 
 function ui() {
-  const st = document.createElement('style'); st.textContent = CSS + pointCSS; document.head.appendChild(st);
+  const st = document.createElement('style'); st.textContent = CSS + pointCSS + omokCSS; document.head.appendChild(st);
   el.near = document.createElement('div'); el.near.id = 'ok-near'; el.near.style.display = 'none';
   el.status = document.createElement('span'); el.near.appendChild(el.status);
   button('변경', openGames, '', el.near);
@@ -187,7 +175,8 @@ function ui() {
   el.wrap.setAttribute('aria-describedby', 'ok-h ok-p');
   el.wrap.innerHTML = `<div class="card">
     <header><div class="tag"></div><h3 id="ok-h" tabindex="-1"></h3><p id="ok-p" aria-live="polite"></p></header>
-    <canvas id="ok-c" tabindex="0" role="button" aria-describedby="ok-p"></canvas>
+    <div class="ok-stage"><canvas id="ok-c" tabindex="0" role="button" aria-describedby="ok-p"></canvas>
+      <button type="button" class="ok-angle"></button></div>
     <div id="ok-extra"></div><div id="ok-b"></div></div>`;
   document.body.appendChild(el.wrap);
   el.card = el.wrap.querySelector('.card'); el.tag = el.wrap.querySelector('.tag');
@@ -199,14 +188,6 @@ function ui() {
     e.stopPropagation(); // 게임 단축키와 방향키·공백 입력이 겹치지 않게
     if (e.key === 'Escape') escapeDuel();
   };
-  el.c.onclick = (e) => {
-    const rect = el.c.getBoundingClientRect();
-    const x = Math.floor((e.clientX - rect.left) * N / rect.width);
-    const y = Math.floor((e.clientY - rect.top) * N / rect.height);
-    if (x >= 0 && x < N && y >= 0 && y < N) { cursor = y * N + x; place(cursor); }
-  };
-  el.c.onkeydown = moveCursor;
-  el.c.onfocus = el.c.onblur = draw;
   el.time = document.createElement('div'); el.time.className='duel-time'; el.time.role='timer';
   el.card.querySelector('header').append(el.time);
   el.confirm = document.createElement('dialog'); el.confirm.id='duel-confirm';
@@ -216,7 +197,7 @@ function ui() {
   button('기권 확정',resign,'',el.confirm);
   el.confirm.onkeydown=e=>e.stopPropagation();
   document.body.append(el.confirm);
-  new ResizeObserver(draw).observe(el.c);
+  el.stage = el.c.parentElement;
 }
 function button(title, fn, style = '', parent = el.b) {
   const b = document.createElement('button');
@@ -239,7 +220,12 @@ function choices(hands) {
     if (hands && S.myHand >= 0) { b.disabled = true; b.classList.toggle('selected', S.myHand === i); }
   });
 }
+let table;
+function closeTable() {
+  table?.close(); table=null;el.wrap.classList.remove('table-open');
+}
 function show(on) {
+  if (!on) closeTable();
   el.wrap.style.display = on ? 'grid' : 'none'; P.lock = !!on || !!P.out;
   if (on) el.invite.style.display = el.near.style.display = 'none';
 }
@@ -765,7 +751,6 @@ function receiveChess(data,t) {
 // ── 종목 시작 ──
 function begin() {
   S.seen = now();
-  cursor = (N * N - 1) / 2;
   if (S.kind === 'chess') return launchChess(S);
   if (S.kind === 'gugu') {
     S.myScore = null; S.opScore = null;
@@ -904,7 +889,15 @@ function render() {
   el.card.classList.toggle('board', board);
   el.card.classList.toggle('point', !!S.point);
   el.tag.classList.toggle('match', board && playing);
-  el.c.hidden = !board;
+  if (!board || table?.session!==S) closeTable();
+  el.wrap.classList.toggle('table-open',board);
+  el.card.classList.toggle('bidding',!!(playing && S.point?.bidding));
+  el.card.classList.toggle('finished',board && !playing);
+  if (board && !table) {
+    const s=S, look=REMOTE.find(r=>r.id===s.op)?.look;
+    const allowed=()=>S===s && s.phase==='play' && !s.resigning && !el.confirm.open && !P.help;
+    table=openTable(el,s,[LOOK,look<192?look:(LOOK^37)],place,allowed,button);
+  }
   el.b.replaceChildren(); el.extra.replaceChildren();
   el.inbox.hidden = S.phase !== 'pick' || S.op !== undefined;
   if (pending()) {
@@ -935,7 +928,7 @@ function render() {
   } else if (playing && S.kind === 'memory') {
     memoryPanel(op);
   } else if (playing && S.point) {
-    pointPanel(el,S,button,confirmPoint,askResign,render);
+    pointPanel(el,S,button,confirmPoint,askResign,table.highlight);
   } else if (playing && S.kind === 'gugu') {
     el.tag.textContent = '19단 대결';
     el.h.textContent = `내 점수 ${S.myScore}점`;
@@ -951,7 +944,7 @@ function render() {
     button('규칙', null).dataset.guide = '';
   } else if (playing) {
     players(op);
-    el.h.textContent = turn() === S.me ? '내 차례예요!' : '상대 차례예요';
+    el.h.textContent = `${turn()===S.me?'내':'상대'} 차례 · ${turn()===1?'흑돌':'백돌'}`;
     if (S.clock.missed[S.me]) el.p.textContent = turn()===S.me ? '이번에도 놓치면 져요. 돌을 놓아 주세요!' : '친구 차례로 넘어갔어요. 다음 내 차례에는 꼭 놓아요!';
     else if (S.clock.passed) el.p.textContent = '친구가 시간을 다 써서 내 차례가 됐어요.';
     else el.p.textContent = turn() === S.me ? '빈 교차점을 눌러 돌을 놓으세요.' : '돌 다섯 개를 먼저 이으면 승리!';
@@ -967,70 +960,11 @@ function render() {
     button('닫기', close, 'y');
   }
   if (playing) el.tag.prepend(matchLabel() + (S.kind === 'omok' ? '' : ' · '));
-  if (board) draw();
+  if (board) {
+    table.sync();
+    table.draw();
+  }
   if (!(hadBoardFocus && board && playing)) el.h.focus({ preventScroll: true });
-}
-
-// ── 오목판: 화면 크기는 CSS, 그리기 해상도와 입력은 실제 캔버스 영역 기준 ──
-let cursor = (N * N - 1) / 2;
-function moveCursor(e) {
-  const x = cursor % N, y = Math.floor(cursor / N);
-  switch (e.key) {
-    case 'ArrowLeft': if (x > 0) cursor--; break;
-    case 'ArrowRight': if (x < N - 1) cursor++; break;
-    case 'ArrowUp': if (y > 0) cursor -= N; break;
-    case 'ArrowDown': if (y < N - 1) cursor += N; break;
-    case 'Enter': case ' ': if (!e.repeat) place(cursor); break;
-    default: return;
-  }
-  e.preventDefault(); draw();
-}
-function draw() {
-  if (!S || (!S.point && !S.clock) || el.c.hidden) return;
-  if (!el.c.clientWidth) return;
-  const game = S.point;
-  const active = S.phase === 'play' && (game ? game.picking : turn() === S.me);
-  el.c.dataset.active = String(active);
-  const at = (game || S.clock).board[cursor] - 1;
-  const position = `${Math.floor(cursor / N) + 1}행 ${cursor % N + 1}열, ${at < 0 ? '빈자리' : at % 2 ? '백돌' : '흑돌'}`;
-  el.c.setAttribute('aria-label', `오목판 ${N}×${N}. ${position}. 방향키로 이동, 엔터로 ${game ? '후보 선택' : '돌 놓기'}`);
-  el.c.setAttribute('aria-disabled', String(!active));
-  const dpr = Math.min(3, devicePixelRatio || 1), size = Math.round(el.c.clientWidth * dpr);
-  if (el.c.width !== size || el.c.height !== size) el.c.width = el.c.height = size;
-  const g = el.c.getContext('2d'), s = size / N;
-  const wood = g.createLinearGradient(0, 0, size * .3, size);
-  wood.addColorStop(0, '#ffe4a2'); wood.addColorStop(.5, '#f8c979'); wood.addColorStop(1, '#e9a456');
-  g.fillStyle = wood; g.fillRect(0, 0, size, size);
-  g.strokeStyle = '#875034'; g.lineWidth = Math.max(1, s * .032);
-  g.beginPath();
-  for (let k = 0; k < N; k++) {
-    const o = s * (k + .5);
-    g.moveTo(s / 2, o); g.lineTo(size - s / 2, o); g.moveTo(o, s / 2); g.lineTo(o, size - s / 2);
-  }
-  g.stroke();
-  const circle = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); };
-  g.fillStyle = '#693821';
-  for (const [x, y] of [[3,3],[11,3],[7,7],[3,11],[11,11]]) {
-    circle(s * (x + .5), s * (y + .5), s * .1); g.fill();
-  }
-  const stones = game ? Array.from(game.board.keys()).filter(i => game.board[i]) : S.clock.stones;
-  stones.forEach(i => {
-    const x = s * (i % N + .5), y = s * (Math.floor(i / N) + .5), white = (game || S.clock).board[i] === 2;
-    const stone = g.createRadialGradient(x - s * .15, y - s * .2, 0, x, y, s * .44);
-    stone.addColorStop(0, white ? '#fff' : '#837f95'); stone.addColorStop(.45, white ? '#fffef6' : '#312d48');
-    stone.addColorStop(1, white ? '#c9c5dc' : '#0b081d');
-    g.fillStyle = '#65321f80'; circle(x, y + .055 * s, s * .45); g.fill();
-    g.fillStyle = stone; circle(x, y, s * .44); g.fill();
-    if (game ? game.last.includes(i) : i === S.clock.stones.at(-1)) {
-      g.strokeStyle = white ? '#d63450' : '#80f4d1'; g.lineWidth = .09 * s;
-      circle(x, y, s * .19); g.stroke();
-    }
-  });
-  if (game) drawPoints(g,s,game,S.phase === 'play');
-  if (el.c.matches(':focus-visible')) {
-    g.strokeStyle = '#5b2cc0'; g.lineWidth = .08 * s;
-    g.strokeRect((cursor % N + .06) * s, (Math.floor(cursor / N) + .06) * s, s * .88, s * .88);
-  }
 }
 
 function clockText(left, text, hint) {
@@ -1112,7 +1046,6 @@ export function initOmok(solo, memory) {
       escapeDuel();
     }
   });
-  addEventListener('resize', draw);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && (S?.phase === 'count' || pending())) close();
     if (search) updateSearch(now());
