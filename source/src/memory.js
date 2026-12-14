@@ -42,19 +42,24 @@ export function initMemory() {
     end('시간 종료! 이번 판은 미완료예요.');
     return true;
   }
+  function lastHint() {
+    return game.open.length ? '한 장 더 골라 짝을 맞혀요!' : `남은 ${animals.length - game.matched.size}쌍을 찾아요!`;
+  }
   function countdown() {
     const now = Date.now();
     if (expired(now)) return;
     const left = deadline - now;
-    clock.classList.toggle('urgent',left <= 5000);
-    clock.textContent = `${left <= 5000 ? '곧 종료!' : '남은 시간'} ${memoryTime(left)}`;
+    if (left <= 10000 && game.open.length < 2) message.textContent = lastHint();
+    clock.classList.toggle('urgent',left <= 10000);
+    clock.textContent = `${left <= 10000 ? '곧 종료!' : '남은 시간'} ${memoryTime(left)}`;
     alarm = setTimeout(countdown,left % 1000 || 1000);
   }
   function paint(text) {
     pairs.textContent = `${game.matched.size} / ${animals.length}`;
     turns.textContent = `${game.turns}회`;
     record.textContent = best ? `${best}회` : '—';
-    message.textContent = text;
+    message.textContent = deadline && deadline - Date.now() <= 10000 && game.open.length < 2
+      ? lastHint() : text;
     game.deck.forEach((animal,i) => {
       const card = board.children[i], found = game.matched.has(animal), visible = found || game.open.includes(i);
       card.classList.toggle('up',visible);
@@ -70,7 +75,7 @@ export function initMemory() {
     board.innerHTML = game.deck.map((animal,i)=>`<button data-index="${i}"><span class="back">${paw}<b>${i+1}</b></span><span class="face">${faces[animal]}</span></button>`).join('');
     deadline = Date.now() + MEMORY_MS;
     countdown();
-    paint('3분 안에 같은 동물 8쌍을 찾아요!');
+    paint('5분 안에 같은 동물 8쌍을 찾아요!');
     board.firstChild.focus();
   }
   board.onclick = e => {

@@ -25,13 +25,14 @@ function extendsTurn(game, flips, next) {
   return true;
 }
 
-const STEP = 220, REVEAL = 1000, TURN_MS = 12_000, GRACE = 1000;
+const STEP = 220, REVEAL = 1000, TURN_MS = 25_000, GRACE = 1000;
 
-export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
+export function createMemoryDuel({ el, me, g, send, finish, onTimeout, onPass, onBothIdle }) {
   const game = new MemoryGame(seeded(g));
   const score = [0,0,0], owners = new Map(), other = 3 - me;
-  let round = 0, flips = [], shown = 0, timer, stopped = false;
-  let outgoing = { g, round, flips: [] }, acknowledged = false;
+  const missed = [false,false,false];
+  let lastEmpty = false, round = 0, flips = [], shown = 0, timer, retry, stopped = false;
+  let outgoing = { g, round, flips: [] }, acknowledged = false, readyRound = 0;
   const turn = () => 1 + round % 2;
   const canPick = () => !stopped && !timer && !game.complete && turn() === me;
   const doc = el.extra.ownerDocument;
@@ -47,9 +48,9 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
     card.onclick = () => {
       if (expired() || !canPick() || game.open.includes(i) || game.matched.has(game.deck[i])) return;
       flips.push(i);
-      outgoing = { g, round, flips: flips.slice() };
+      outgoing = { g, round, flips: flips.slice(), at: Date.now() - start };
       reveal();
-      sync();
+      transmit();
     };
     board.append(card);
     return card;
@@ -61,7 +62,7 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
 
   function stop() {
     stopped = true;
-    clearTimeout(timer); clearTimeout(alarm);
+    clearTimeout(timer); clearTimeout(alarm); clearTimeout(retry);
     for (const card of cards) card.disabled = true;
   }
 
@@ -71,18 +72,70 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
     finish(a === b ? null : a > b, `나 ${a}쌍 : 상대 ${b}쌍`);
   }
 
-  // 타이머 실행이 늦어져도 클릭·수신 시각으로 검사한다. 유예는 상대의 전송에만 적용한다.
+  function flip(i) {
+    const result = game.flip(i);
+    if (result !== 'first') {
+      missed[turn()] = false;
+      lastEmpty = false;
+    }
+    if (result === 'match' || result === 'complete') {
+      owners.set(game.deck[i],turn());
+      score[turn()]++;
+    }
+    return result;
+  }
+
+  function nextRound() {
+    round++; flips = []; shown = 0;
+  }
+
+  function startTurn() {
+    turnEnd = Date.now() + TURN_MS;
+    // 직전 턴이 유실돼 늦게 복구된 경우에도 새 주인에게 온전한 25초를 준다.
+    // 실제로 카드를 선택할 수 있게 된 시각을 게임 시작 기준으로 한 번만 동기화한다.
+    if (turn() === me && !flips.length) {
+      outgoing = { g, round, flips: [], ready: Date.now() - start };
+      sync();
+    }
+  }
+
+  // 마지막 한 장은 입력이지만 두 장을 고른 것이 아니므로 방치 횟수를 지우지 않는다.
+  function pass() {
+    const player = turn(), empty = !game.open.length;
+    if (player === me) outgoing = { g, round, flips: flips.slice(), pass: true, at: turnEnd - start };
+    clearTimeout(timer); timer = null;
+    game.open = [];
+    onPass?.();
+    const bothIdle = empty && lastEmpty;
+    if (bothIdle || missed[player]) {
+      stop();
+      paint();
+      if (player === me) send(outgoing);
+      if (bothIdle) onBothIdle?.();
+      else onTimeout(player === me);
+      return;
+    }
+    missed[player] = true;
+    lastEmpty = empty;
+    nextRound();
+    startTurn();
+    paint();
+    if (player === me) transmit();
+  }
+
+  // 타이머 실행이 늦어져도 클릭·수신 시각으로 검사한다. 유예는 상대 전송에만 적용한다.
   function expired(now = Date.now()) {
     if (stopped) return true;
     if (game.complete) return false;
-    const timeoutAt = turnEnd + (turn() === me ? 0 : GRACE);
-    // 수신 유예는 차례 마감과 전체 마감 중 어느 쪽이 먼저였는지 바꾸지 않는다.
-    if (turnEnd < endAt && now >= timeoutAt) {
-      stop();
-      onTimeout(turn() === me);
+    const remote = turn() !== me && turnEnd !== Infinity;
+    if (now < endAt) {
+      if (now < turnEnd + (remote ? GRACE : 0)) return false;
+      pass();
       return true;
     }
-    if (now < endAt || turnEnd < endAt) return false;
+    // 전체 마감이 우선이다. 상대의 마감 전 입력이 이동 중인 경우에만 잠시 기다린다.
+    if (remote && now < endAt + GRACE) return false;
+    if (turn() === me) sync();
     // 마감 전에 수신한 연속 정답은 아직 한 장씩 보여 주는 중이어도 점수에 포함한다.
     for (let n = shown - shown % 2; n + 1 < flips.length; n += 2) {
       if (game.deck[flips[n]] === game.deck[flips[n+1]]) score[turn()]++;
@@ -91,18 +144,26 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
     return true;
   }
 
+  function hint(urgent) {
+    if (game.complete) return '여덟 쌍을 모두 찾았어요!';
+    if (game.open.length === 2) return '다른 동물이에요!';
+    if (turn() !== me) return missed[me] ? '상대 차례 · 다음 내 차례도 놓치면 경기가 끝나요.' : '상대 차례';
+    const action = game.open.length ? '한 장 더 골라요.' : '두 장을 골라요.';
+    if (turnEnd === Infinity) return '짝을 찾았어요! 한 번 더 골라요.';
+    if (endAt <= turnEnd) return `내 차례 · ${action} 전체 시간이 끝나면 쌍을 세요.`;
+    if (missed[me]) return `내 차례 · ${action} 또 놓치면 경기가 끝나요.`;
+    return `내 차례 · ${action}` + (urgent ? ' 시간이 끝나면 친구 차례예요.' : '');
+  }
+
   function status(now) {
     clearTimeout(alarm);
-    const miss = game.open.length === 2;
     const total = endAt - now, left = turnEnd - now;
-    const urgent = Math.min(total,left) <= 5000;
-    const remaining = turnEnd === Infinity ? '확인 중' : left <= 0 ? '수신 대기' : `차례 ${Math.ceil(Math.min(left,total)/1000)}초`;
+    const urgent = Math.min(total,left) <= 10000;
+    const remaining = turnEnd === Infinity ? '확인 중' : total <= 0 || left <= 0 ? '수신 대기' : `차례 ${Math.ceil(Math.min(left,total)/1000)}초`;
     const clock = game.complete ? '' : `<span role="timer" class="md-time${urgent?' urgent':''}">${urgent?'곧 마감! ':''}${remaining} · 전체 ${memoryTime(total)}</span>`;
-    const hint = game.complete ? '여덟 쌍을 모두 찾았어요!' : miss ? '다른 동물이에요!' :
-      turn() !== me ? '상대 차례' : game.open.length ? '내 차례 · 한 장 더!' : '내 차례 · 두 장을 골라요';
-    el.p.innerHTML = `<span class="md-score"><b>나 ${score[me]}쌍</b> : <b>상대 ${score[other]}쌍</b></span><strong>${hint}</strong>${clock}`;
-    if (!game.complete) {
-      const wait = Math.min(total > 0 ? total % 1000 || 1000 : GRACE, left > 0 ? left % 1000 || 1000 : left + GRACE);
+    el.p.innerHTML = `<span class="md-score"><b>나 ${score[me]}쌍</b> : <b>상대 ${score[other]}쌍</b></span><strong>${hint(urgent)}</strong>${clock}`;
+    if (!game.complete && !stopped) {
+      const wait = total <= 0 ? total + GRACE : Math.min(total % 1000 || 1000, left > 0 ? left % 1000 || 1000 : left + GRACE);
       alarm = setTimeout(() => {
         const now = Date.now();
         if (!expired(now)) status(now);
@@ -130,6 +191,14 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
     if (!stopped) send(outgoing);
   }
 
+  // 일반 동기화 주기보다 유예가 짧으므로 마감 직전 패킷도 유예 안에 다시 보낸다.
+  function transmit() {
+    clearTimeout(retry);
+    if (!game.complete && (outgoing.pass || Math.min(turnEnd,endAt) - Date.now() < 3000 ||
+        outgoing.flips.length % 2 === 0)) retry = setTimeout(sync,250);
+    sync();
+  }
+
   // 마지막 수는 다음 차례로 수신을 확인할 수 없다. 양쪽이 마지막 수와 그 확인을
   // 여러 번 보내고, 확인만 유실돼도 이미 확정된 결과를 막지 않는다.
   function settle(attempt = 0) {
@@ -145,24 +214,20 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
   function reveal() {
     timer = null;
     if (shown === flips.length) return;
-    const i = flips[shown++], result = game.flip(i);
-    // 첫 장은 기존 시계를 유지하고, 두 장이 모이면 연출이 끝난 뒤부터 새 12초다.
+    const result = flip(flips[shown++]);
+    // 첫 장은 기존 시계를 유지하고, 두 장이 모이면 연출이 끝난 뒤부터 새 25초다.
     if (result !== 'first' || shown < flips.length) turnEnd = Infinity;
     if (result === 'miss') {
-      round++; flips = []; shown = 0;
+      nextRound();
       timer = setTimeout(() => {
         timer = null;
         if (expired()) return;
         game.hideMiss();
-        turnEnd = Date.now() + TURN_MS;
+        startTurn();
         if (flips.length) reveal();
         else paint();
       },REVEAL);
     } else {
-      if (result === 'match' || result === 'complete') {
-        owners.set(game.deck[i],turn());
-        score[turn()]++;
-      }
       if (!game.complete) timer = setTimeout(() => {
         timer = null;
         if (expired()) return;
@@ -178,14 +243,46 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout }) {
     }
   }
 
+  // 넘김 패킷에도 누적 선택이 있다. 유실된 첫 장은 방치 판정 전에 복구하고,
+  // 이미 맞힌 쌍은 그대로 둔다. 다른 카드 두 장으로 끝난 차례는 넘길 수 없다.
+  function receivePass(next,at,now) {
+    if (at === undefined || at < TURN_MS || game.open.length === 2) return;
+    if (next.length === flips.length) {
+      if (!flips.every((i,n) => next[n] === i)) return;
+    } else if (!extendsTurn(game,flips,next)) return;
+    const pairs = Math.floor(next.length / 2), added = pairs - Math.floor(shown / 2);
+    if (pairs && game.deck[next[2*pairs-2]] !== game.deck[next[2*pairs-1]]) return;
+    if (game.matched.size + added >= game.deck.length / 2) return;
+    if (!added && turnEnd > now + GRACE) return;
+    for (; shown < next.length; shown++) flip(next[shown]);
+    pass();
+    if (now >= endAt && !stopped) finishByScore();
+  }
+
   function receive(data) {
-    if (expired() || data?.g !== g || data.round !== round || !Array.isArray(data.flips)) return;
+    expired();
+    if (stopped || data?.g !== g || data.round !== round || !Array.isArray(data.flips)) return;
     const next = data.flips;
     if (data.ack === true && game.complete && turn() === me) {
       if (next.length === flips.length && flips.every((i,n) => next[n] === i)) acknowledged = true;
       return;
     }
-    if (data.ack !== undefined || game.complete || turn() === me || !extendsTurn(game,flips,next)) return;
+    if (data.ack !== undefined || game.complete || turn() === me) return;
+    const now = Date.now();
+    if (data.ready !== undefined) {
+      if (readyRound !== round && !flips.length && !next.length && !timer && Number.isSafeInteger(data.ready) &&
+          data.ready >= 0 && data.ready <= now - start + GRACE && data.ready < MEMORY_MS) {
+        readyRound = round;
+        turnEnd = Math.max(turnEnd,start + data.ready + TURN_MS);
+        status(now);
+      }
+      return;
+    }
+    if (data.at !== undefined && (!Number.isSafeInteger(data.at) || data.at < 0 ||
+        data.at >= MEMORY_MS || data.at > now - start + GRACE)) return;
+    if (now >= endAt && data.at === undefined) return;
+    if (data.pass === true) return receivePass(next,data.at,now);
+    if (data.pass !== undefined || !extendsTurn(game,flips,next)) return;
     flips = next.slice();
     if (!timer) reveal();
     else if (shown % 2) turnEnd = Infinity; // 첫 장 연출 중 두 번째 카드까지 도착

@@ -24,9 +24,9 @@ function match(n) {
 test('choices stay private until ready, no revision, timeout supplies missing move',()=>{
   const {clients,run,submit}=match(3);
   assert.equal(submit(1,1,2),true);assert.equal(submit(1,2,1),false);assert.equal(submit(2,12),false);
-  run(14900,(to,m)=>{assert.equal(m.basket,undefined);assert.equal(m.card,undefined);return false;});
+  run(24900,(to,m)=>{assert.equal(m.basket,undefined);assert.equal(m.card,undefined);return false;});
   for(const c of clients) assert.equal(c.count,1);
-  run(800); assert.equal(clients[0].turn,0); run(900);
+  run(800); assert.equal(clients[0].turn,0); run(1500);
   assert.deepEqual(clients[0].state.baskets,[2,2,0]);assert.equal(clients[2].state.last.moves.filter(m=>m.auto).length,2);
 });
 test('missed reveal repaired from public moves, ignores replays and invalid frames',()=>{
@@ -66,16 +66,16 @@ test('one different consenting school only, never same school, private winner, t
 
 test('deadline closes local inputs, allows in-flight confirmations for one second only',()=>{
   const {clients,run,submit}=match(3);
-  run(14900);
+  run(24900);
   assert.ok(submit(1,1,3));
   let delayed;
-  run(400,(_,m)=>{ if (m.from===1 && m.ready) { delayed=m; return true; } });
+  run(100,(_,m)=>{ if (m.from===1 && m.ready) { delayed=m; return true; } });
   assert.ok(delayed); assert.equal(submit(0),false); assert.equal(submit(2),false);
-  clients[0].receive(delayed,15300);
-  clients[0].receive({...delayed,from:2,at:15000},15400);
-  clients[0].receive({...delayed,from:2},16001);
+  clients[0].receive(delayed,25300);
+  clients[0].receive({...delayed,from:2,at:25000},25400);
+  clients[0].receive({...delayed,from:2},26001);
   assert.deepEqual([...clients[0].ready],[1]);
-  run(1300);
+  run(1700);
   for (const c of clients) {
     assert.equal(c.state.last.moves[1].auto,false);
     assert.equal(c.state.last.moves[2].auto,true);
@@ -89,7 +89,7 @@ test('quitting leader transfers play, timed choices and last standing win exactl
   assert.equal(clients[0].leave(true),true);
   assert.equal(clients[0].leave(true),false);
   run(400);
-  assert.ok(clients[1].own); assert.equal(clients[1].due,15000);
+  assert.ok(clients[1].own); assert.equal(clients[1].due,25000);
   submit(3); run(800);
   for (const c of clients.slice(1)) {
     assert.equal(c.state.players[0].forfeit,'quit'); assert.ok(c.dirty);
@@ -131,8 +131,8 @@ test('leaving as an eliminated observer is not a forfeit and preserves natural s
 
 test('timeout host hands off the second reveal; non-submitters lose, survivor wins',()=>{
   const {clients,run,submit}=match(3);
-  run(20500); submit(2,2);
-  run(16000);
+  run(30500); submit(2,2);
+  run(27000);
   for (const c of clients) {
     assert.equal(c.state.players[0].forfeit,'timeout');
     assert.equal(c.state.players[1].forfeit,'timeout');
@@ -145,8 +145,8 @@ test('timeout host hands off the second reveal; non-submitters lose, survivor wi
 
 test('timeout exit with two players remaining keeps the next round playable',()=>{
   const {clients,run,submit}=match(3);
-  run(20400); submit(1); submit(2);
-  run(16100);
+  run(30400); submit(1); submit(2);
+  run(27000);
   assert.equal(clients[0].mine.forfeit,'timeout');
   clients[0].leave(); run(4500);
   assert.ok(clients[1].own && submit(1,1,2) && submit(2,2,2));
@@ -157,7 +157,7 @@ test('timeout exit with two players remaining keeps the next round playable',()=
 
 test('stale heartbeats and a missing reveal do not turn a disconnect into a second miss',()=>{
   const {clients,run,submit}=match(3);
-  run(20500); submit(0); submit(1); submit(2);
+  run(30500); submit(0); submit(1); submit(2);
   run(10000,(id,m)=>m.from===1 && m.basket!==undefined || id===1 && m.phase==='open');
   assert.ok(!clients[0].state.players[1].forfeit);
   assert.ok(!clients[0].done);
@@ -167,7 +167,7 @@ test('a stale frame never extends input, and a recorded result outranks a late r
   const {clients,run,submit}=match(3);
   const old={...clients[0].frame(0),from:0,base:0,log:[]};
   run(10000);clients[1].receive(old,10000);
-  assert.equal(clients[1].due,15000);
+  assert.equal(clients[1].due,25000);
   for (const c of clients) { c.state.round=12; c.state.players[2].hp=2; c.state.players[1].hp=1; submit(c.me); }
   run(1000);
   for (const c of clients) { assert.equal(c.state.result.winner,0); assert.equal(c.leave(true),false); }
@@ -178,8 +178,8 @@ test('a stale frame never extends input, and a recorded result outranks a late r
 
 test('silent peers disconnect rather than giving a lone device a timeout victory',()=>{
   const {clients,run,submit}=match(3);
-  run(20400); submit(0);
-  run(12500); run(12000,(id,m)=>id===0 || m.from===0);
+  run(30400); submit(0);
+  run(22500); run(12000,(id,m)=>id===0 || m.from===0);
   assert.ok(clients[0].abort && !clients[0].done);
   assert.equal(clients[0].state.result,null);
   assert.equal(clients[0].turn,1);

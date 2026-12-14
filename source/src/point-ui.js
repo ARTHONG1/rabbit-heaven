@@ -23,7 +23,7 @@ export const pointCSS = `
 #ok .point .hint{background:#19143599;border-radius:15px;padding:9px 12px;line-height:1.6;text-align:left}
 #ok .point .balance{color:var(--gold);font-size:15px}
 #ok .point .clock{display:block;color:var(--gold);font-variant-numeric:tabular-nums}
-#ok .point .clock.urgent{color:#ffaca8;font-weight:950}
+#ok .point .clock.urgent,#ok .point .warning{color:#ffaca8;font-weight:950}
 @media(min-width:560px) and (min-aspect-ratio:6/5){
   #ok .card.board.point{--side:min(680px,100dvh - 60px,96vw - 340px);grid-template-rows:1fr auto auto auto 1fr;column-gap:22px}
   #ok .point #ok-c{grid-area:1/1/6/2;width:100%}
@@ -51,13 +51,15 @@ export function pointClock(el, game, time) {
   let status = '공개 대기 중';
   if (Number.isFinite(due)) {
     const who = mine ? (game.bidding ? '내 배분' : '내 차례') : '상대';
-    const warning = seconds <= 5 ? (mine ? ' · 서둘러요!' : ' · 마감 임박') : '';
-    status = seconds ? `${who} ${seconds}초${warning}` : '시간 종료 · 판정 중';
+    const action = game.bidding ? '배분 확정' : `${game.cells.length ? 'B' : 'A'} 확정`;
+    const prompt = game.picking && game.preview < 0 ? `빈칸을 골라 ${action}!` : `${action}을 눌러요`;
+    const warning = mine && seconds <= 10 ? ` · ${prompt}` : '';
+    status = seconds ? `${who} ${seconds}초${warning}` : '시간 종료 · 확인 중';
   }
   const value = `${status} · 내 총시간 ${total}`;
   if (el.clock.textContent !== value) {
     el.clock.textContent = value;
-    el.clock.classList.toggle('urgent',seconds <= 5);
+    el.clock.classList.toggle('urgent',mine && seconds <= 10);
   }
 }
 
@@ -71,9 +73,16 @@ export function pointPanel(el, session, button, confirm, resign, render) {
     const node = document.createElement('div'); node.className = cls; node.textContent = text; el.extra.append(node);
     return node;
   }
+  if (g.idle[me] && (g.pickMs === undefined || g.autoPick[me]) && !g.locked) {
+    note('이번 라운드도 직접 확정한 게 없으면 져요.','warning');
+  }
+  const bankLimited = g.running(me) && g.bank[me] <= g.phaseMs;
+  if (bankLimited) {
+    note('내 총시간이 다 되면 져요. 꼭 확정해요!','warning');
+  }
   let action;
   if (g.bidding) {
-    el.h.textContent = g.locked ? '배분을 확정했어요' : `내 ${g.budget[me]}점을 나눠 주세요`;
+    el.h.textContent = g.locked ? (g.autoBid[me] ? '배분이 자동 확정됐어요' : '배분을 확정했어요') : `내 ${g.budget[me]}점을 나눠 주세요`;
     el.p.textContent = `동점이면 내 칸: ${mine ? 'A · C' : 'B'}  |  상대 ${g.peerReady ? '확정' : '배분 중'}`;
     const row = note('','bids');
     const controls = labels.map((label,k) => {
@@ -94,17 +103,20 @@ export function pointPanel(el, session, button, confirm, resign, render) {
     const balance = note('','balance'); balance.setAttribute('aria-live','polite');
     function refresh() {
       controls.forEach(fn => fn());
-      balance.textContent = `남은 ${g.left}점  →  다음 ${nextBudget(g.left)}점`;
+      balance.textContent = `남은 ${g.left}점 중 ${Math.floor(g.left/2)}점 이월 → 다음 ${nextBudget(g.left)}점`;
     }
     refresh();
-    note('더 많이 낸 쪽이 차지해요. 상대 점수는 비밀!');
+    note(g.locked || bankLimited ? '더 많이 낸 쪽이 차지해요. 상대 점수는 비밀!'
+      : '더 많이 낸 쪽이 차지해요.\n시간이 다 되면 지금 배분으로 확정해요. 기본은 1점씩!');
     action = button(g.locked ? '기다리는 중' : '배분 확정',confirm,'y'); action.disabled = g.locked;
   } else {
     const target = g.cells.length ? 'B' : 'A';
     el.h.textContent = g.picking ? `${target} 자리를 골라요` : `상대가 ${target}를 고르고 있어요`;
     el.p.textContent = g.picking ? (g.preview < 0 ? '빈 교차점을 누르고 확정하세요.' : `${target} · ${coord(g.preview)}  |  다시 눌러 변경`) : `내 자리는 ${letter} · 내 점수 ${g.budget[me]}점`;
     if (g.last.length) note(`지난 결과  ·  ${g.last.map((i,k) => `${labels[k]} ${g.board[i] === me ? '나' : '상대'}`).join('  /  ')}`,'balance');
-    note('한 칸씩 고르면 중간에 C가 생겨요.\n세 칸에 몰래 점수를 나눠 돌 5개를 이어요.','hint');
+    if (g.autoPick[me]) note(`${letter} 자리가 자동 확정됐어요.`);
+    const rule = 'A와 B 사이에 C가 생겨요. 세 칸에 점수를 나눠 돌 5개를 이어요.';
+    note(bankLimited ? rule : `${rule}\n시간이 다 되면 고른 자리로, 안 고르면 가운데와 가장 가까운 빈칸으로 확정해요.`,'hint');
     action = button(g.picking ? `${target} 확정` : '상대 차례',confirm,'y'); action.disabled = !g.picking || g.preview < 0;
   }
   button('규칙', null).dataset.guide = '';

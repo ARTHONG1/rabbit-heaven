@@ -1,11 +1,11 @@
-// 유배지 히든 게임: 마방진 — 운동장 구석의 빛나는 석판을 찾아 5분 안에 3×3 마방진을 풀면 바로 천국도로!
+// 유배지 히든 게임: 마방진 — 운동장 구석의 빛나는 석판을 찾아 8분 안에 3×3 마방진을 풀면 바로 천국도로!
 // 1~9를 한 번씩 써서 가로·세로·대각선의 합이 모두 15가 되게 한다 (초등학생 수준: 4칸은 미리 채워 줌)
 import { P, CAM } from './player.js';
 import { CUR } from './realm.js';
 import { discoverTablet } from './guide.js';
 import { TABLET } from './prison-world.js';
 
-const TIME = 300, GIVEN = 4;
+const TIME = 8 * 60, GIVEN = 4;
 const LO = [2, 7, 6, 9, 5, 1, 4, 3, 8]; // 낙서(洛書) 마방진
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const DIGITS = LO.slice().sort();
@@ -198,7 +198,7 @@ function open() {
   story('비밀 석판 발견!', '달토끼의 마방진', `
     <p>빈칸을 누르고 <b>1부터 9까지</b> 한 번씩 넣어요.<br>가로·세로·대각선, 모두 더해서 <strong>15</strong>!</p>
     <div class="example" aria-label="예를 들어 2 더하기 7 더하기 6은 15"><span>2</span> + <span>7</span> + <span>6</span> = <span>15</span></div>
-    <p><b>5분 안에</b> 풀면 <strong>천국도로 바로 가요!</strong><br><span class="sub">시간이 다 돼도 다시 도전할 수 있어요.</span></p>`, '도전하기');
+    <p><b>${TIME / 60}분 안에</b> 풀면 <strong>천국도로 바로 가요!</strong><br><span class="sub">시간이 다 돼도 다시 도전할 수 있어요.</span></p>`, '도전하기');
 }
 function close() {
   clearInterval(iv);
@@ -240,7 +240,7 @@ function start() {
   el.card.classList.add('play');
   el.card.innerHTML = `
     <div class="top"><h3 id="ms-title">마방진</h3><span class="goal" id="ms-guide">모든 줄의 합은 <b>15</b></span>
-      <span id="ms-t" role="timer" aria-label="남은 시간">5:00</span><button data-guide>규칙</button><button id="ms-x">그만하기</button></div>
+      <span id="ms-t" role="timer" aria-label="남은 시간"></span><button data-guide>규칙</button><button id="ms-x">그만하기</button></div>
     <div class="bar"><i id="ms-bar"></i></div>
     <div class="work">
       <div class="g" role="group" aria-label="가로, 세로, 대각선의 합을 15로 맞추세요">${grid}</div>
@@ -266,6 +266,7 @@ function start() {
   }
   for (const key of el.keys) key.onclick = () => enter(key.dataset.k);
   el.wrap.scrollTop = 0;
+  tick();
   iv = setInterval(tick, 200);
   el.inputs[0].focus({ preventScroll: true });
 }
@@ -326,6 +327,10 @@ function tick() {
   const s = Math.ceil(left);
   byId('t').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   byId('t').classList.toggle('urgent', s <= 30);
+  if (s <= 10 && !M.warned) {
+    M.warned = true;
+    byId('guide').textContent = '합을 15로 맞춰요!';
+  }
   byId('bar').style.width = left / TIME * 100 + '%';
   if (!left) finish(false, '시간이 다 됐어요!');
 }

@@ -7,7 +7,7 @@ import {NICK, nickText} from './names.js';
 import {school} from './ranking.js';
 import {notify} from './game-ui.js';
 import {Party} from './party.js';
-import {Rounds} from './carrot-rounds.js';
+import {Rounds, PICK_SECONDS} from './carrot-rounds.js';
 import {carrotBadge} from './carrot-art.js';
 import {createCarrotUI} from './carrot-ui.js';
 
@@ -34,7 +34,7 @@ const css=`
 @media(max-height:490px){#ok .patch{gap:10px;font-size:14px}#ok .patch .caps{grid-template-columns:repeat(6,1fr)}#ok .patch svg{width:38px}}
 `;
 const now=()=>performance.now();
-const me=NET.id, RULES=2;
+const me=NET.id, RULES=3;
 export function initCarrot(el,show,back) {
   const style=document.createElement('style'); style.textContent=css; document.head.append(style);
   const root=document.createElement('div'); root.id='harvest'; el.card.append(root);
@@ -77,7 +77,7 @@ export function initCarrot(el,show,back) {
     const changing=party?.own;
     selected=changing?party.cap:5; mode='setup';
     panel(`<h2 tabindex="-1">${carrotBadge}무거운 13</h2>
-      <p>바구니에 당근을 담아요. <b>13개까지 안전, 14개부터 펑!</b><br>한 라운드 15초 · 최대 12라운드<br>첫 미제출은 자동 선택, 2회 연속이면 기권패예요.<br>나를 포함해 몇 명이서 할까요?</p>
+      <p>바구니에 당근을 담아요. <b>13개까지 안전, 14개부터 펑!</b><br>한 라운드 ${PICK_SECONDS}초 · 최대 12라운드<br>첫 미제출은 자동 선택, 2회 연속이면 기권패예요.<br>나를 포함해 몇 명이서 할까요?</p>
       <div class="caps">${[3,4,5,6,7,8].map(n=>`<button data-cap="${n}">${n}명</button>`).join('')}</div>
       <button class="y" data-recruit>${changing?'정원 변경하기':'모집 시작하기'}</button>
       ${changing?'':`<button class="mint" data-find>모집 중인 게임 찾기</button>`}
@@ -97,7 +97,7 @@ export function initCarrot(el,show,back) {
     const one=n+1===cap;
     const left=due ? Math.max(1,Math.ceil((due-t)/1000)) : 0;
     const text=offline?'다시 연결 중…':!key && party.invite?'🥕 초대받은 모임에 참여 중…\n👑 방장 곁에 머물러요':!key?'🥕 무거운 13 · 찾는 중\n👑 방장 5m 안에 1초 머물러요':
-      `${own?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n`+(left?`다 모였어요! ${left}초 뒤 시작\n매번 15초 · 2회 연속 미제출은 기권패`:
+      `${own?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n`+(left?`다 모였어요! ${left}초 뒤 시작\n매번 ${PICK_SECONDS}초 · 2회 연속 미제출은 기권패`:
         `${'●'.repeat(n)}${'○'.repeat(cap-n)} ${one?'한 명만 더!':n===cap?'준비 중…':'모집 중'}`);
     if (el.status.textContent!==text) {
       el.status.className='gather'+(one||left?' gold':''); el.status.textContent=text;

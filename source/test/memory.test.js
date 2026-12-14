@@ -77,21 +77,26 @@ async function solo(t) {
   return {game, cards, pick, message, clock, again, exit, writes, tick:ms => t.mock.timers.tick(ms)};
 }
 
-test('solo timeout during a miss leaves the record alone and retry gives three fresh minutes',async t => {
+test('solo timeout during a miss leaves the record alone and retry gives five fresh minutes',async t => {
   const { cards, pick, message, clock, again, writes, tick } = await solo(t);
-  assert.match(clock.textContent,/3:00/);
-  tick(175000);
+  assert.match(clock.textContent,/5:00/);
+  tick(290000);
+  assert.match(clock.textContent,/곧 종료! 0:10/);
+  assert.match(message.textContent,/남은 8쌍/);
+  tick(5000);
   assert.match(clock.textContent,/곧 종료! 0:05/);
-  tick(4500); pick(0); pick(1); tick(500);
+  tick(4500); pick(0);
+  assert.match(message.textContent,/한 장 더/);
+  pick(1); tick(500);
   assert.match(message.textContent,/미완료/);
   assert.ok(cards.every(card => card['aria-disabled'] === 'true'));
   assert.ok(!again.hidden && again.focused);
   assert.deepEqual(writes,[]);
   again.onclick(); tick(600);
-  assert.match(clock.textContent,/3:00/);
-  assert.match(message.textContent,/3분/);
+  assert.match(clock.textContent,/5:00/);
+  assert.match(message.textContent,/5분/);
   for (let i=0; i<8; i++) { pick(i); pick(i+8); }
-  tick(180000);
+  tick(300000);
   assert.match(message.textContent,/모두 찾았어요/);
   assert.deepEqual(writes,[['ace-memory-best','8']]);
 });
@@ -99,14 +104,14 @@ test('solo timeout during a miss leaves the record alone and retry gives three f
 test('a late last card cannot set a record even before the clock callback runs',async t => {
   const { pick, message, writes } = await solo(t);
   for (let i=0; i<7; i++) { pick(i); pick(i+8); }
-  pick(7); t.mock.timers.setTime(180000); pick(15);
+  pick(7); t.mock.timers.setTime(300000); pick(15);
   assert.match(message.textContent,/미완료/);
   assert.deepEqual(writes,[]);
 });
 
 test('closing solo cancels both pending reveal and deadline',async t => {
   const { game, pick, message, tick, exit, again } = await solo(t);
-  pick(0); pick(1); exit.onclick(); tick(181000);
+  pick(0); pick(1); exit.onclick(); tick(301000);
   assert.equal(game.active(),false);
   assert.equal(again.hidden,true);
   assert.match(message.textContent,/다른 동물/);

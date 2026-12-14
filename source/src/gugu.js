@@ -1,4 +1,4 @@
-// 두 번째 게임: 19단 구구단 — 목숨 3개, 100초. 맞힐수록 단이 커진다 (2~9단에서 시작해 19단까지)
+// 두 번째 게임: 19단 구구단 — 목숨 3개, 150초. 맞힐수록 단이 커진다 (2~9단에서 시작해 19단까지)
 import { icons } from './expression-art.js';
 import { mathIcon } from './game-ui.js';
 import { P } from './player.js';
@@ -6,9 +6,9 @@ import { fate } from './fate.js';
 // 대결 모드: 같은 시드로 같은 문제, 끝나면 점수를 콜백으로 (승패·세계 이동은 battle 쪽에서)
 let VS = null, rnd = Math.random;
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-export function guguBattle(seed, title, onEnd, {onSubmit, onResign, onTimeout} = {}) {
+export function guguBattle(seed, title, onEnd, {onSubmit, onResign} = {}) {
   stopGuguBattle();
-  VS = { title, onEnd, onSubmit, onResign, onTimeout };
+  VS = { title, onEnd, onSubmit, onResign };
   rnd = seeded(seed); show(true); start();
 }
 export function stopGuguBattle() {
@@ -16,7 +16,8 @@ export function stopGuguBattle() {
   VS=null; rnd=Math.random; close();
 }
 
-const LIVES = 3, TIME = 100, IDLE = 25, KEY = 'rabbit-heaven-gugu-best';
+const LIVES = 3, TIME = 150, HINT_MS = 30000;
+const KEY = `rabbit-heaven-gugu-best-${TIME}s`; // 기존 100초 기록은 그대로 둔다.
 let G = null, el = {}, clock = 0;
 const best = () => { try { return Number(localStorage.getItem(KEY)) || 0; } catch { return 0; } };
 
@@ -81,8 +82,8 @@ function summary(icon,title,rows,text,action) {
 }
 function open() {
   show(true);
-  summary(mathIcon,'19단 곱셈 도전',[['제한 시간','100초'],['목숨','3개'],['최고 기록',best()+'점']],
-    '2단부터 19단까지, 맞힐수록 큰 수가 나와요.<br><b>정답을 1개 이상 맞히고 100초를 버티면 성공! 성공하면 한 단계 위로, 천국도라면 그대로!</b><br>목숨을 다 쓰면 한 단계 내려가요.<br><small>유배지에서 지면 처음부터 다시 시작해요.</small>','도전 시작');
+  summary(mathIcon,'19단 곱셈 도전',[['제한 시간',TIME+'초'],['목숨',LIVES+'개'],['최고 기록',best()+'점']],
+    `2단부터 19단까지, 맞힐수록 큰 수가 나와요.<br><b>정답을 1개 이상 맞히고 ${TIME}초를 버티면 성공! 성공하면 한 단계 위로, 천국도라면 그대로!</b><br>목숨을 다 쓰면 한 단계 내려가요.<br><small>유배지에서 지면 처음부터 다시 시작해요.</small>`,'도전 시작');
 }
 function start() {
   el.card.className='card play';
@@ -110,7 +111,7 @@ function start() {
   };
   el.x.onclick=()=>{ if(VS) askResign(); else if(playing()) finish('이번 도전 기록'); };
   const t0=performance.now();
-  G={t0, deadline:t0+TIME*1000, idle:VS?t0+IDLE*1000:Infinity, lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};
+  G={t0, deadline:t0+TIME*1000, hintAt:t0+HINT_MS, lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};
   next(); hud(); tick();
 }
 function next() {
@@ -138,13 +139,13 @@ function submit() {
     el.fb.innerHTML=`<b class="miss">정답은 ${ans}이에요!</b>`;
   }
   hud();
+  G.hintAt=now+HINT_MS;
   if(VS) {
-    G.idle=now+IDLE*1000;
     VS.onSubmit?.(G.score);
     if(G!==round) return; // 제출 직후 상대의 확정 점수를 앞서서 대결이 끝날 수 있다.
     if(!G.lives) return finish('목숨을 다 썼어요',false);
-    tick(now);
   }
+  tick(now);
   if(correct) return next();
   if(!G.lives) el.x.disabled=true;
   round.feedback=setTimeout(()=>{
@@ -158,31 +159,35 @@ function hud() {
   el.l.innerHTML=Array.from({length:LIVES},(_,i)=>`<svg aria-hidden="true" viewBox="0 0 32 32" class="${i<G.lives?'':'lost'}"><path d="M16 29C11 25 2 18 2 11C2 3 11 1 16 8C21 1 30 3 30 11C30 18 21 25 16 29Z"/></svg>`).join('');
   el.s.textContent=G.score+'점';
 }
-// 탭 복귀 등으로 시계가 늦게 갱신돼도 먼저 닥친 마감으로 판정한다. 동시 마감은 점수 비교.
+// 탭 복귀 등으로 시계 갱신이 늦어져도 제출·기권보다 전체 시간 마감을 먼저 판정한다.
 function playing(now=performance.now()) {
   if(!G||!G.lives) return false;
-  if(now<Math.min(G.idle,G.deadline)) return true;
-  if(G.idle<G.deadline) {
-    const timeout=VS.onTimeout;
-    stopGuguBattle(); timeout?.();
-  } else if(!VS&&!G.ok) finish('정답이 없어요. 다시 도전해요!');
-  else finish('100초 도전 성공!',true);
+  if(now<G.deadline) return true;
+  if(!VS&&!G.ok) finish('정답이 없어요. 다시 도전해요!');
+  else finish(`${TIME}초 도전 성공!`,true);
   return false;
+}
+function hint(a,b) {
+  if(b<=3) return `힌트: ${Array(b).fill(a).join(' + ')}처럼 더해 봐요!`;
+  const part=b>10?10:b>5?5:2;
+  return `힌트: ${a}×${part} + ${a}×${b-part}로 풀어 봐요!`;
 }
 function tick(now=performance.now()) {
   if(!playing(now)) return;
-  const s=(G.deadline-now)/1000, idle=(G.idle-now)/1000;
+  const s=(G.deadline-now)/1000, warning=s<=10;
   el.t.textContent=`${Math.ceil(s)}초`; el.bar.style.transform=`scaleX(${s/TIME})`;
-  el.card.classList.toggle('urgent',s<=5);
-  const warning=Math.min(s,idle)<=5;
-  const text=idle<s ? `답안 제출까지 ${Math.ceil(idle)}초${warning?' · 지금 제출하세요!':' · 미제출 시 패배'}`
-    : warning ? `곧 종료돼요! ${Math.ceil(s)}초` : VS ? '시간이 끝나면 점수를 비교해요' : '';
-  for(const item of [el.clock,el.reminder]) {
-    if(item.textContent!==text) item.textContent=text;
-    item.classList.toggle('warn',warning);
+  el.card.classList.toggle('urgent',warning);
+  const text=warning ? '곧 끝나요! 답을 쓰고 확인을 눌러요.'
+    : now>=G.hintAt ? hint(G.a,G.b) : VS ? '시간이 끝나면 점수를 비교해요' : '';
+  if(el.clock.textContent!==text) el.clock.textContent=text;
+  el.clock.classList.toggle('warn',warning);
+  if(VS) {
+    const remaining=`남은 시간 ${Math.ceil(s)}초`;
+    if(el.reminder.textContent!==remaining) el.reminder.textContent=remaining;
+    el.reminder.classList.toggle('warn',warning);
   }
   clearTimeout(clock);
-  clock=setTimeout(tick,Math.min(100,G.deadline-now,G.idle-now));
+  clock=setTimeout(tick,Math.min(100,G.deadline-now,G.hintAt>now?G.hintAt-now:Infinity));
 }
 function askResign() {
   if(!VS||!playing()) return;

@@ -1,4 +1,5 @@
 import { warned } from './carrot-game.js';
+import { PICK_SECONDS } from './carrot-rounds.js';
 import { nickText } from './names.js';
 import { carrotCSS } from './carrot-style.js';
 
@@ -113,7 +114,7 @@ export function createCarrotUI({root, me, players, submit, leave, exile}) {
   };
 
   let basketIndex = -1, cardIndex = -1, submitted = false, enabled = false;
-  let round, phase, locked, tick, count, alive, mine, warning, goneCount;
+  let round, phase, locked, tick, count, alive, mine, warning, goneCount, urgent;
   function choice() {
     bins.forEach((b,i) => b.setAttribute('aria-pressed', i===basketIndex));
     cards.forEach((b,i) => b.setAttribute('aria-pressed', i===cardIndex));
@@ -121,7 +122,14 @@ export function createCarrotUI({root, me, players, submit, leave, exile}) {
     confirm.disabled = !enabled || !ready;
     confirm.textContent = enabled ? (ready ? `${labels[basketIndex]}에 ${hand[cardIndex]}개 넣기` : '선택 확정')
       : mine.out ? '관전 중' : phase==='show' ? '결과 공개' : phase==='open' ? '공개 준비 중' : submitted ? '확정 완료' : '선택 마감';
-    if (enabled) tip.textContent = warning ? '이번에도 확정하지 않으면 기권패예요!' : ready ? '확정하면 바꿀 수 없어요.' : basketIndex >= 0 ? '당근 카드 한 장을 골라요.'
+    if (!enabled) return;
+    if (urgent) {
+      const action = ready ? '넣기 버튼을 눌러요.' : basketIndex >= 0 ? '카드를 골라요.'
+        : cardIndex >= 0 ? '바구니를 골라요.' : '바구니와 카드를 골라요.';
+      tip.textContent = action + (warning ? ' 또 놓치면 기권패예요!' : ' 늦으면 자동 선택돼요.');
+      return;
+    }
+    tip.textContent = warning ? '이번에도 확정하지 않으면 기권패예요!' : ready ? '확정하면 바꿀 수 없어요.' : basketIndex >= 0 ? '당근 카드 한 장을 골라요.'
       : cardIndex >= 0 ? '당근을 담을 바구니를 골라요.' : '바구니와 카드를 골라요. 13개를 넘으면 펑!';
   }
   bins.forEach((b,i) => b.onclick = () => { if (enabled) { basketIndex = i; choice(); } });
@@ -182,7 +190,10 @@ export function createCarrotUI({root, me, players, submit, leave, exile}) {
     const {state,gone,quits} = frame;
     const last = frame.phase==='show' ? state.last : null;
     const nextRound = last ? last.round : state.round;
-    if (round!==nextRound || phase!==frame.phase || locked!==frame.locked || goneCount!==gone.size) {
+    const sec = Math.max(0,Math.ceil(frame.seconds));
+    const low = frame.phase==='pick' && !frame.locked && sec<=10;
+    if (round!==nextRound || phase!==frame.phase || locked!==frame.locked || goneCount!==gone.size || urgent!==low) {
+      urgent = low;
       const redraw = round!==nextRound || phase!==frame.phase || goneCount!==gone.size;
       goneCount = gone.size;
       if (round!==nextRound || last) { basketIndex = cardIndex = -1; submitted = false; }
@@ -211,12 +222,12 @@ export function createCarrotUI({root, me, players, submit, leave, exile}) {
         tick = count = null;
       }
     }
-    const sec = Math.max(0,Math.ceil(frame.seconds));
-    if (tick!==sec || clock.classList.contains('cg-low')!==(enabled && sec<=5)) {
+    const alert = enabled && urgent;
+    if (tick!==sec || clock.classList.contains('cg-low')!==alert) {
       tick = sec;
-      clock.classList.toggle('cg-low',enabled && sec<=5);
-      clock.firstElementChild.textContent = phase==='pick' ? `${enabled && sec<=5?'서둘러요! ':''}${sec}초` : last ? '공개' : '대기';
-      clock.querySelector('i').style.width = `${phase==='pick' ? Math.min(100,sec*100/15) : 100}%`;
+      clock.classList.toggle('cg-low',alert);
+      clock.firstElementChild.textContent = phase==='pick' ? `${alert?'서둘러요! ':''}${sec}초` : last ? '공개' : '대기';
+      clock.querySelector('i').style.width = `${phase==='pick' ? Math.min(100,sec*100/PICK_SECONDS) : 100}%`;
     }
     if (count!==frame.count) {
       count = frame.count;

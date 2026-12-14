@@ -20,45 +20,83 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
   const text = matching.join(' ');
   assert.match(text, /시작 전.*카운트다운.*승패는 없어요/);
   assert.match(text, /Esc.*계속하기.*기권 확정.*패배.*다른 탭.*시간은 흘러요/);
-  assert.match(text, /둘 다 안 내거나.*먼저 기권.*승자도 보상도 없어요/);
-  assert.match(text, /연결이 끊기면 최대 15초.*승패 없이/);
-  assert.match(text, /전체 시간.*점수로 이긴 판도 포함.*기권, 행동 시간 초과.*제외/);
+  assert.match(text, /마지막 10초.*글로.*모두 확정하면.*기다리지 않아요/);
+  assert.match(text, /둘 다 자리를 비워.*먼저 기권.*승자도 보상도 없어요/);
+  assert.match(text, /연결이 끊기면 기권으로 보지 않고 최대 15초.*승패 없이/);
+  assert.match(text, /전체 시간.*점수로 이긴 판도 포함.*시간 초과로 자동 진행.*기권, 방치패, 개인 시간패.*제외/);
   for (const id of ['omok','point','rps','gugu','memory']) {
-    assert.match(outcome(games[id]), /기권을 확정.*시간을 넘기면.*상대가 이겨요.*왕관과 성장.*초기화.*학교 순위에는 반영하지 않아요/);
+    assert.match(outcome(games[id]), /차례를 한 번 놓쳐도 왕관과 성장은 그대로.*기권을 확정.*방치.*초기화.*총시간.*자동 진행.*학교 순위에 반영하지 않아요/);
   }
 });
 
-test('omok and point omok separate action limits from each player’s time bank', () => {
-  const omok = rulesFor('omok'), point = rulesFor('point');
-  assert.match(omok, /한 수 60초, 각자 총 3분.*내 차례에만.*하나라도 다 쓰면 져요/);
-  assert.doesNotMatch(omok, /20초/);
-  assert.match(point, /A 선택 15초.*B 선택 15초.*동시 배분 25초.*각자 총 4분/);
-  assert.match(point, /확정한 뒤.*기다릴 때는 줄지 않아요.*자동 선택 없이 져요.*둘 다.*승자가 없어요/);
-  assert.doesNotMatch(point, /90초/);
+test('game rules and examples only mention their current timers', () => {
+  const limits = {
+    omok:['60초','5분'], point:['30초','45초','6분'], rps:['15초'],
+    gugu:['150초','30초'], memory:['25초','5분'], carrot:['1초','3초','5분','25초'], magic:['8분']
+  };
+  for (const [id, expected] of Object.entries(limits)) {
+    const game = games[id];
+    const text = [game.goal, rulesFor(id), ...game.demo.flat(), game.tip, outcome(game)].join(' ');
+    assert.deepEqual(new Set(text.match(/\d+(?:분|초)/g)), new Set(expected), id);
+  }
 });
 
-test('rock paper scissors has an eight-second deadline and counts ties toward seven rounds', () => {
+test('omok skips a move without placing a stone; only the personal bank ends play immediately', () => {
+  const rules = rulesFor('omok');
+  assert.match(rules, /한 수 60초, 각자 총 5분.*내 차례에만.*돌을 놓지 않고.*넘겨요.*총시간을 다 쓰면 바로 져요/);
+  assert.match(rules, /돌을 두면 놓친 횟수는 0/);
+  const [before, skipped, win] = games.omok.demo;
+  assert.equal(skipped[1], before[1]);
+  assert.match(skipped[2], /흑돌이 또/);
+  assert.match(win[1], /흑돌 5개/);
+});
+
+test('omok and memory count only consecutive missed turns of the same player', () => {
+  for (const id of ['omok','memory']) {
+    assert.match(rulesFor(id), /친구 차례는 빼고 내 차례를 두 번 연속 놓치면 져요.*둘이 연달아 한 차례씩 아무것도 하지 않으면 승패 없이/);
+  }
+});
+
+test('point omok explains automatic picks, carryover, the time bank and whole-round inactivity', () => {
+  const point = rulesFor('point');
+  assert.match(point, /A 선택 30초.*B 선택 30초.*미리 고른 칸.*없으면 판 한가운데에 가장 가까운 빈칸/);
+  assert.match(point, /동시 배분 45초.*세 칸 모두에 1점 이상.*그대로.*맞지 않으면 1·1·1점/);
+  assert.match(point, /각자 총 6분.*확정한 뒤.*기다릴 때는 줄지 않아요.*총시간을 다 쓰면 바로 져요/);
+  assert.match(point, /자리도 배분도 직접 확정하지 않은 라운드가 두 번 연속이면 져요.*첫 라운드에 둘 다.*자동으로 나누지 않고 승패 없이/);
+  assert.match(point, /남은 점수의 절반.*1·1·1점.*7점이 남아요.*13점/);
+});
+
+test('rock paper scissors awards just one round, retries mutual silence and counts ties toward seven rounds', () => {
   const rules = rulesFor('rps');
-  assert.match(rules, /매판 8초.*한 명만 내면.*대결 전체.*둘 다 안 내면 승자 없이/);
+  assert.match(rules, /매판 15초.*한 명만 내면.*이번 판 1승만.*둘 다 안 냈다면.*같은 판을 다시.*둘 다 두 번 연속.*승패 없이/);
+  assert.match(games.rps.demo[0][1], /0 : 1/);
+  assert.match(games.rps.demo.at(-1)[2], /1 대 1/);
   assert.match(rules, /먼저 2승.*비긴 판도 7판에 포함.*더 많이 이긴.*승수가 같으면 무승부/);
 });
 
-test('multiplication requires a solo correct answer and actual submissions in duels', () => {
+test('multiplication separates solo records and offers help instead of an inactivity loss', () => {
   const rules = rulesFor('gugu');
-  assert.match(rules, /혼자 하기.*100초.*목숨이 남고 정답이 1개 이상.*0개면.*성장하지 않아요/);
-  assert.match(rules, /함께 하기.*25초 동안 답을 제출하지 않으면 져요.*숫자만.*정답이든 오답이든.*다시 25초/);
-  assert.match(rules, /목숨을 다 쓰고 기다릴 때.*제출할 필요가 없어요.*동점이면 비겨요.*최종 점수를 넘으면 바로 이겨요/);
+  assert.match(rules, /혼자 하기.*150초.*목숨이 남고 정답이 1개 이상.*0개면.*성장하지 않아요.*최고 기록.*따로 저장/);
+  assert.match(rules, /함께 하기.*30초 동안 답을 제출하지 않으면 풀이 안내만.*지지 않고 친구도 계속/);
+  assert.match(rules, /150초 동안 점수 대결.*둘 다 목숨을 다 쓰면.*동점이면 비겨요.*한 명만 목숨을 다 썼다면.*점수를 넘으면 바로 이겨요/);
+});
+
+test('hidden magic square allows another try after eight minutes', () => {
+  assert.match(rulesFor('magic'), /8분 안에 완성/);
+  assert.match(outcome(games.magic), /실패해도 벌 없이 다시 도전/);
 });
 
 test('memory explains shared turns and keeps solo records separate from duel results', () => {
   const game = games.memory, rules = game.rules.flat().join(' ');
   assert.equal(game.players, '혼자 · 2인');
-  assert.match(rules, /8쌍.*전체 시간은 3분/);
-  assert.match(rules, /혼자 하기.*3분 안에 8쌍을 모두 찾은 판.*시도.*최고 기록.*다시 도전/);
+  assert.match(rules, /8쌍.*전체 시간은 5분/);
+  assert.match(rules, /혼자 하기.*5분 안에 8쌍을 모두 찾은 판.*시도.*최고 기록.*기록을 바꾸지 않고 다시 도전/);
   assert.match(rules, /함께 하기.*같은 4×4.*두 장을 둘 다/);
-  assert.match(rules, /두 장 합쳐 12초.*첫 장.*시간이 늘지 않아요.*두 번째 카드.*져요/);
-  assert.match(rules, /맞히면 1점.*내 차례가 계속.*다시 12초.*틀리면.*친구 차례/);
-  assert.match(rules, /8쌍을 모두 찾거나 3분이 지나면.*더 많은 짝.*이겨요.*동점이면 무승부.*남아요/);
+  assert.match(rules, /두 장 합쳐 25초.*첫 장.*시간이 늘지 않아요/);
+  assert.match(rules, /맞히면 1점.*내 차례가 계속.*다시 25초.*틀리면.*친구 차례/);
+  assert.match(rules, /한 장만 열었다면 다시 덮고.*한 장도 안 열었다면 바로 넘겨요.*점수는 그대로.*친구가 새로 25초.*두 장을 다 골라야 놓친 횟수가 0/);
+  assert.match(rules, /8쌍을 모두 찾거나 5분이 지나면.*더 많은 짝.*이겨요.*동점이면 무승부.*남아요/);
+  assert.match(game.demo.map(([title,,caption])=>title+caption).join(' '), /한 장만 열고 25초.*다시 덮여요.*친구는 1점.*다시 25초.*다시 내 차례/);
   assert.match(outcome(game), /혼자.*브라우저.*함께.*기록을 바꾸지 않아요/);
   assert.ok(outcome(game).includes(outcome(games.omok)));
   assert.match(outcome(game), /학교 순위도 다른 대결/);
@@ -101,14 +139,14 @@ test('carrot replay reveals five cards together and only clears the overloaded b
 
 test('carrot covers timeout, refill, elimination, draws and rank eligibility', () => {
   const game = games.carrot, rules = game.rules.map(([title,text])=>title+' '+text).join(' ');
-  assert.match(rules, /1, 1, 2, 2, 3, 3.*다시 받아.*15초.*동시에.*A·B·C.*자동/);
-  assert.match(rules, /모두 확정하면 바로 공개.*자동.*경고.*2회 연속.*기권패/);
+  assert.match(rules, /1, 1, 2, 2, 3, 3.*다시 받아.*25초.*동시에.*A·B·C.*자동/);
+  assert.match(rules, /모두 확정하면 바로 공개.*가장 작은 카드.*가장 가벼운 바구니.*자동.*경고.*2회 연속.*기권패/);
   assert.match(rules, /기권한 사람만 바로 지고.*꼴찌여도 지지 않아요.*한 명만 남으면.*모두 기권하면 승자가 없어요.*관전.*기권이 아니에요/);
   assert.match(outcome(game), /연결이 끊겨 혼자 남으면 승리 보상이 없어요/);
   assert.match(rules, /13은 안전.*모두 하트.*터진 바구니만 0.*하트 3개.*관전.*12라운드.*1명 이하/);
   assert.match(outcome(game), /공동 1등.*무승부.*단독 1등.*올라.*단독 꼴찌.*내려/);
   assert.match(outcome(game), /먼저 탈락.*하트가 가장 적은.*공동 꼴찌.*그대로/);
-  assert.match(outcome(game), /다른 학교.*한 명 이상.*공개.*1승.*중도 이탈.*학교 순위에 반영하지 않/);
+  assert.match(outcome(game), /다른 학교.*한 명 이상.*공개.*1승.*시간 초과로 자동 선택.*중도 이탈.*학교 순위에 반영하지 않/);
 });
 
 test('point example reveals A, B and C in order and matches the narrated winner', () => {

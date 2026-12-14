@@ -1,6 +1,6 @@
 export const animals = ['토끼','여우','판다','개구리','병아리','고양이','코알라','사자'];
 
-export const MEMORY_MS = 180_000;
+export const MEMORY_MS = 300_000;
 export function memoryTime(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}`;

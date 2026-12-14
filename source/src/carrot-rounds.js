@@ -3,7 +3,8 @@ import {newGame,autoMove,validMove,resolveRound,departures} from './carrot-game.
 const lengthOK = (n,max) => Number.isInteger(n) && n>=0 && n<=max;
 const seats = (list,ids) => Array.isArray(list) && list.length<=ids.length &&
   new Set(list).size===list.length && list.every(id=>ids.includes(id));
-const duration = {pick:15000,open:3000,show:4200};
+export const PICK_SECONDS = 25;
+const duration = {pick:PICK_SECONDS*1000,open:3000,show:4200};
 const GRACE=1000, DISCONNECT=8000;
 
 // 공개 기록만 다시 계산한다. 네트워크에서 체력·순위·승패를 받지 않는다.
@@ -160,7 +161,7 @@ export class Rounds {
     if (!this.state.result && active.length<=1) this.resolve(t,[]);
     if (this.phase==='pick') {
       this.count=this.ready.size;
-      // 이미 확정된 신호의 전송 지연만 허용한다. 새 입력은 15초에 닫힌다.
+      // 이미 확정된 신호의 전송 지연만 허용한다. 제한 시간이 끝나면 새 입력은 받지 않는다.
       const ready=active.every(p=>this.ready.has(p.id));
       const silent=active.some(p=>p.id!==this.me && !this.ready.has(p.id) && this.peer.get(p.id).seen<this.due-2000);
       if (ready || (t>=this.due+GRACE && !silent)) this.start('open',t);
