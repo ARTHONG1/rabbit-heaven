@@ -8,6 +8,8 @@ for (const role of ['host','member']) for (let cap=3;cap<=8;cap++) {
     kinds.push(key);
   }
 }
+// 기존 게임과 모집 인원 번호를 유지한다.
+kinds.push('chess');
 export function packNick(nick, kind) {
   return nick + Math.max(0,kinds.indexOf(kind)) * 10000000;
 }

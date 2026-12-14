@@ -30,6 +30,29 @@ const ART = {
     <path d="M22 13H78Q77 60 50 62Q23 60 22 13M31 77H69L76 88H24Z" fill="#ffda75"/>
     <path d="M50 20L55 30 66 32 58 40 60 51 50 46 40 51 42 40 34 32 45 30Z" stroke-width="2.5"/>`,
 };
+// 메뉴와 도감에 동시에 놓아도 참조가 겹치지 않도록 id 없이 명암을 쌓는다.
+export function chessBadge() {
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false" fill="#fff9ea" stroke="#201b3e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 84L17 57H83L96 84V90Q96 95 91 95H9Q4 95 4 90Z" fill="#ac6140"/>
+    <path d="M4 83L16 56Q17 53 21 53H79Q83 53 84 56L96 83Q98 88 92 88H8Q2 88 4 83Z" fill="#ffcf72"/>
+    <path d="M10 84L20 57H80L90 84Z" stroke="none"/>
+    <path d="M20 57H35L33.5 65H17ZM50 57H65L66.5 65H50ZM33.5 65H50V74H32ZM66.5 65H83L86 74H68ZM14 74H32L30 84H10ZM50 74H68L70 84H50Z" fill="#2c2a43" stroke="none"/>
+    <ellipse cx="55" cy="76" rx="31" ry="6" fill="#1a1539" opacity=".52" stroke="none"/>
+    <path d="M40 16L35 6Q45 7 50 15M47 14Q66 12 76 34L70 32Q78 40 79 51L73 48L76 61H62Z" fill="#a19cb7"/>
+    <path d="M32 63C33 51 47 47 47 36L33 44Q28 51 22 47L17 42Q15 39 19 34L30 21Q32 14 42 13L46 5Q51 9 52 16C68 24 71 44 70 63Q51 69 32 63Z"/>
+    <path d="M19 42Q25 44 30 39L44 31Q51 26 54 32C59 43 42 48 40 60L34 61C36 52 49 46 49 33L32 43Q27 50 23 46Z" fill="#d0c9d4" stroke="none"/>
+    <path d="M52 18Q65 35 60 49L50 61L68 62Q71 31 52 18Z" fill="#b0aac2" stroke="none"/>
+    <path d="M47 36Q53 35 52 29M22 38L24 37M33 24L38 22" fill="none" stroke-width="2.5"/>
+    <circle cx="36" cy="25" r="2.1" fill="#201b3e" stroke="none"/>
+    <path d="M30 29L35 19L42 17M41 55Q44 50 49 47" stroke="white" fill="none"/>
+    <path d="M31 63H71L77 72Q80 80 51 80T25 72Z" fill="#aaa5be"/>
+    <path d="M32 65Q52 70 70 65L73 71Q53 78 28 72Z" stroke="none"/>
+    <path d="M55 67L68 65L72 71L59 74Z" fill="#cbc3d0" stroke="none"/>
+    <path d="M31 58Q51 62 71 58Q76 61 71 65Q51 69 31 65Q26 61 31 58Z" stroke-width="2.6"/>
+    <path d="M15 9L18 16L24 19L18 21L15 28L12 21L6 19L12 16ZM84 22L86 27L91 29L86 31L84 36L82 31L77 29L82 27Z" fill="#ffeb96" stroke-width="2"/>
+  </svg>`;
+}
+
 export const HANDS = ['rock', 'scissors', 'paper'];
 export function art(key) {
   const cuff = { rock: '#ff937f', scissors: '#80f4d1', paper: '#ffda75' }[key];

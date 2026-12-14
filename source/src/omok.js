@@ -1,13 +1,15 @@
 import { nearby, InviteLimit, INVITE_MS } from './invite.js';
 import { initCarrot } from './carrot.js';
 import { carrotBadge } from './carrot-art.js';
-import { art, HANDS } from './game-art.js';
+import { ChessGame, RECOVERY } from './chess-game.js';
+import { openChess } from './chess-ui.js';
+import { art, HANDS, chessBadge } from './game-art.js';
 import { memoryBadge } from './memory-art.js';
 import { Search, available, groups } from './match.js';
 import { createMemoryDuel } from './memory-duel.js';
 import { notify } from './game-ui.js';
 // 마지막 차례의 번호와 입력을 주기적으로 다시 보내 유실을 복구한다.
-import { P, CAM, clearInput } from './player.js';
+import { P, CAM, LOOK, clearInput } from './player.js';
 import { REMOTE, NET, sendDirect, onDirect, netOnline } from './net.js';
 import { NICK, nickText } from './names.js';
 import { CUR } from './realm.js';
@@ -17,11 +19,11 @@ import { guguBattle, stopGuguBattle } from './gugu.js';
 import { GRACE, OmokGame, seconds, mmss, rpsHand, rpsResult } from './duel-clock.js';
 import { PointGame, SIZE as N } from './point-game.js';
 import { pointCSS, pointClock, pointPanel, drawPoints } from './point-ui.js';
-const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13' };
-const RULES = { omok: '한 수 1분 · 각 5분', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초 · 각 6분', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회' };
+const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스' };
+const RULES = { omok: '한 수 1분 · 각 5분', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초 · 각 6분', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 각 8분 · 한 수 최대 90초' };
 const VERSION = 3, HAND_MS = 15000;
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
-const GONE_SEC = 15;
+const version = kind => kind === 'chess' ? 4 : VERSION;
 const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
 let receiving = true; // 예전 OFF 저장값과 무관하게 접속할 때마다 켠다.
@@ -36,7 +38,7 @@ const CSS = `
 #ok .card{--gold:#ffda75;--mint:#80f4d1;--ink:#201b3e;--gap:clamp(12px,2.2vmin,22px);
   display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);align-items:center;text-align:center;
   color:#fff9ec;word-break:keep-all;overflow-wrap:anywhere;font-weight:700;line-height:1.4}
-#ok #ok-c[hidden],#ok .card :is(#ok-b,#ok-p,#ok-extra):empty{display:none}
+#ok .card[hidden],#ok #ok-c[hidden],#ok .card :is(#ok-b,#ok-p,#ok-extra):empty{display:none}
 #ok header{display:grid;gap:6px;justify-items:center}
 #ok .tag{font-size:clamp(15px,2.4vmin,19px);font-weight:850;color:var(--mint);letter-spacing:.025em}
 #ok .tag:not(.match)::before,#ok .tag:not(.match)::after{content:'✦';color:var(--gold);margin:0 .6em}
@@ -62,12 +64,15 @@ const CSS = `
 #ok .tile svg{width:min(92%,clamp(72px,16vmin,138px))}
 #ok .tile:disabled{cursor:default}
 #ok .tile:disabled:not(.selected){filter:saturate(.3);opacity:.58}
-#ok .card .solos{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin-bottom:3px}
-#ok .card .solos button{display:flex;justify-content:center;align-items:center;gap:6px}
+#ok .card .solos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%;margin-bottom:3px}
+#ok .card .solos button:not(.tile){display:flex;justify-content:center;align-items:center;gap:6px;padding:9px 4px;font-size:clamp(15px,2vw,20px)}
+#ok .card .solos .chess{background:#bcf1ed;color:#143539;border:2px solid #eefffe;box-shadow:0 5px #3e9397,0 7px #201b3e}
+#ok .card .solos span{display:grid;gap:2px}
+#ok .card .solos small{font-size:12px;font-weight:700}
 #ok .card .solos svg{width:clamp(28px,5vmin,42px);flex:none}
 #ok .card .solos .memory{background:#ffcfac;color:var(--ink);border:2px solid #ffecd4;box-shadow:0 5px #c16d83,0 7px #201b3e}
-@media(max-width:475px){#ok .solos span{display:grid;gap:2px}#ok .solos small{font-size:12px}}
-@media(max-height:430px) and (min-width:560px){#ok .card .solos{width:auto;flex:1}#ok .card .solos svg{display:none}}
+@media(max-width:520px){#ok .card .solos button:not(.tile){flex-direction:column;gap:2px}#ok .card .solos{gap:6px}}
+@media(max-height:430px) and (min-width:750px){#ok .card .solos{width:auto;flex:1}#ok .card .solos svg{display:none}}
 #ok .card .tile.selected{outline:3px solid var(--mint);outline-offset:3px}
 #ok .card :is(button,canvas):focus-visible{outline:3px solid white;outline-offset:5px}
 @media (hover:hover) and (prefers-reduced-motion:no-preference){
@@ -127,21 +132,18 @@ const CSS = `
 #ok #inbox::after{content:'OFF';padding:5px 8px;border-radius:14px;color:#fff;background:#645981;font-size:12px}
 #ok #inbox[aria-checked=true]::after{content:'ON';background:var(--mint);color:var(--ink)}
 #ok .card:not([data-mode=pick]) #inbox,#ok .card #inbox[hidden],#ok .games .tile em:empty{display:none}
-#ok .card[data-mode=pick] .direct{grid-template-columns:repeat(5,minmax(0,1fr))}
-@media(max-width:700px) and (min-height:481px), (max-width:559px){
- #ok .card[data-mode=pick] .direct{grid-template-columns:repeat(6,minmax(0,1fr))}
- #ok .direct .tile:nth-child(4){grid-column:2/span 2}
-}
+#ok .choices.games.direct{grid-template-columns:repeat(6,minmax(0,1fr))}
 @media(max-width:540px),(max-height:500px){
  #ok .card #inbox{font-size:12px;min-height:32px;gap:5px;padding:3px 4px 3px 8px}
  #ok .card #inbox::after{font-size:11px;padding:4px 6px}
  #ok header:has(#inbox:not([hidden])) .tag{justify-self:start;line-height:32px}
 }
-#ok .card[data-mode=pick]{width:min(96vw,980px);padding:clamp(12px,3vmin,30px)}
-#ok .choices.games{grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(6px,1.4vw,14px)}
+#ok .card[data-mode=pick]{width:min(96vw,1110px);padding:clamp(12px,3vmin,30px)}
+#ok .choices.games{grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(6px,1.1vw,14px)}
 #ok .games .tile{font-size:clamp(15px,2.35vw,22px);padding:clamp(6px,1.6vh,16px) 1px}
 #ok .games .tile:nth-child(4){--tile:#cab6ff;--base:#8860c7}
-#ok .games .tile:nth-child(6){--tile:#ffce83;--base:#c77a3d}
+#ok .games .tile[data-kind=carrot]{--tile:#ffce83;--base:#c77a3d}
+#ok .games .tile[data-kind=chess]{--tile:#bcf1ed;--base:#3e9397}
 #ok .games .tile:nth-child(5){--tile:#ffbad9;--base:#c66c97}
 #ok .games .tile svg{width:min(80%,14vh,105px)}
 #ok .games .tile small{font-size:clamp(12px,1.65vw,15px)}
@@ -150,16 +152,26 @@ const CSS = `
 #play-ui #context:has(#ok-invite.group){flex-direction:column}
 #play-ui #ok-near{align-items:center;justify-content:center;gap:6px;background:#201942ed;border:1px solid #86eed6;border-radius:24px;padding:4px 5px 4px 13px;color:#fff;max-width:96vw;word-break:keep-all;font-weight:850}
 #play-ui #context #ok-near button{flex:none;padding:.36em .65em;font-size:1em;min-width:38px;min-height:38px}
-@media(max-width:700px) and (min-height:481px), (max-width:559px){
+@media(max-width:890px) and (min-height:481px), (max-width:720px){
  #ok .choices.games{grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 6px}
  #ok .games .tile{grid-column:span 2;padding:6px 1px;gap:2px;font-size:clamp(14px,4vw,18px)}
  #ok .games .tile svg{width:min(10vh,68px)}
  #ok .games .tile small{display:none}
- #ok .card .solos button:not(.tile){padding:7px 3px;font-size:16px}
+ #ok .card .solos button:not(.tile){padding:7px 2px;font-size:clamp(13px,4vw,16px)}
+ #ok .games:not(.direct) .tile[data-kind=chess]{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:clamp(4px,2vw,16px);padding:4px}
+ #ok .games:not(.direct) .tile[data-kind=chess] svg{width:clamp(32px,6vh,52px)}
+ #ok .games:not(.direct) .tile[data-kind=chess] small{display:block;max-width:11em;font-size:12px}
  #ok [data-mode=pick] #ok-p{font-size:14px}
  #play-ui #ok-near{font-size:13px}
 }
 @media(max-height:480px){#ok .games .tile small{display:none}#ok .games .tile svg{width:11vh}}
+@media(max-height:620px){#ok .card[data-mode=pick]{padding:10px;gap:6px}#ok [data-mode=pick] #ok-b{gap:10px}#ok .card .solos svg{display:none}}
+@media(max-height:480px) and (min-width:520px){
+ #ok .choices.games:not(.direct){grid-template-columns:repeat(7,minmax(0,1fr))}
+ #ok .games .tile,#ok .games:not(.direct) .tile[data-kind=chess]{grid-column:auto;display:grid;font-size:clamp(13px,2.2vw,17px);gap:2px}
+ #ok .games:not(.direct) .tile[data-kind=chess] small{display:none}
+ #ok .games .tile em{font-size:12px;padding:2px 4px}
+}
 `;
 
 function ui() {
@@ -211,7 +223,7 @@ function button(title, fn, style = '', parent = el.b) {
   b.type = 'button'; b.className = style; b.textContent = title; b.onclick = fn;
   parent.appendChild(b); return b;
 }
-const iconFor = key => key === 'carrot' ? carrotBadge : key === 'memory' ? memoryBadge : art(key === 'rps' ? 'scissors' : key);
+const iconFor = key => key === 'chess' ? chessBadge() : key === 'carrot' ? carrotBadge : key === 'memory' ? memoryBadge : art(key === 'rps' ? 'scissors' : key);
 function choices(hands) {
   const row = document.createElement('div'); row.className = hands ? 'choices' : 'choices games'; el.b.appendChild(row);
   const direct = !hands && S.op !== undefined;
@@ -221,6 +233,7 @@ function choices(hands) {
     const title = hands ? RPS[i] : KINDS[key];
     const b = button(title, () => hands ? hand(i) : pick(key), 'tile', row);
     b.setAttribute('aria-label', title);
+    if (key === 'chess') b.title = RULES.chess;
     if (!hands) b.dataset.kind = key;
     b.innerHTML = iconFor(key) + `<span>${title}</span>` + (hands ? '' : `<small>${RULES[key]}</small><em></em>`);
     if (hands && S.myHand >= 0) { b.disabled = true; b.classList.toggle('selected', S.myHand === i); }
@@ -256,7 +269,7 @@ function updateCounts(t) {
     const count = b.querySelector('em'), text = group ? `모집 ${n}팀` : `대기 ${n}명`;
     if (count.textContent !== text) {
       count.textContent = text; count.classList.toggle('busy', n > 0);
-      b.setAttribute('aria-description',text);
+      b.setAttribute('aria-description',`${RULES[b.dataset.kind]} · ${text}`);
     }
     if (b.disabled !== solo) b.disabled = solo;
   }
@@ -264,6 +277,7 @@ function updateCounts(t) {
 export function duelGuide() {
   if (!S && carrot?.active) return carrot.guide;
   if (!S || S.phase === 'pick') return '';
+  if (S.phase === 'practice') return 'chess';
   return S.phase === 'play' && S.kind !== 'gugu' ? S.kind : 'busy';
 }
 function openGames() {
@@ -413,7 +427,7 @@ function updateSearch(t) {
   const active = canSearch(t);
   NET.wait = active ? search.kind : '';
   el.near.style.display = !S && !blocked() ? 'flex' : 'none';
-  const text = `${KINDS[search.kind]} · ${active ? '친구 찾는 중…' : '연결 중…'}`;
+  const text = `${KINDS[search.kind]}${search.kind === 'chess' ? ' · 각 8분 · 한 수 90초' : ''} · ${active ? '친구 찾는 중…' : '연결 중…'}`;
   if (el.status.textContent !== text) el.status.textContent = text;
   if (!active || search.channel !== NET.channel) {
     search.reset(); search.channel = NET.channel;
@@ -471,7 +485,7 @@ function signal() {
   const {op,kind,channel,g,rank,done,confirmed} = S;
   if (!confirmed) return sendDirect(op,{t:S.direct?'accept':'paired',g,kind,channel});
   const info = rank?.me ? {uid:rank.me, match:rank.match, mySchool:rank.mySchool, opSchool:rank.opSchool} : null;
-  sendDirect(op,{t:'ready',version:VERSION,g,done:!!done, ack:S.phase === 'play', ...info});
+  sendDirect(op,{t:'ready',version:version(kind),g,done:!!done, ack:S.phase === 'play', ...info});
 }
 function ready(m) {
   if (S.phase === 'play') {
@@ -479,7 +493,7 @@ function ready(m) {
     return;
   }
   if (S.phase !== 'count') return;
-  if (m.version!==VERSION) { close(); notify('게임 버전이 달라요. 두 사람 모두 새로고침해 주세요.'); return; }
+  if (m.version!==version(S.kind)) { close(); notify('게임 버전이 달라요. 두 사람 모두 새로고침해 주세요.'); return; }
   S.confirmed = true; NET.wait = '';
   const r = S.rank;
   if (r && !S.done && m.mySchool === r.opSchool && m.opSchool === r.mySchool &&
@@ -496,6 +510,7 @@ function ready(m) {
 function end(msg, title = '대결 종료') {
   if (!S || S.phase==='over') return;
   el.confirm.close();
+  closeChess();
   el.card.inert=false;
   if (S.kind==='gugu') stopGuguBattle();
   if (S.phase !== 'play') S.rank = null;
@@ -505,6 +520,8 @@ function end(msg, title = '대결 종료') {
 }
 function close(tell = true) {
   if (S?.phase === 'asked') inbox.rest(now());
+  if (S?.phase === 'practice') tell = false;
+  closeChess();
   if (tell && S && S.phase !== 'pick' && S.phase !== 'over') sendDirect(S.op, { t: 'quit', g: S.g });
   if (S?.phase === 'count') NET.wait = '';
   S?.memory?.destroy();
@@ -536,6 +553,11 @@ onDirect((m) => {
   if (!Number.isInteger(m.from) || !Number.isInteger(m.g)) return;
   if (m.t === 'ask' || m.t === 'accept' || m.t === 'join-ok') return invitation(m);
   if (m.t === 'pair' || m.t === 'paired') return pair(m);
+  // 결과를 닫아도 유실된 마지막 수신 확인은 짧게 복구한다. 확인끼리 왕복하지 않는다.
+  if (m.t === 'chess' && chessReceipt?.g === m.g && chessReceipt.op === m.from && now() < chessReceipt.until) {
+    if (!m.data?.ack && m.data?.key === chessReceipt.game.key) sendChess(chessReceipt,now());
+    return;
+  }
   if (receipt && receipt.g===m.g && receipt.op===m.from && now()<receipt.until) {
     if (m.t==='resign') sendDirect(m.from,{t:'ackResign',g:m.g});
     return;
@@ -545,7 +567,13 @@ onDirect((m) => {
     if (m.t === 'quit' || (m.t === 'unavailable' && S.phase === 'asking')) dismiss(false);
     return;
   }
-  if (S.phase === 'play' && now() - S.seen > GONE_SEC * 1000) return disconnect();
+  if (S.phase === 'play' && now() - S.seen > RECOVERY) return disconnect();
+  if (S.phase === 'play' && S.chess) {
+    if (m.t === 'ready') return ready(m);
+    if (m.t === 'quit') return end('연결이 끊겨 승패 없이 종료했어요.');
+    if (m.t === 'chess' && netOnline()) receiveChess(m.data,now());
+    return;
+  }
   S.seen = now();
   if (m.t === 'ready') return ready(m);
   if (m.t === 'quit') {
@@ -588,13 +616,20 @@ function confirmPoint() {
 // 기권은 취소·접속 종료와 다른 신호다. 결과창을 닫은 뒤에도 짧게 수신 확인한다.
 let receipt;
 function canResign() {
-  return S?.phase==='play' && !S.resigning && !S.memory?.settled;
+  return S?.phase==='play' && !S.resigning && !S.memory?.settled && !S.chess?.outcome;
 }
 function askResign() {
   if (canResign() && !el.confirm.open) el.confirm.showModal();
 }
 function resign() {
   if (!canResign()) { el.confirm.close(); return; }
+  if (S.chess) {
+    el.confirm.close();
+    const t = now();
+    if (t-S.seen > RECOVERY) return disconnect();
+    S.chess.resign(t);
+    return chessTick(t,true);
+  }
   S.resigning=lastHb=now();
   P.lock=true;
   sendDirect(S.op,{t:'resign',g:S.g});
@@ -633,8 +668,8 @@ function receivePoint(m) {
 // ── 승패 → 세계 이동 ──
 // 학교 순위에는 정상 승부만 보고한다. 기권·시간패는 개인 결과만 반영한다.
 function completed(win, extra) {
-  if (S.rank?.me && S.rank.op && netOnline() && now() - S.seen <= GONE_SEC * 1000) {
-    void reportWin({ ...S.rank, kind: S.kind, win });
+  if (S.rank?.me && S.rank.op && netOnline() && now() - S.seen <= RECOVERY) {
+    void reportWin({ ...S.rank, kind: S.kind, win, reason:S.chess?.outcome?.result });
   }
   result(win, extra);
 }
@@ -643,10 +678,95 @@ function result(win, extra = '') {
   S.won = win; S.eliminated = !win && CUR.W.NAME === 'exile';
   end([extra, fate(win)].filter(Boolean).join('\n'), win ? '이겼어요!' : '아쉽게 졌어요');
 }
+// ── 체스: 독립 화면을 띄우되 대결 잠금과 도감, 기권 확인은 그대로 쓴다. ──
+let chessReceipt;
+function practiceChess() {
+  S = {kind:'chess',phase:'practice'};
+  launchChess(S);
+}
+function launchChess(s) {
+  const solo = s.phase === 'practice';
+  clearInput(); show(true);
+  // 기존 메뉴의 Tab 순환은 grid일 때만 동작한다. 체스가 초점을 관리한다.
+  el.wrap.style.display = 'flex';
+  el.card.inert = true;
+  el.card.hidden = true;
+  if (!solo) s.chess = new ChessGame(s.me === 1 ? 'w' : 'b',now());
+  const onExit = () => {
+    if (S !== s || !s.screen) return;
+    if (solo) close(false);
+    else askResign();
+  };
+  const onMove = move => {
+    if (S !== s || s.phase !== 'play' || el.confirm.open || P.help) return;
+    const t = now();
+    if (t-s.seen > RECOVERY) return disconnect();
+    if (s.chess.move(move,t)) chessTick(t,true);
+  };
+  const opponent = solo ? null : REMOTE.find(r => r.id === s.op);
+  const looks = [LOOK, opponent?.look ?? (LOOK ^ 37)];
+  s.screen = openChess({solo,onExit,looks,onMove,side:s.chess?.side,position:s.chess?.position});
+  if (!solo) chessTick(now(),true);
+}
+function closeChess() {
+  if (!S?.screen) return;
+  const screen = S.screen;
+  S.screen = null;
+  screen.close(); clearInput();
+  el.card.hidden = el.card.inert = false;
+}
+function sendChess({op,g,game},t) {
+  sendDirect(op,{t:'chess',g,data:game.packet(t)});
+}
+function chessTick(t,force=false) {
+  const game = S.chess;
+  if (game.expire(t)) force = true;
+  if (game.outcome && !S.settling) {
+    S.settling = t;
+    el.confirm.close();
+  }
+  if (S.settling && t-S.settling > RECOVERY) return disconnect();
+  if (force || t-lastHb >= (game.outcome || !game.synced ? 350 : 2000)) {
+    lastHb = t;
+    if (netOnline()) sendChess({op:S.op,g:S.g,game},t);
+  }
+  if (force || t >= (S.paintAt ?? 0)) {
+    S.paintAt = t+100;
+    S.screen.update(game.view(t));
+  }
+}
+function receiveChess(data,t) {
+  const game = S.chess, before = game.position;
+  if (S.settling && t-S.settling > RECOVERY) return disconnect();
+  if (!game.receive(data,t)) return;
+  S.seen = t;
+  if (!game.confirmed) return chessTick(t,before !== game.position);
+  chessReceipt = {op:S.op,g:S.g,game,until:t+RECOVERY};
+  sendChess(chessReceipt,t);
+  el.confirm.close(); closeChess();
+  const {result:reason,winner} = game.outcome, won = winner === game.side;
+  if (reason === 'mate') return completed(won,won ? '체크메이트!' : '상대가 체크메이트했어요.');
+  if (reason === 'idle') return end('첫 수를 두기 전에 시간이 끝나 승패 없이 마쳤어요.');
+  if (reason === 'resign') {
+    if (!winner) return end('두 사람이 동시에 기권했어요.');
+    return result(won,won ? '상대가 기권했어요.' : '기권했어요.');
+  }
+  if (winner) return result(won,`${won?'상대가':'내가'} ${game.limit === game.bank[game.position.turn]?'총시간을':'한 수 90초를'} 다 썼어요.`);
+  const draws = {
+    stalemate:'체크는 아니지만 둘 수 있는 수가 없어요. 스테일메이트예요.',
+    material:'남은 말로는 어느 쪽도 체크메이트할 수 없어요.',
+    repetition:'같은 국면이 세 번 나왔어요.',
+    fifty:'서로 50수 동안 폰을 움직이거나 말을 잡지 않았어요.',
+    time:'시간이 끝났지만 시간이 남은 쪽이 체크메이트할 수 없어요.'
+  };
+  end(draws[reason],'비겼어요!');
+}
+
 // ── 종목 시작 ──
 function begin() {
   S.seen = now();
   cursor = (N * N - 1) / 2;
+  if (S.kind === 'chess') return launchChess(S);
   if (S.kind === 'gugu') {
     S.myScore = null; S.opScore = null;
     S.myPoints=S.opPoints=S.mySubmit=S.opSubmit=0;
@@ -800,7 +920,7 @@ function render() {
     choices(false);
     updateCounts(now());
     const solos = document.createElement('div'); solos.className = 'solos'; el.b.append(solos);
-    for (const [title, icon, style, launch] of [['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory]]) {
+    for (const [title, icon, style, launch] of [['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',practiceChess]]) {
       const b = button(title, () => { cancelSearch(); close(); launch(); }, style, solos);
       b.innerHTML = `${icon}<span><small>혼자 하기</small> ${title}</span>`;
     }
@@ -923,7 +1043,8 @@ function clockText(left, text, hint) {
   }
 }
 function playTick(t) {
-  if (t-S.seen>GONE_SEC*1000) return disconnect();
+  if (t-S.seen>RECOVERY) return disconnect();
+  if (S.chess) return chessTick(t);
   if (S.resigning) {
     if (t-S.resigning>GRACE) return result(false,'기권했어요.');
     if (t-lastHb>250) { lastHb=t; sendDirect(S.op,{t:'resign',g:S.g}); }
@@ -953,14 +1074,14 @@ function playTick(t) {
     if (game.loser) return timeout(game.loser);
     if (changed) { sendPoint(); render(); }
     pointClock(el,game,t);
-    if (t>game.deadline+GONE_SEC*1000) return disconnect();
+    if (t>game.deadline+RECOVERY) return disconnect();
   } else if (S.kind==='rps') {
     const left=seconds(S.until-t);
     clockText(left,`${S.myHand<0?'선택':'상대 대기'} ${left}초`,S.myHand<0 && '낼 손을 골라요!');
     if (t>=S.until+GRACE && netOnline() && t-S.seen<=5500) judgeRps(true);
   } else if (S.kind==='gugu') {
     // 풀이 속도는 상대를 막지 않는다. 전체 경기 종료 후 결과 동기화만 제한한다.
-    if (t>S.started+150000+GONE_SEC*1000) return disconnect();
+    if (t>S.started+150000+RECOVERY) return disconnect();
   } else if (S.memoryLoser) timeout(S.memoryLoser);
 }
 export function omokUpdate(t) {
@@ -973,7 +1094,7 @@ export function omokUpdate(t) {
   if (pending()) return inviteTick(t);
   if (search) updateSearch(t);
   if (S) {
-    if (S.rank && (!netOnline() || (S.phase === 'play' && t-S.seen > GONE_SEC*1000))) S.rank = null;
+    if (S.rank && (!netOnline() || (S.phase === 'play' && t-S.seen > RECOVERY))) S.rank = null;
     if (S.phase === 'count') return countdown(t);
     if (S.phase === 'play') playTick(now());
   }
@@ -986,7 +1107,10 @@ export function initOmok(solo, memory) {
   ui(); carrot = initCarrot(el,show,openGames); el.solo = solo; el.memory = memory;
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !e.ctrlKey) openGames();
-    if (e.code === 'Escape' && !e.defaultPrevented) escapeDuel();
+    if (e.code === 'Escape' && !e.defaultPrevented && !e.repeat && !el.confirm.open) {
+      if (S?.screen) { e.preventDefault(); e.stopImmediatePropagation(); }
+      escapeDuel();
+    }
   });
   addEventListener('resize', draw);
   document.addEventListener('visibilitychange', () => {
@@ -994,7 +1118,7 @@ export function initOmok(solo, memory) {
     if (search) updateSearch(now());
   });
   addEventListener('pagehide', () => {
-    if (pending()) close();
+    if (pending() || S?.phase === 'practice') close();
     if (carrot.active) carrot.stop();
     cancelSearch();
     if (!S || S.phase === 'pick' || S.phase === 'over') return;

@@ -1,3 +1,4 @@
+import { rabbitPaintGL } from './rabbit.js';
 // 모바일: 기본 프레임 버퍼에 직접 그린다. 정점/인스턴스 형식은 기존 빌더와 공유.
 import { lookAt, mul, perspectiveRZ } from './math.js';
 import { blockGL } from './shaders/block-light.js';
@@ -26,8 +27,7 @@ out vec3 world, norm, albedo;
 out vec2 local;
 flat out int mat;
 flat out float glow;
-const vec3 coats[8] = vec3[8](vec3(.8,.69,.55),vec3(.94,.92,.89),vec3(.36,.35,.345),
-  vec3(.44,.206,.092),vec3(.084,.063,.055),vec3(.74,.404,.153),vec3(.74,.504,.425),vec3(.31,.319,.39));
+${rabbitPaintGL}
 mat2 rotation(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
 void main(){
   vec3 p=pos, n=normal, c=data.rgb;
@@ -59,16 +59,13 @@ void main(){
     int look=seed<=-1024. ? bits>>17 : int(seed);
     if(mat==6 || (mat>=14 && mat<=16)){
       local=p.xy+p.z*vec2(.53,-.37);
-      vec3 base=coats[look&7]*(1.+vec3(.08,-.03,-.13)*c.b);
-      c=c.r*mix(base,mat==15 ? vec3(.92,.34,.28) : vec3(.94,.87,.76),c.g);
-    }else if(mat==10){
-      float h=float((look>>3)&7)*.125+.02;
-      c=c.r*(.08+.75*clamp(abs(fract(h+vec3(0.,.667,.333))*6.-3.)-1.,0.,1.));
-    }else if(mat==17){
+    }
+    if(mat==17){
       float blink=smoothstep(.002,.023,abs(fract((eye.w+float(look)*.671)*.197)-.5));
       p.y=mix(.045,p.y,blink);
-      c=vec3(.022,.01,.006);
-    }else if(mat<10){ c*=.89+.22*fract(seed*7.31); }
+    }
+    if(mat==6 || mat==10 || (mat>=14 && mat<=17)) c=rabbitPaint(mat,c,look);
+    else if(mat<10){ c*=.89+.22*fract(seed*7.31); }
     p*=scaleSeed.xyz; n/=scaleSeed.xyz;
     // player.js의 tilt: 로컬 X, Z 관절 뒤에 월드 Y 회전.
     if(seed<=-1024.){

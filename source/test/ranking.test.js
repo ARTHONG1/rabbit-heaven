@@ -25,3 +25,23 @@ test('on demand only, shared in-flight request, 5 minute cache, stale fallback a
   fetch.mock.mockImplementation(async()=>({ok:false}));now+=2;
   assert.equal((await loadRanking()).stale,true);await loadRanking();assert.equal(fetch.mock.callCount(),2);
 });
+test('chess accepts a confirmed inter-school ticket only once',async t=>{
+  const me='a'.repeat(28), op='b'.repeat(28);
+  setSchool(a,true);
+  const fetch=t.mock.method(globalThis,'fetch',async (_url,request)=>{
+    if(request.method==='PATCH') {
+      const ticket=JSON.parse(request.body)['tickets/'+op];
+      assert.equal(ticket.by,me); assert.equal(ticket.s,'s'+b); assert.equal(ticket.o,'s'+a);
+    }
+    return {ok:true,json:async()=>({localId:me,idToken:'test',refreshToken:'refresh',expiresIn:'3600'})};
+  });
+  assert.equal(await prepareRank(),me);
+  const match={match:crypto.randomUUID(),mySchool:a,opSchool:b,kind:'chess',op,me,win:false,reason:'mate'};
+  for (const reason of ['time','idle','resign','repetition',undefined]) {
+    assert.equal(await reportWin({...match,reason}),false);
+  }
+  assert.equal(await reportWin(match),true);
+  assert.equal(await reportWin(match),false);
+  assert.equal(fetch.mock.callCount(),2);
+  setSchool(0,false);
+});

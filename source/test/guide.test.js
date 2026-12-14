@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {games, matching, outcome} from '../src/guide-pages.js';
 import {carrotBadge} from '../src/carrot-art.js';
+import {chessBadge} from '../src/game-art.js';
 
-test('all five duels use automatic matching alongside direct invitations', () => {
+test('all six duels use automatic matching alongside direct invitations', () => {
   const duels = Object.keys(games).filter(id => games[id].players.includes('2인'));
-  assert.deepEqual(duels.sort(), ['gugu','memory','omok','point','rps']);
+  assert.deepEqual(duels.sort(), ['chess','gugu','memory','omok','point','rps']);
   const text = matching.join(' ');
   assert.match(text, /왕관.*연승.*1단계 오르고.*지면.*0단계.*비기면 연승이 유지.*크기와 이동 속도.*50%.*10단계면 6배.*금빛/);
   assert.match(text, /게임하기\(E\).*함께 하기.*대기 인원.*혼자 하기/);
@@ -31,7 +32,7 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
 
 test('game rules and examples only mention their current timers', () => {
   const limits = {
-    omok:['60초','5분'], point:['30초','45초','6분'], rps:['15초'],
+    chess:['90초','8분'], omok:['60초','5분'], point:['30초','45초','6분'], rps:['15초'],
     gugu:['150초','30초'], memory:['25초','5분'], carrot:['1초','3초','5분','25초'], magic:['8분']
   };
   for (const [id, expected] of Object.entries(limits)) {
@@ -103,7 +104,7 @@ test('memory explains shared turns and keeps solo records separate from duel res
 });
 
 test('each game has rules, illustrated steps and a result without loading a video', () => {
-  for (const id of ['omok','gugu','rps','point','memory','carrot','magic']) {
+  for (const id of Object.keys(games)) {
     const game = games[id];
     assert.ok(game.goal && game.tip && outcome(game));
     assert.ok(game.level >= 1 && game.level <= 5);
@@ -116,10 +117,39 @@ test('each game has rules, illustrated steps and a result without loading a vide
   }
 });
 
+test('chess practice and online play have distinct controls, clocks and outcomes', () => {
+  const game = games.chess, rules = rulesFor('chess');
+  assert.equal(game.players,'혼자 · 2인');
+  assert.match(matching.join(' '), /혼자 하기.*체스 연습/);
+  assert.match(rules, /백이 먼저.*8×8.*내 말을 누르고.*칸을 누르면/);
+  assert.match(rules, /한 수 90초, 각자 총 8분.*내 차례에만.*짧은 쪽.*차례를 넘기지 않아요/);
+  assert.match(rules, /첫 수.*무효.*둘 다 한 수 이상.*시간패.*체크메이트할 수 없다면 무승부/);
+  assert.match(rules, /혼자 하기.*체스 연습.*백과 흑을 번갈아.*미션 5개/);
+  assert.match(rules, /킹을 안전한 칸.*공격하는 말을 잡.*길을 막.*체크메이트/);
+  assert.match(rules, /캐슬링.*앙파상.*퀸·룩·비숍·나이트.*승격.*스테일메이트.*같은 국면.*3번.*50수/);
+  assert.match(outcome(game), /체스 연습.*영향을 주지 않아요.*기권과 시간패.*무승부와 무효.*체크메이트.*1승/);
+});
+
+test('chess uses self-contained vector art, six movement maps and a corner mate', () => {
+  const {art,rules,demo} = games.chess;
+  assert.equal(art,chessBadge());
+  assert.match(art, /^<svg viewBox="0 0 100 100" aria-hidden="true".*?>(.|\n)*<path/);
+  assert.doesNotMatch(art, /<text|\bid=|[♔-♟]/);
+  const diagrams = rules.map(([, ,pic])=>pic).join('');
+  assert.doesNotMatch(art+diagrams+demo.flat().join(''), /<image|<use|href=|https?:|undefined|NaN/);
+  const maps = [...diagrams.matchAll(/aria-label="백 (\S+)의 이동 범위">(.*?)<\/svg>/gs)];
+  assert.deepEqual(maps.map(([,name,board])=>[name,(board.match(/<circle /g)||[]).length]),
+    [['폰',4],['나이트',8],['룩',8],['비숍',8],['퀸',16],['킹',8]]);
+  assert.match(demo[0][1], /흑 킹 h8.*백 킹 f6.*백 퀸 g5/);
+  assert.match(demo[1][1], /g5에서 g7/);
+  assert.match(demo[2][1], /g7.*h8.*g8.*h7/);
+  assert.match(demo[2][2], /퀸을 잡을 수도 없어요.*백 승리/);
+});
+
 test('carrot recruitment is distinct from duel matching', () => {
   const game = games.carrot, rules = game.rules.map(([,text])=>text).join(' ');
   assert.equal(game.players,'3~8인');
-  assert.match(matching.join(' '), /2인 대결 5종.*3~8인.*무거운 13.*모집 시작.*모집 중인 게임 찾기.*방장.*5m.*1초.*5분.*3초/);
+  assert.match(matching.join(' '), /2인 대결 6종.*3~8인.*무거운 13.*모집 시작.*모집 중인 게임 찾기.*방장.*5m.*1초.*5분.*3초/);
   assert.match(rules, /기본 5명.*모집 시작.*모집 중인 게임 찾기.*5m.*1초/);
   assert.match(rules, /내보낼 수 없.*방장이 나가면.*방장을 맡/);
   assert.equal(game.art,carrotBadge);

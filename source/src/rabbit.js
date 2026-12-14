@@ -9,6 +9,23 @@ const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b
 // 털의 정점값은 (밝기, 밝은 속털 비율, 따뜻한 색조). 부위별로 같은 팔레트를 공유한다.
 const coat = (value=1, cream=0, warm=0) => [value,clamp(cream),warm];
 
+// 맵과 체스에서 같은 외형 번호를 같은 선형 색으로 변환한다.
+export const rabbitPaintGL = `
+const vec3 coats[8] = vec3[8](vec3(.8,.69,.55),vec3(.94,.92,.89),vec3(.36,.35,.345),
+  vec3(.44,.206,.092),vec3(.084,.063,.055),vec3(.74,.404,.153),vec3(.74,.504,.425),vec3(.31,.319,.39));
+vec3 rabbitPaint(int mat, vec3 c, int look){
+  if(mat==10){
+    float h=float((look>>3)&7)*.125+.02;
+    return c.r*(.08+.75*clamp(abs(fract(h+vec3(0.,.667,.333))*6.-3.)-1.,0.,1.));
+  }
+  if(mat==17) return vec3(.022,.01,.006);
+  if(mat==6 || (mat>=14 && mat<=16)){
+    vec3 base=coats[look&7]*(1.+vec3(.08,-.03,-.13)*c.b);
+    return c.r*mix(base,mat==15 ? vec3(.92,.34,.28) : vec3(.94,.87,.76),c.g);
+  }
+  return c;
+}`;
+
 function loft(m, rings, steps, seg, mat, color, shape) {
   const rows = (rings.length-1)*steps, base=m.count, grid=[];
   for (let j=0;j<=rows;j++) {
