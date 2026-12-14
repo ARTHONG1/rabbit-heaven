@@ -55,7 +55,7 @@ export const VIEWS = [
 export const HELL_VIEWS = [
   [[0, 9, 20], [0, 5, 42]],                // 1 원뿔 계단 바닥의 천국 포털
   [[28, 8, -10], [44, 0, -10]],            // 2 현수선 사슬 다리와 용암 폭포
-  [[48, 8, -40], [62, 6, -56]],            // 3 업경대
+  [[68, 8, -39], [62, 7, -56]],            // 3 업경대
   [[0, 46, 2], [0, 2, 40]],                // 4 9층 원뿔을 위에서
   [[-44, 12, -12], [-62, 4, -30]],         // 5 주상절리 육각 광장
   [[-10, 14, -70], [4, 24, -112]],         // 6 시왕의 문 너머 불의 탑
@@ -170,6 +170,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
     returnToPlayer();
     // 현재 세계 아래로 보이는 지형도 준비한다.
+    const leavingHell = CUR.W === LW;
     const returnGate = CUR.W === DW && to === 'heaven' ? HW.LODGE_GATE :
       CUR.W === BW && to === 'hell' ? LW.BLOCK_GATE : null;
     if (to === 'heaven' || to === 'lodge') ensureHell();
@@ -181,6 +182,8 @@ async function main() {
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
     CAM.yaw = P.ry + Math.PI; CAM.x = P.x - nx * 7; CAM.z = P.z - nz * 7; CAM.y = P.y + 3;
     if (CUR.W.INDOORS || returnGate) CAM.pitch = returnGate ? .32 : .235;
+    else if (to === 'hell') CAM.pitch = .105; // 계단과 붉은 달이 함께 보이는 도착 구도
+    else if (leavingHell) CAM.pitch = .32;
     updateCamera(1);
     cool = 3; side = 0; R.shadowDirty = true;
     arrival(to);

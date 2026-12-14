@@ -119,6 +119,11 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     case 1u: { // 나무: 결
       let g = sin(lp.y * 3.0 + vnoise(lp.xz * 6.0 + lp.y) * 6.0) * 0.5 + 0.5;
       alb *= (0.75 + 0.35 * g) * tint; rough = 0.7;
+      if (REALM == 1.0) {
+        let charred = vnoise(lp.xz*vec2f(1.8,34.)+.59*g);
+        alb *= vec3f(1.5,1.41,1.48)*(.72+.55*charred);
+        emit = vec3f(.095,.027,.008)*(.4+g)*(1.-n.y);
+      }
       if (REALM == 0.0 && pixel < .065) {
         let uv = vec2f(lp.x+lp.z,lp.y+.32*lp.z);
         let streak = vnoise(uv*vec2f(5.0,84.0)+g*2.0);
@@ -131,6 +136,11 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       let moss = smoothstep(0.5, 0.9, n.y + 0.4 * fbm2(i.wp.xz * 1.7, 3));
       alb = mix(alb, vec3f(0.98, 0.86, 0.62), moss * 0.25); // 금빛 먼지
       rough = 0.45;
+      if (REALM == 1.0) {
+        let fluting = vnoise(lp.xz*9.3 + lp.y*.23 + .34*st);
+        alb = mix(i.c.rgb*(.53+.91*fluting),vec3f(.43,.37,.385)*(.61+.74*st),moss*.82)*tint;
+        rough = .76;
+      }
       if (REALM == 0.0 && pixel < .08) {
         let split = i.wp.xz + vec2f(.42,1.3)*i.wp.y;
         let vein = 1.0-smoothstep(.01,.051,abs(vnoise(split*2.3+st*.6)-.41));
@@ -288,7 +298,25 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     // 금속 반사: 하늘 반사
     let v = normalize(i.wp - F.cam.xyz);
     let r = reflect(v, n);
-    c = c * select(0.5, 0.85, REALM > 1.5) + alb * skyColor(r) * select(0.6, 0.25, REALM > 1.5);
+    if (REALM == 1.0) {
+      // 용암 쪽으로 기운 면과 하늘 쪽 날을 구분한다. 추가 반사 패스는 없다.
+      let hot = 1.-smoothstep(-.68,.12,r.y);
+      let glint = exp(-abs(r.y-.22)*16.);
+      let edge = pow(1.-clamp(abs(dot(n,v)),0.,1.),3.);
+      let iron = vec3f(.064,.071,.13)+vec3f(.68,.73,.94)*glint+vec3f(1.31,.26,.034)*hot;
+      if (i.mat == 7u) {
+        c = c*.63+iron*(.28+.78*edge+.18*tint);
+      } else {
+        c = c*.51+iron*(.065+.44*edge);
+        if (distance(i.wp.xz,vec2f(62.,-56.)) < 4.8 && abs(lp.z) < .31) {
+          let ring = smoothstep(3.25,4.62,length(lp.xy));
+          let smoke = fbm2(lp.xy*.57+r.xy*1.9+vec2f(0.,-.041)*F.cam.w,3);
+          c += vec3f(.123,.072,.29)*smoke*smoke+vec3f(1.44,.19,.061)*ring*ring*(.17+smoke);
+        }
+      }
+    } else {
+      c = c * select(0.5, 0.85, REALM > 1.5) + alb * skyColor(r) * select(0.6, 0.25, REALM > 1.5);
+    }
   }
   if (i.mat == 17u) { c = mix(alb, c, .33); }
   c += emit;

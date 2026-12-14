@@ -4,6 +4,7 @@ import { lookAt, mul, perspectiveRZ } from './math.js';
 import { blockGL } from './shaders/block-light.js';
 import { lodgeGL } from './shaders/lodge-shading.js';
 import { vistas } from './overlook.js';
+import { lanternField } from './lantern-field.js';
 import { blossomAtlas } from './blossom-atlas.js';
 import { cherryLevels, cherryLod, contactField } from './cherry.js';
 
@@ -44,9 +45,9 @@ void main(){
       c=mix(vec3(.44,.38,.49),c,smoothstep(.48,.78,n.y));
       c=mix(c,vec3(.95,.88,.78),data.y);
     }else if(realm==1){
-      c=mix(vec3(.115,.055,.079),vec3(.48,.22,.135),data.x);
-      c=mix(c,vec3(.24,.18,.24),data.y);
-      local.x=data.z+data.w*(1.-n.y);
+      c=mix(vec3(.088,.073,.098),vec3(.235,.167,.124),data.x);
+      c=mix(c,vec3(.107,.09,.12),data.y);
+      local=data.zw; // 업경대 못, 등불이 비추는 범위
     }else{
       c=mix(vec3(.12,.15,.20),vec3(.35,.395,.43),data.x);
       c=mix(c,vec3(.89,.60,.13),data.y);
@@ -108,6 +109,39 @@ uniform highp sampler2D blossoms;
 out vec4 color;
 ${lodgeGL}
 ${blockGL}
+// 길과 계단의 재는 밝고 거칠게, 안쪽을 향한 단면은 그늘지게 한다.
+vec3 basaltFloor(vec2 p, vec3 n, float pixel){
+  float r=length(p-vec2(0.,40.));
+  float stepR=6.+4.*clamp(floor((r-4.)*.25),0.,8.);
+  float offset=r-stepR;
+  float coarse=vnoise(p*.54);
+  vec2 q=mat2(.8,.6,-.6,.8)*p;
+  float chips=vnoise(q*3.4+coarse)-.5;
+  float fine=1.-smoothstep(.018,.095,pixel);
+  float grit=fine>0. ? fine*(vnoise(p*19.)-.5) : 0.;
+  float relief=.82+.43*coarse+.52*chips+.68*grit;
+  float split=abs(chips+.19*grit+.16*(coarse-.5));
+  relief*=1.-.41*fine*(1.-smoothstep(.006,.067,split));
+  vec3 rock=albedo*relief*(.42+.58*n.y+.16*n.x);
+  if(r<40.){
+    float cut=offset+.22*chips+.09*grit;
+    float face=1.-smoothstep(.43,.94,abs(cut));
+    float cap=1.-smoothstep(.0,.26,abs(cut-.79));
+    rock*=1.+.28*cap-.62*face;
+    // 단 아래 잔열만 끊어 비춘다. 멀어질 때 폭은 늘리고 광량은 줄인다.
+    float seam=abs(cut+.18+.23*(coarse-.5));
+    float width=.065+min(.35,.46*pixel);
+    float hot=smoothstep(.39,.72,coarse+.42*chips+.36*grit);
+    float core=(1.-smoothstep(.009,width,seam))*(.065/width);
+    float bounce=1.-smoothstep(.02,.49,seam);
+    rock+=hot*(vec3(1.75,.39,.042)*core+vec3(.29,.043,.007)*bounce*bounce);
+    rock+=vec3(.034,.095,.17)*(1.-smoothstep(4.,8.,r));
+  }
+  rock+=vec3(.43,.125,.017)*local.y*relief;
+  rock+=vec3(.35,.049,.008)*(1.-smoothstep(-14.,-5.,world.y));
+  rock+=vec3(1.44,.23,.018)*local.x*(.52+coarse+.32*chips);
+  return rock;
+}
 // 나뭇그늘과 길 가장자리에 모여 있는 꽃잎. 먼 곳의 미세한 결은 픽셀 크기로 걸러낸다.
 vec3 gardenFloor(vec2 p, float pixel, float slope){
   float patchy=vnoise(p*.78);
@@ -208,10 +242,11 @@ void main(){
     vec2 xz=world.xz;
     if(realm==0){
       c=gardenFloor(xz,pixel,smoothstep(.52,.8,n.y))*light;
+    }else if(realm==1){
+      c=basaltFloor(xz,n,pixel);
     }else{
       float grain=sin(xz.x*1.87+sin(xz.y*2.1))*cos(xz.y*1.63+xz.x);
       c*=1.+.07*grain+.09*sin(xz.x*.57+xz.y*.38);
-      if(realm==1) c+=vec3(1.7,.22,.022)*(local.x+.24*(1.-smoothstep(.0,.055,abs(grain))))*(.8+.2*sin(eye.w+world.x));
       if(realm==2){
         vec2 joint=abs(fract(xz*.25)-.5);
         c*=.81+.19*smoothstep(.002,.013,min(joint.x,joint.y));
@@ -238,6 +273,17 @@ void main(){
       c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
       if(glow>.95) c+=vec3(1.,.55,.12)*(.16+1.1*rim*rim*rim)+goldStars(local,eye.w);
     }
+  }else if(realm==1 && mat==7 && (abs(world.x-44.)<1.55 && world.z>-31. && world.z<-2.5 || length(world-vec3(62.,9.,-56.))<5.)){
+    // 사슬과 쇠 테: 위는 산화된 철, 아래는 용암의 좁은 반사광.
+    float oxide=vnoise((world.xz+world.y*vec2(.83,-.49))*7.);
+    float glint=smoothstep(.65,.99,reflect(-v,n).y);
+    c=vec3(.042,.049,.065)*(.64+oxide+.61*n.y)+vec3(.13,.16,.2)*glint;
+    c+=vec3(.71,.15,.019)*smoothstep(.33,.98,-n.y)*(.58+.53*oxide);
+  }else if(realm==1 && mat==11 && length(world-vec3(62.,9.,-56.))<4.7){
+    float edge=smoothstep(3.34,4.58,length(local));
+    float sky=.55+.45*vnoise(local*vec2(.6,2.8)+reflect(-v,n).xy);
+    float smoke=vnoise(local*.62+sky+.9*reflect(-v,n).xy-vec2(0.,.04)*eye.w);
+    c=vec3(.012,.01,.029)+vec3(.06,.039,.136)*smoke+vec3(.76,.129,.035)*sky*edge*edge*(.54+.46*rim);
   }else if(mat==7 || mat==11){
     c+=vec3(.44)*pow(max(0.,dot(reflect(-sun.xyz,n),v)),24.);
     if(mat==11 && realm==2) c+=vec3(.095,.23,.22);
@@ -272,6 +318,7 @@ void main(){
 }`;
 const skyFragment = common + hashGL + `
 in vec3 ray;
+uniform vec2 span;
 uniform vec4 opening;
 uniform float sea;
 out vec4 color;
@@ -284,6 +331,62 @@ float cloudNoise(vec2 p){
 float clouds(vec2 p){
   float mass=cloudNoise(p);
   return .66*mass+.34*cloudNoise(p*2.83+mass);
+}
+// 식은 판 사이로 흐르는 용암. 두 스케일의 등치선을 비틀고 먼 잔금은 지운다.
+vec3 lavaSea(vec2 p, float depth, out float mass){
+  vec2 drift=eye.w*vec2(.17,.063);
+  vec2 q=p-drift;
+  mass=cloudNoise(q*.108);
+  float detail=1.-smoothstep(50.,175.,depth);
+  float rubble=detail>0. ? cloudNoise(q*.71+mass+drift*.074)-.5 : 0.;
+  vec2 warped=q*vec2(.14,.209)+vec2(.84,-.67)*mass+.22*rubble;
+  float slab=cloudNoise(warped)-.5;
+  float crack=abs(slab+.089*rubble);
+  float vein=abs(mass-.48+.11*slab+.07*rubble);
+  crack=min(crack,vein*1.92+.039*(1.-detail));
+  float heat=.7+.3*mass+.34*rubble;
+  float blur=.055*smoothstep(38.,176.,depth);
+  float molten=1.-smoothstep(.008,.054+blur,crack);
+  float halo=1.-smoothstep(.02,.18,crack);
+  vec3 crust=vec3(.126,.066,.092)*(.86+.57*mass+.6*rubble);
+  vec3 fire=vec3(.81,.132,.013)*halo*halo+vec3(.67,.55,.08)*molten;
+  fire+=vec3(.12,.32,.33)*molten*molten*mass;
+  return crust+fire*heat*(1.-7.*blur);
+}
+vec3 calderaSky(vec3 d){
+  float wide=smoothstep(.45,1.1,span.x/span.y);
+  vec3 moon=normalize(vec3(mix(-.096,-.29,wide),.215,-1.));
+  vec3 delta=d-moon;
+  float r=length(delta)/.112;
+  float h=max(0.,d.y);
+  vec3 sky=mix(vec3(.934,.327,.147),vec3(.109,.067,.16),smoothstep(.0,.39,h));
+  sky+=vec3(.325,.092,.031)/(1.+2.8*abs(r-1.));
+  if(r<1.03){
+    vec2 uv=delta.xy/.112;
+    float maria=clouds(uv*3.2+4.);
+    float dust=cloudNoise(uv*19.+maria);
+    float shade=.64*maria+.36*dust+.24*uv.y;
+    vec3 disk=mix(vec3(.88,.112,.041),vec3(1.18,.65,.24),clamp(shade,0.,1.));
+    disk+=vec3(.16,.138,.066)*smoothstep(.87,1.,r);
+    sky=mix(sky,disk,1.-smoothstep(.987,1.012,r));
+  }
+  // 3차원 시선 방향을 써서 방위각 이음새 없이 연기와 능선을 겹친다.
+  vec2 uv=d.xz*(3.8/(.32+h))+vec2(.014*eye.w,0.);
+  float smoke=clouds(uv);
+  float billow=cloudNoise(uv*4.1+smoke+eye.w*.007);
+  float density=smoothstep(.34,.79,.76*smoke+.24*billow);
+  sky=mix(sky,mix(vec3(.47,.144,.127),vec3(.084,.051,.099),smoothstep(0.,.37,h)),density*(.32+.46*smoothstep(.77,1.44,r)));
+  if(h<.3 && d.y>0.){
+    vec2 az=normalize(d.xz);
+    float crag=cloudNoise(az*71.)-.5;
+    float cone=max(0.,.195-.51*length(az-vec2(.48,-.877)));
+    float farPeak=.044+.105*cloudNoise(az*7.2)+.038*crag+min(.124,cone);
+    float nearPeak=.013+.079*cloudNoise(az*13.8)+.026*crag;
+    sky=mix(sky,vec3(.485,.17,.173)+.067*smoke,1.-smoothstep(farPeak-.004,farPeak+.004,h));
+    sky=mix(sky,vec3(.213,.091,.137)+.06*crag,1.-smoothstep(nearPeak-.002,nearPeak+.002,h));
+    sky=mix(horizon(),sky,smoothstep(0.,.071,h));
+  }
+  return d.y>0. ? sky : horizon();
 }
 void main(){
   vec3 d=normalize(ray);
@@ -313,10 +416,12 @@ void main(){
     if(realm==0){
       wave=clouds(p*.069+eye.w*vec2(.018,.009));
       water=mix(vec3(.61,.61,.84),vec3(1.06,.94,.88),smoothstep(.24,.71,wave));
+    }else if(realm==1){
+      water=lavaSea(p,(sea-eye.y)/d.y,wave);
     }else{
       vec2 t=p*.21+eye.w*vec2(.061,.029);
       wave=.5+.27*sin(t.x+sin(t.y))+.23*sin(t.y*1.8+cos(t.x*1.4));
-      water=realm==1 ? mix(vec3(.58,.07,.054),vec3(1.,.71,.09),wave*wave) : mix(vec3(.03,.12,.2),vec3(.11,.32,.4),wave);
+      water=mix(vec3(.03,.12,.2),vec3(.11,.32,.4),wave);
     }
     c=mix(c,water,smoothstep(.002,.16,-d.y));
     if(opening.z>0.){
@@ -324,6 +429,8 @@ void main(){
       a=smoothstep(.69,1.07,r);
       c=mix(realm==0 ? vec3(1.,.88,1.) : vec3(1.,.76,.2),c,smoothstep(.9,1.07,r));
     }
+  }else if(realm==1){
+    c=calderaSky(d);
   }else{
     if(realm==0){
       float cotton=clouds(d.xz*(1.72/(.16+abs(d.y)))+vec2(eye.w*.007,0.));
@@ -331,7 +438,7 @@ void main(){
       c=mix(c,puff,smoothstep(.39,.71,cotton-.17*d.y)*smoothstep(0.,.09,d.y));
     }
     float s=max(0.,dot(d,sun.xyz));
-    c+=(realm==0 ? vec3(1.,.79,.44) : realm==1 ? vec3(1.,.34,.12) : vec3(.57,.77,1.))
+    c+=(realm==0 ? vec3(1.,.79,.44) : vec3(.57,.77,1.))
       *(.38*pow(s,16.)+.49*pow(s,220.)+smoothstep(.9986,.9991,s));
   }
   color=vec4(c,a);
@@ -353,7 +460,7 @@ function program(gl, vs, fs, uniforms) {
 }
 
 // 원래 격자·대각선을 유지하고, 구름 아래 생략된 칸의 미사용 정점은 업로드하지 않는다.
-function terrain(W, contact) {
+function terrain(W, contact, lanterns) {
   const { n, res, half } = W.HF, h = W.HGRID;
   const ids = new Int32Array(n*n).fill(-1);
   const shade = contact ? new Uint8Array(n*n) : null;
@@ -367,6 +474,7 @@ function terrain(W, contact) {
     v.set([x,h[k],z,dx,2*res,dz], nv*10);
     if (Math.abs(x)<165 && Math.abs(z)<165) v.set(W.surfaceMask(x,z), nv*10+6);
     if (shade) shade[nv]=contact[k];
+    if (lanterns) v[nv*10+9]=lanterns[k]; // 계단은 셰이더에서 반지름으로 판별
     return ids[k] = nv++;
   }
   for (let z=0; z<n-1; z++) for (let x=0; x<n-1; x++) {
@@ -440,11 +548,12 @@ export function createGL(canvas) {
   R.createRealm = (W, protos, S) => {
     const heaven=S.name==='heaven';
     const contact=heaven && contactField(protos,W.HF);
+    const lanterns=S.name==='hell' && lanternField(protos,W.HF);
     if (heaven) {
       uploadBlossoms();
       protos=cherryLevels(protos);
     }
-    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W,contact)), protos:[] };
+    const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W,contact,lanterns)), protos:[] };
     for (const {name,mesh,inst,lod} of protos) {
       if (!inst.length) continue;
       const p = upload(mesh,inst.length/8);

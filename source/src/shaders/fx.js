@@ -50,7 +50,8 @@ struct VO {
     c.x = F.cam.x + (fract((c.x - F.cam.x) / (2.0 * b.x) + 0.5) - 0.5) * 2.0 * b.x;
     c.y += F.cam.y - 2.0;
     c += vec3f(sin(t * 1.3 + fi), 0.0, cos(t * 1.1 + fi * 1.3)) * 0.6;
-    let isMote = h2 > 0.82;
+    let isMote = select(h2 > .82,h1 > .64,REALM == 1.0);
+    if (REALM == 1.0 && isMote) { c.y += b.y*(2.*fallT-1.); }
     let s = select(0.07, 0.05, isMote);
     // 화면 정렬 빌보드: 역행렬에서 카메라 축을 구하는 대신 시선 수직 근사
     let fwd = normalize(c - F.cam.xyz);
@@ -62,7 +63,12 @@ struct VO {
     let rq = vec2f(lq.x * cs - lq.y * sn, lq.x * sn + lq.y * cs) * vec2f(1.0, 0.6);
     wp = c + (rt * rq.x + up * rq.y) * s * 1.6;
     o.tint = select(vec3f(1.0, 0.70, 0.80), vec3f(2.4, 2.0, 1.3), isMote);
-    if (REALM > 0.5) { o.tint = select(vec3f(0.22, 0.20, 0.20), vec3f(3.0, 0.9, 0.2), isMote || h1 > 0.5); } // 재·불티
+    if (REALM == 1.0) {
+      let fade = smoothstep(1.9,5.,r)*smoothstep(0.,.115,min(fallT,1.-fallT));
+      let heat = .73+.27*sin(fi+t*3.);
+      wp = c+(rt*rq.x*.57+up*rq.y*select(.62,1.45,isMote))*s*fade;
+      o.tint = select(vec3f(.21,.159,.16),vec3f(4.1,1.26,.127)*heat*fade,isMote);
+    }
     o.kind = select(2.0, 3.0, isMote);
     if (REALM > 1.5) { // 유배지: 카메라 주변 22m 상자 안에서 비스듬히 빠르게 떨어지는 빗줄기
       let B = 22.0;
@@ -95,6 +101,11 @@ struct VO {
     let a = clamp(edge * fade * (0.35 + 0.7 * streak), 0.0, 1.0);
     var c = mix(vec3f(0.85, 0.92, 1.0), vec3f(1.4, 1.35, 1.3), streak) * 1.2;
     if (REALM > 0.5) { c = mix(vec3f(0.5, 0.06, 0.02), vec3f(3.2, 1.0, 0.2), streak); } // 용암 폭포
+    if (REALM == 1.0) {
+      let stream = vnoise(vec2f(i.uv.x*21.,i.uv.y*2.6-t*.91)+streak*.69);
+      c *= .39+.95*smoothstep(.28,.64,stream);
+      c += vec3f(2.25,.87,.12)*smoothstep(.62,.83,stream);
+    }
     // 물보라 (아래쪽에서 하얗게 퍼짐)
     let mist = smoothstep(0.5, 1.0, i.uv.y) * edge * 0.5;
     return vec4f(applyFog(c, i.wp) * (a + mist), a + mist);

@@ -1,5 +1,6 @@
 // 렌더러: 자원 생성과 파이프라인
 import { device, format, buf, ubuf, shader, MESH_LAYOUT, INST_LAYOUT, uploadMesh } from './gpu.js';
+import { lanternField } from './lantern-field.js';
 import { TERRAIN } from './shaders/terrain.js';
 import { blossomAtlas } from './blossom-atlas.js';
 import { cherryLevels, contactField } from './cherry.js';
@@ -123,6 +124,7 @@ export function createRealm(R, W, protos, S) {
     ti[p++] = a; ti[p++] = c; ti[p++] = b; ti[p++] = b; ti[p++] = c; ti[p++] = d;
   }
   const heaven = S.name === 'heaven';
+  const lanterns = S.name === 'hell' && lanternField(protos,W.HF);
   const contact = heaven && contactField(protos,W.HF);
 
   // ── 높이/풀 텍스처 ──
@@ -137,6 +139,7 @@ export function createRealm(R, W, protos, S) {
     gm[k * 4] = d * 255;
     gm[k * 4 + 1] = mk[3] > 0.5 ? 0 : (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1 > 0.6 ? 255 : 0);
     gm[k * 4 + 2] = ((Math.floor(x / 9) * 7 + Math.floor(z / 9) * 13) & 3) * 85;
+    if (lanterns) mk[3]=lanterns[k];
     if (contact) { gm[k*4+3]=contact[k]; mk[3]=contact[k]/255; }
   }
   K.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.slice(0, p), U.INDEX), n: p };
