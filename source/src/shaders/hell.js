@@ -104,7 +104,7 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
   }
   return o;
 }
-fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
+fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matte: bool) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let v = normalize(F.cam.xyz - wp);
   let ndl = dot(n, sd);
@@ -115,13 +115,13 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   let fres = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
   let spec = fres * pow(max(dot(n, h), 0.0), spPow) * (spPow + 8.0) / 25.0 * (1.0 - rough * 0.85);
   let sunL = vec3f(0.85, 0.55, 0.55) * F.sun.w * 0.42;
-  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * spec * sh * diff;
+  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * select(spec, 0.0, matte) * sh * diff;
   c += albedo * mix(vec3f(0.30, 0.18, 0.20), vec3f(0.30, 0.26, 0.36), n.y * 0.5 + 0.5) * ao;
   // 용암 바다에서 올라오는 빛: 아래를 향한 면 + 낮은 곳일수록 강함
   let low = exp(-max(wp.y - CLOUD_Y, 0.0) * 0.07);
   c += albedo * LAVA_C * (max(-n.y, 0.0) * 0.45 + 0.03) * (0.2 + 0.8 * low) * ao;
   c += albedo * vec3f(1.6, 1.4, 1.9) * lightning() * 0.5 * max(n.y, 0.0);
-  let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+  let rim = select(pow(1.0 - max(dot(n, v), 0.0), 4.0), 0.0, matte);
   c += vec3f(0.35, 0.30, 0.55) * rim * 0.25 * ao;
   // 흑요석 반사: 매끈한 면은 아래 용암/위 하늘을 비춤
   let r = reflect(-v, n);

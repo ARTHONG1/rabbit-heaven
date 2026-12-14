@@ -107,7 +107,7 @@ fn blade(vi: u32, ii: u32, shadow: bool) -> VO {
   var n = normalize(i.n);
   if (!ff) { n = reflect(n, vec3f(0.0, 1.0, 0.0)) * vec3f(-1.0, 1.0, -1.0); }
   let ao = mix(0.35, 1.0, i.v);
-  var c = shade(i.c, n, i.wp, 0.7, ao, 1.0);
+  var c = shade(i.c, n, i.wp, 0.7, ao, 1.0, false);
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);
 }

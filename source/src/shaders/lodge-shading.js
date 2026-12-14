@@ -82,6 +82,7 @@ const lighting = /* glsl */ `
   light += vec3(.18,.42,.46)*(.55-.45*n.y)/(1.0+dot(glass,glass)+p.y*p.y*.48);
   if (m == 6 || m == 10 || (m >= 14 && m <= 19)) {
     // 털의 명암과 눈의 반짝임. 등불 밑에서도 흰 털은 날리지 않는다.
+    if (matte) { rim = 0.0; }
     float key = max(0.0,dot(n,vec3(-.49,.71,.5)));
     return c*(.24+.36*key+.68*light/(1.0+.37*light))+vec3(.1,.083,.064)*rim;
   }
@@ -142,7 +143,7 @@ float vnoise(vec2 uv) {
 float pool(vec3 d, vec3 n, float radius) {${lamps}}
 float lodgeGlint(vec3 d, vec3 r) {${glint}}
 vec4 lodgeSurface(int m, vec3 base, vec3 p, vec3 n, vec3 v, float pixel) {${surface}}
-vec3 lodgeLight(int m, vec4 paint, vec3 p, vec3 n, vec3 v, vec3 playerPos, float time) {${lighting}}
+vec3 lodgeLight(int m, vec4 paint, vec3 p, vec3 n, vec3 v, vec3 playerPos, float time, bool matte) {${lighting}}
 `;
 
 export const wgsl = body => body.replace(/\b(?:float|vec[234]) (\w+) =/g,'var $1 =').replace(/\b(vec[234])\(/g,'$1f(');
@@ -150,5 +151,5 @@ export const lodgeGPU = /* wgsl */ `
 fn pool(d:vec3f, n:vec3f, radius:f32) -> f32 {${wgsl(lamps)}}
 fn lodgeGlint(d:vec3f, r:vec3f) -> f32 {${wgsl(glint)}}
 fn lodgeSurface(m:i32, base:vec3f, p:vec3f, n:vec3f, v:vec3f, pixel:f32) -> vec4f {${wgsl(surface)}}
-fn lodgeLight(m:i32, paint:vec4f, p:vec3f, n:vec3f, v:vec3f, playerPos:vec3f, time:f32) -> vec3f {${wgsl(lighting)}}
+fn lodgeLight(m:i32, paint:vec4f, p:vec3f, n:vec3f, v:vec3f, playerPos:vec3f, time:f32, matte:bool) -> vec3f {${wgsl(lighting)}}
 `;

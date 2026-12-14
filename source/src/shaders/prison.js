@@ -104,7 +104,7 @@ fn barShadow(wp: vec3f, lp: vec3f) -> f32 {
   let rail = max(smoothstep(0.12, 0.05, abs(hy - 2.4)), max(smoothstep(0.12, 0.05, abs(hy - 5.6)), smoothstep(0.14, 0.06, abs(hy - 9.1))));
   return 1.0 - 0.85 * max(bar, rail);
 }
-fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
+fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matte: bool) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let v = normalize(F.cam.xyz - wp);
   let ndl = dot(n, sd);
@@ -117,7 +117,7 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   // 달빛: 약하고 차가움 + 번개 순간 섬광
   let fl = lightning();
   let sunL = SUNC * (F.sun.w * 0.12 + fl * 2.2);
-  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * spec * sh * diff;
+  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * select(spec, 0.0, matte) * sh * diff;
   c += albedo * mix(vec3f(0.03, 0.035, 0.045), vec3f(0.055, 0.07, 0.1), n.y * 0.5 + 0.5) * ao * (1.0 + fl * 6.0);
   let lod = F.misc.z;
   // 나트륨 투광등 6개: 높이 8.6m에서 운동장 안쪽을 비춤
@@ -147,7 +147,7 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   let tg = vec3f(sin(st) * (20.0 + 10.0 * sin(st * 0.7)), 2.0, cos(st) * (20.0 + 10.0 * sin(st * 0.7)));
   let cp = vec3f(0.0, 19.6, 0.0);
   c += albedo * spot(wp, n, v, rough, cp, normalize(tg - cp), 0.975, 0.99, vec3f(1.7, 1.75, 1.9) * 90.0) * ao;
-  let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+  let rim = select(pow(1.0 - max(dot(n, v), 0.0), 4.0), 0.0, matte);
   c += vec3f(0.3, 0.38, 0.55) * rim * 0.35 * ao;
   c = c / (1.0 + max(max(c.r, c.g), c.b) * 0.12);
   return c;

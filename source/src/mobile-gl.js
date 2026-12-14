@@ -134,12 +134,16 @@ void main(){
     float proj=max(q.y,dot(q,vec2(.866025,.5)));
     light+=vec3(1.,.54,.21)*160./(116.+dot(q,q)+1156.-68.*proj);
   }
+  // 0승 토끼의 털과 목도리는 무광. 눈의 반사는 그대로 둔다.
+  bool coat=mat==6 || mat==10 || (mat>=14 && mat<=16);
+  bool matte=coat && glow==0.;
   vec3 c=albedo*light;
   if(mat>=21 || realm>=3){
     vec4 paint=lodgeSurface(mat,albedo,world,n,v,pixel);
+    if(matte) paint.a=0.;
     if(realm==4) c=blockLight(mat,paint,world,n,v,player,eye.w);
     else if(mat==25) c=paint.rgb;
-    else if(realm==3) c=lodgeLight(mat,paint,world,n,v,player,eye.w);
+    else if(realm==3) c=lodgeLight(mat,paint,world,n,v,player,eye.w,matte);
     else c=paint.rgb*light;
   }
   float rim=1.-max(0.,dot(n,v));
@@ -164,9 +168,12 @@ void main(){
     c=mix(realm==0 ? vec3(.84,.028,.01) : vec3(.09,.42,1.),vec3(2.,1.2,.35),wave*wave);
   }else if(mat==17){
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
-  }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
-    if(realm<3) c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
-    if(mat==6 || (mat>=14 && mat<=16)){
+  }else if(coat || mat==18 || mat==19){
+    if(realm<3){
+      c=albedo*(.5+.42*up+.31*diffuse);
+      if(!matte) c+=vec3(.055,.05,.045)*rim*rim*rim;
+    }
+    if(coat && mat!=10 && glow>0.){
       c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
       if(glow>.95) c+=vec3(1.,.55,.12)*(.16+1.1*rim*rim*rim)+goldStars(local,eye.w);
     }

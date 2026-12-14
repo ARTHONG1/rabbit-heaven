@@ -171,11 +171,13 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       // 천국도의 직사광에서 흰 털이 블룸에 날아가지 않도록 입사각에 따라 노출을 낮춘다.
       if (REALM < .5) { alb *= .86/(1.0 + 1.25*max(0.0,dot(n,F.sun.xyz))); }
       rough = .98; sss = .19 + .17*edge;
-      let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
-      emit += sqrt(alb)*vec3f(.065,.06,.055)*rim;
-      emit += vec3f(1.0,.64,.22)*i.glow*(.13+1.65*rim);
-      if (i.glow > .95) {
-        emit += vec3f(1.0,.55,.12)*(.18+1.8*rim) + goldStars(lp,F.cam.w);
+      if (i.glow > 0.0) {
+        let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
+        emit += sqrt(alb)*vec3f(.065,.06,.055)*rim;
+        emit += vec3f(1.0,.64,.22)*i.glow*(.13+1.65*rim);
+        if (i.glow > .95) {
+          emit += vec3f(1.0,.55,.12)*(.18+1.8*rim) + goldStars(lp,F.cam.w);
+        }
       }
       // 부드러운 보조광: 유배지에서도 얼굴과 가슴의 볼륨은 읽히게 한다.
       if (REALM > .5 && REALM < 2.5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
@@ -257,6 +259,9 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     }
     default: { alb *= tint; }
   }
+  // 0승은 털과 목도리의 조명 반사·테두리광도 끈다. 눈은 별도 재질이다.
+  let matte = i.glow == 0.0 && (i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 16u));
+  if (matte) { rough = 1.0; }
   if (REALM == 4.0) {
     if (i.mat == 25u) { return vec4f(throughGlass(emit,i.wp,normalize(F.cam.xyz-i.wp)),1.0); }
     let lit = blockLight(i32(i.mat),vec4f(alb,1.0-rough),i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w);
@@ -264,10 +269,10 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   }
   if (REALM == 3.0) {
     let paint = vec4f(alb,1.0-rough);
-    let lit = lodgeLight(i32(i.mat),paint,i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w);
+    let lit = lodgeLight(i32(i.mat),paint,i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w,matte);
     return vec4f(lit+emit,1.0);
   }
-  var c = shade(alb, n, i.wp, rough, ao, sss);
+  var c = shade(alb, n, i.wp, rough, ao, sss, matte);
   if (i.mat == 7u || i.mat == 11u) {
     // 금속 반사: 하늘 반사
     let v = normalize(i.wp - F.cam.xyz);

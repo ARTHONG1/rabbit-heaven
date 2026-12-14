@@ -83,7 +83,7 @@ ${t}
   // \uD1A0\uB07C \uBC1C\uBC11 \uB465\uADFC \uADF8\uB9BC\uC790 (\uAD6C\uC6B4 \uADF8\uB9BC\uC790\uB294 \uC815\uC801 \uBB3C\uCCB4\uB9CC)
   let pd = length(i.wp.xz - F.player.xz);
   let blob = smoothstep(0.75, 0.1, pd) * smoothstep(3.0, 0.0, abs(i.wp.y - F.player.y));
-  var c = shade(alb, n, i.wp, rough, ao, 0.0) * (1.0 - 0.55 * blob);
+  var c = shade(alb, n, i.wp, rough, ao, 0.0, false) * (1.0 - 0.55 * blob);
   c += terrainEmit(i.wp, normalize(i.n), i.m);
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);
@@ -231,6 +231,7 @@ fn terrainEmit(wp: vec3f, n: vec3f, m: vec4f) -> vec3f { return vec3f(0.0); }
   light += vec3(.18,.42,.46)*(.55-.45*n.y)/(1.0+dot(glass,glass)+p.y*p.y*.48);
   if (m == 6 || m == 10 || (m >= 14 && m <= 19)) {
     // \uD138\uC758 \uBA85\uC554\uACFC \uB208\uC758 \uBC18\uC9DD\uC784. \uB4F1\uBD88 \uBC11\uC5D0\uC11C\uB3C4 \uD770 \uD138\uC740 \uB0A0\uB9AC\uC9C0 \uC54A\uB294\uB2E4.
+    if (matte) { rim = 0.0; }
     float key = max(0.0,dot(n,vec3(-.49,.71,.5)));
     return c*(.24+.36*key+.68*light/(1.0+.37*light))+vec3(.1,.083,.064)*rim;
   }
@@ -286,12 +287,12 @@ float vnoise(vec2 uv) {
 float pool(vec3 d, vec3 n, float radius) {${zl}}
 float lodgeGlint(vec3 d, vec3 r) {${Sl}}
 vec4 lodgeSurface(int m, vec3 base, vec3 p, vec3 n, vec3 v, float pixel) {${wl}}
-vec3 lodgeLight(int m, vec4 paint, vec3 p, vec3 n, vec3 v, vec3 playerPos, float time) {${Ml}}
+vec3 lodgeLight(int m, vec4 paint, vec3 p, vec3 n, vec3 v, vec3 playerPos, float time, bool matte) {${Ml}}
 `,Zo=e=>e.replace(/\b(?:float|vec[234]) (\w+) =/g,"var $1 =").replace(/\b(vec[234])\(/g,"$1f("),Ll=`
 fn pool(d:vec3f, n:vec3f, radius:f32) -> f32 {${Zo(zl)}}
 fn lodgeGlint(d:vec3f, r:vec3f) -> f32 {${Zo(Sl)}}
 fn lodgeSurface(m:i32, base:vec3f, p:vec3f, n:vec3f, v:vec3f, pixel:f32) -> vec4f {${Zo(wl)}}
-fn lodgeLight(m:i32, paint:vec4f, p:vec3f, n:vec3f, v:vec3f, playerPos:vec3f, time:f32) -> vec3f {${Zo(Ml)}}
+fn lodgeLight(m:i32, paint:vec4f, p:vec3f, n:vec3f, v:vec3f, playerPos:vec3f, time:f32, matte:bool) -> vec3f {${Zo(Ml)}}
 `;var El=`
   vec3 o = p-vec3(0.0,0.0,${Et});
   vec2 farWall = (vec2(7.0)-sign(r.xz)*o.xz)/max(abs(r.xz),vec2(.0001));
@@ -551,11 +552,13 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       // \uCC9C\uAD6D\uB3C4\uC758 \uC9C1\uC0AC\uAD11\uC5D0\uC11C \uD770 \uD138\uC774 \uBE14\uB8F8\uC5D0 \uB0A0\uC544\uAC00\uC9C0 \uC54A\uB3C4\uB85D \uC785\uC0AC\uAC01\uC5D0 \uB530\uB77C \uB178\uCD9C\uC744 \uB0AE\uCD98\uB2E4.
       if (REALM < .5) { alb *= .86/(1.0 + 1.25*max(0.0,dot(n,F.sun.xyz))); }
       rough = .98; sss = .19 + .17*edge;
-      let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
-      emit += sqrt(alb)*vec3f(.065,.06,.055)*rim;
-      emit += vec3f(1.0,.64,.22)*i.glow*(.13+1.65*rim);
-      if (i.glow > .95) {
-        emit += vec3f(1.0,.55,.12)*(.18+1.8*rim) + goldStars(lp,F.cam.w);
+      if (i.glow > 0.0) {
+        let rim = pow(1.0-clamp(dot(n,normalize(view)),0.0,1.0),3.0);
+        emit += sqrt(alb)*vec3f(.065,.06,.055)*rim;
+        emit += vec3f(1.0,.64,.22)*i.glow*(.13+1.65*rim);
+        if (i.glow > .95) {
+          emit += vec3f(1.0,.55,.12)*(.18+1.8*rim) + goldStars(lp,F.cam.w);
+        }
       }
       // \uBD80\uB4DC\uB7EC\uC6B4 \uBCF4\uC870\uAD11: \uC720\uBC30\uC9C0\uC5D0\uC11C\uB3C4 \uC5BC\uAD74\uACFC \uAC00\uC2B4\uC758 \uBCFC\uB968\uC740 \uC77D\uD788\uAC8C \uD55C\uB2E4.
       if (REALM > .5 && REALM < 2.5) { emit += alb*(.09 + .19*max(0.0, dot(n,normalize(vec3f(-.43,.74,.52)+normalize(view))))); }
@@ -637,6 +640,9 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     }
     default: { alb *= tint; }
   }
+  // 0\uC2B9\uC740 \uD138\uACFC \uBAA9\uB3C4\uB9AC\uC758 \uC870\uBA85 \uBC18\uC0AC\xB7\uD14C\uB450\uB9AC\uAD11\uB3C4 \uB048\uB2E4. \uB208\uC740 \uBCC4\uB3C4 \uC7AC\uC9C8\uC774\uB2E4.
+  let matte = i.glow == 0.0 && (i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 16u));
+  if (matte) { rough = 1.0; }
   if (REALM == 4.0) {
     if (i.mat == 25u) { return vec4f(throughGlass(emit,i.wp,normalize(F.cam.xyz-i.wp)),1.0); }
     let lit = blockLight(i32(i.mat),vec4f(alb,1.0-rough),i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w);
@@ -644,10 +650,10 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   }
   if (REALM == 3.0) {
     let paint = vec4f(alb,1.0-rough);
-    let lit = lodgeLight(i32(i.mat),paint,i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w);
+    let lit = lodgeLight(i32(i.mat),paint,i.wp,n,normalize(F.cam.xyz-i.wp),F.player.xyz,F.cam.w,matte);
     return vec4f(lit+emit,1.0);
   }
-  var c = shade(alb, n, i.wp, rough, ao, sss);
+  var c = shade(alb, n, i.wp, rough, ao, sss, matte);
   if (i.mat == 7u || i.mat == 11u) {
     // \uAE08\uC18D \uBC18\uC0AC: \uD558\uB298 \uBC18\uC0AC
     let v = normalize(i.wp - F.cam.xyz);
@@ -795,7 +801,7 @@ fn blade(vi: u32, ii: u32, shadow: bool) -> VO {
   var n = normalize(i.n);
   if (!ff) { n = reflect(n, vec3f(0.0, 1.0, 0.0)) * vec3f(-1.0, 1.0, -1.0); }
   let ao = mix(0.35, 1.0, i.v);
-  var c = shade(i.c, n, i.wp, 0.7, ao, 1.0);
+  var c = shade(i.c, n, i.wp, 0.7, ao, 1.0, false);
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);
 }
@@ -1735,12 +1741,16 @@ void main(){
     float proj=max(q.y,dot(q,vec2(.866025,.5)));
     light+=vec3(1.,.54,.21)*160./(116.+dot(q,q)+1156.-68.*proj);
   }
+  // 0\uC2B9 \uD1A0\uB07C\uC758 \uD138\uACFC \uBAA9\uB3C4\uB9AC\uB294 \uBB34\uAD11. \uB208\uC758 \uBC18\uC0AC\uB294 \uADF8\uB300\uB85C \uB454\uB2E4.
+  bool coat=mat==6 || mat==10 || (mat>=14 && mat<=16);
+  bool matte=coat && glow==0.;
   vec3 c=albedo*light;
   if(mat>=21 || realm>=3){
     vec4 paint=lodgeSurface(mat,albedo,world,n,v,pixel);
+    if(matte) paint.a=0.;
     if(realm==4) c=blockLight(mat,paint,world,n,v,player,eye.w);
     else if(mat==25) c=paint.rgb;
-    else if(realm==3) c=lodgeLight(mat,paint,world,n,v,player,eye.w);
+    else if(realm==3) c=lodgeLight(mat,paint,world,n,v,player,eye.w,matte);
     else c=paint.rgb*light;
   }
   float rim=1.-max(0.,dot(n,v));
@@ -1765,9 +1775,12 @@ void main(){
     c=mix(realm==0 ? vec3(.84,.028,.01) : vec3(.09,.42,1.),vec3(2.,1.2,.35),wave*wave);
   }else if(mat==17){
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
-  }else if(mat==6 || (mat>=14 && mat<=19) || mat==10){
-    if(realm<3) c=albedo*(.5+.42*up+.31*diffuse)+vec3(.055,.05,.045)*rim*rim*rim;
-    if(mat==6 || (mat>=14 && mat<=16)){
+  }else if(coat || mat==18 || mat==19){
+    if(realm<3){
+      c=albedo*(.5+.42*up+.31*diffuse);
+      if(!matte) c+=vec3(.055,.05,.045)*rim*rim*rim;
+    }
+    if(coat && mat!=10 && glow>0.){
       c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
       if(glow>.95) c+=vec3(1.,.55,.12)*(.16+1.1*rim*rim*rim)+goldStars(local,eye.w);
     }
@@ -2010,7 +2023,7 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
 }
 
 // \uBB3C\uB9AC \uAE30\uBC18 \uADFC\uC0AC \uC870\uBA85: \uD0DC\uC591 \uC9C1\uC0AC + \uBC18\uAD6C \uD558\uB298\uAD11 + \uBC14\uC6B4\uC2A4
-fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
+fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matte: bool) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let v = normalize(F.cam.xyz - wp);
   let ndl = dot(n, sd);
@@ -2024,13 +2037,13 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   // \uC5ED\uAD11 \uD22C\uACFC (\uC78E, \uADC0)
   let trans = sss * pow(max(dot(-v, sd), 0.0), 4.0) * 0.8;
   let sunL = SUNC * F.sun.w;
-  var c = albedo * (sunL * (diff + wrap * 0.35 + trans) * sh) + sunL * spec * sh * diff;
+  var c = albedo * (sunL * (diff + wrap * 0.35 + trans) * sh) + sunL * select(spec, 0.0, matte) * sh * diff;
   let skyAmb = mix(vec3f(0.50, 0.42, 0.55), vec3f(0.55, 0.66, 0.92), n.y * 0.5 + 0.5);
   c += albedo * skyAmb * ao * 1.0;
   // \uAD6C\uB984\uBC14\uB2E4 \uBC18\uC0AC\uAD11 (\uC544\uB798\uC5D0\uC11C \uC62C\uB77C\uC624\uB294 \uBD84\uD64D\uBE5B)
   c += albedo * vec3f(0.62, 0.50, 0.58) * max(-n.y, 0.0) * 0.7 * ao;
   // \uAE08\uBE5B \uD14C\uB450\uB9AC\uAD11
-  let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0) * max(dot(-v, sd) * 0.5 + 0.5, 0.0);
+  let rim = select(pow(1.0 - max(dot(n, v), 0.0), 4.0), 0.0, matte) * max(dot(-v, sd) * 0.5 + 0.5, 0.0);
   c += SUNC * rim * 0.35 * ao;
   // \uD558\uB298 \uBC18\uC0AC (\uB9E4\uB048\uD55C \uBA74: \uB300\uB9AC\uC11D, \uBB3C, \uAE08\uC7A5\uC2DD)
   let r = reflect(-v, n);
@@ -2144,7 +2157,7 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
   }
   return o;
 }
-fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
+fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matte: bool) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let v = normalize(F.cam.xyz - wp);
   let ndl = dot(n, sd);
@@ -2155,13 +2168,13 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   let fres = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
   let spec = fres * pow(max(dot(n, h), 0.0), spPow) * (spPow + 8.0) / 25.0 * (1.0 - rough * 0.85);
   let sunL = vec3f(0.85, 0.55, 0.55) * F.sun.w * 0.42;
-  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * spec * sh * diff;
+  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * select(spec, 0.0, matte) * sh * diff;
   c += albedo * mix(vec3f(0.30, 0.18, 0.20), vec3f(0.30, 0.26, 0.36), n.y * 0.5 + 0.5) * ao;
   // \uC6A9\uC554 \uBC14\uB2E4\uC5D0\uC11C \uC62C\uB77C\uC624\uB294 \uBE5B: \uC544\uB798\uB97C \uD5A5\uD55C \uBA74 + \uB0AE\uC740 \uACF3\uC77C\uC218\uB85D \uAC15\uD568
   let low = exp(-max(wp.y - CLOUD_Y, 0.0) * 0.07);
   c += albedo * LAVA_C * (max(-n.y, 0.0) * 0.45 + 0.03) * (0.2 + 0.8 * low) * ao;
   c += albedo * vec3f(1.6, 1.4, 1.9) * lightning() * 0.5 * max(n.y, 0.0);
-  let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+  let rim = select(pow(1.0 - max(dot(n, v), 0.0), 4.0), 0.0, matte);
   c += vec3f(0.35, 0.30, 0.55) * rim * 0.25 * ao;
   // \uD751\uC694\uC11D \uBC18\uC0AC: \uB9E4\uB048\uD55C \uBA74\uC740 \uC544\uB798 \uC6A9\uC554/\uC704 \uD558\uB298\uC744 \uBE44\uCDA4
   let r = reflect(-v, n);
@@ -2313,7 +2326,7 @@ fn barShadow(wp: vec3f, lp: vec3f) -> f32 {
   let rail = max(smoothstep(0.12, 0.05, abs(hy - 2.4)), max(smoothstep(0.12, 0.05, abs(hy - 5.6)), smoothstep(0.14, 0.06, abs(hy - 9.1))));
   return 1.0 - 0.85 * max(bar, rail);
 }
-fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
+fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matte: bool) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let v = normalize(F.cam.xyz - wp);
   let ndl = dot(n, sd);
@@ -2326,7 +2339,7 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   // \uB2EC\uBE5B: \uC57D\uD558\uACE0 \uCC28\uAC00\uC6C0 + \uBC88\uAC1C \uC21C\uAC04 \uC12C\uAD11
   let fl = lightning();
   let sunL = SUNC * (F.sun.w * 0.12 + fl * 2.2);
-  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * spec * sh * diff;
+  var c = albedo * sunL * (diff + max((ndl + 0.45) / 1.45, 0.0) * sss * 0.35) * sh + sunL * select(spec, 0.0, matte) * sh * diff;
   c += albedo * mix(vec3f(0.03, 0.035, 0.045), vec3f(0.055, 0.07, 0.1), n.y * 0.5 + 0.5) * ao * (1.0 + fl * 6.0);
   let lod = F.misc.z;
   // \uB098\uD2B8\uB968 \uD22C\uAD11\uB4F1 6\uAC1C: \uB192\uC774 8.6m\uC5D0\uC11C \uC6B4\uB3D9\uC7A5 \uC548\uCABD\uC744 \uBE44\uCDA4
@@ -2356,7 +2369,7 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   let tg = vec3f(sin(st) * (20.0 + 10.0 * sin(st * 0.7)), 2.0, cos(st) * (20.0 + 10.0 * sin(st * 0.7)));
   let cp = vec3f(0.0, 19.6, 0.0);
   c += albedo * spot(wp, n, v, rough, cp, normalize(tg - cp), 0.975, 0.99, vec3f(1.7, 1.75, 1.9) * 90.0) * ao;
-  let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+  let rim = select(pow(1.0 - max(dot(n, v), 0.0), 4.0), 0.0, matte);
   c += vec3f(0.3, 0.38, 0.55) * rim * 0.35 * ao;
   c = c / (1.0 + max(max(c.r, c.g), c.b) * 0.12);
   return c;

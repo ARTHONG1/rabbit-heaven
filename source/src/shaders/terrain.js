@@ -43,7 +43,7 @@ ${ALB}
   // 토끼 발밑 둥근 그림자 (구운 그림자는 정적 물체만)
   let pd = length(i.wp.xz - F.player.xz);
   let blob = smoothstep(0.75, 0.1, pd) * smoothstep(3.0, 0.0, abs(i.wp.y - F.player.y));
-  var c = shade(alb, n, i.wp, rough, ao, 0.0) * (1.0 - 0.55 * blob);
+  var c = shade(alb, n, i.wp, rough, ao, 0.0, false) * (1.0 - 0.55 * blob);
   c += terrainEmit(i.wp, normalize(i.n), i.m);
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);

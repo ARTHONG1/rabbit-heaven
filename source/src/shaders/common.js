@@ -174,7 +174,7 @@ fn applyFog(col: vec3f, wp: vec3f) -> vec3f {
 }
 
 // 물리 기반 근사 조명: 태양 직사 + 반구 하늘광 + 바운스
-fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> vec3f {
+fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matte: bool) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let v = normalize(F.cam.xyz - wp);
   let ndl = dot(n, sd);
@@ -188,13 +188,13 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32) -> v
   // 역광 투과 (잎, 귀)
   let trans = sss * pow(max(dot(-v, sd), 0.0), 4.0) * 0.8;
   let sunL = SUNC * F.sun.w;
-  var c = albedo * (sunL * (diff + wrap * 0.35 + trans) * sh) + sunL * spec * sh * diff;
+  var c = albedo * (sunL * (diff + wrap * 0.35 + trans) * sh) + sunL * select(spec, 0.0, matte) * sh * diff;
   let skyAmb = mix(vec3f(0.50, 0.42, 0.55), vec3f(0.55, 0.66, 0.92), n.y * 0.5 + 0.5);
   c += albedo * skyAmb * ao * 1.0;
   // 구름바다 반사광 (아래에서 올라오는 분홍빛)
   c += albedo * vec3f(0.62, 0.50, 0.58) * max(-n.y, 0.0) * 0.7 * ao;
   // 금빛 테두리광
-  let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0) * max(dot(-v, sd) * 0.5 + 0.5, 0.0);
+  let rim = select(pow(1.0 - max(dot(n, v), 0.0), 4.0), 0.0, matte) * max(dot(-v, sd) * 0.5 + 0.5, 0.0);
   c += SUNC * rim * 0.35 * ao;
   // 하늘 반사 (매끈한 면: 대리석, 물, 금장식)
   let r = reflect(-v, n);
