@@ -50,7 +50,7 @@ test('budget and cell bounds, malformed reveals, ties', () => {
   for (const cell of [-1,1.5,225,112]) assert.equal(b.select(cell),false);
 });
 
-test('30s picks: keep a valid preview once, charge the full phase and recover a lost auto packet', () => {
+test('30s picks: keep a valid preview once, report the full phase and recover a lost auto packet', () => {
   const a = new PointGame(1,0), b = new PointGame(2,0);
   assert.equal(a.deadline,30000);
   assert.equal(a.autoConfirm(29999),false);
@@ -65,12 +65,11 @@ test('30s picks: keep a valid preview once, charge the full phase and recover a 
   assert.deepEqual(a.cells,[42]);
   assert.equal(a.packet().autoPick,true);
   assert.equal(a.packet().pickMs,30000);
-  assert.equal(b.remaining(2,32000),360000);
+  assert.equal(b.due(2),Infinity);
   assert.equal(b.receive(a.packet(),32500),true);
   assert.equal(b.receive(a.packet(),32600),false);
   assert.equal(b.deadline,62500);
-  assert.deepEqual(b.bank,[0,330000,360000]);
-  assert.deepEqual(b.bank,a.bank);
+  assert.equal(b.autoPick[1],true);
   assert.ok(a.dirty && b.dirty);
   assert.equal(b.select(90,62499),true);
   assert.equal(b.confirm(62499),true);
@@ -117,8 +116,8 @@ test('45s automatic bid: use current valid values or 1 each, keeping bids privat
   assert.deepEqual(a.previous.bid,[4,3,1]);
   assert.equal(b.receive(a.previous,50300),true);
   assert.deepEqual(a.board,b.board);
-  assert.deepEqual(a.bank,[0,314999,314999]);
-  assert.deepEqual(a.bank,b.bank);
+  assert.equal(a.deadline,77700);
+  assert.equal(b.deadline,80300);
   assert.deepEqual(a.budget,[0,11,13]);
   assert.deepEqual(b.idle,[0,0,0]);
   assert.ok(a.dirty && b.dirty);
@@ -136,7 +135,6 @@ test('a lost automatic B pick is recovered with a later manual lock across clock
   assert.equal(a.receive(packet,32100),true);
   assert.equal(a.receive(packet,32101),false);
   assert.deepEqual(a.cells,b.cells);
-  assert.deepEqual(a.bank,b.bank);
   assert.equal(a.confirm(32200),true);
   assert.equal(b.receive(a.packet(),132300),true);
   assert.equal(a.receive(b.previous,32350),true);
@@ -154,11 +152,10 @@ test('manual bid in flight when the other bid auto-locks is counted once', () =>
   assert.equal(a.receive(b.packet(),45501),false);
   assert.equal(b.receive(a.packet(),45600),true);
   assert.equal(a.receive(b.previous,45700),true);
-  assert.deepEqual(a.bank,b.bank);
   assert.deepEqual(a.idle,[0,0,0]);
 });
 
-test('sender durations synchronize banks across different clock origins, dropped picks and delayed reveals', () => {
+test('phase deadlines stay local across different clock origins, dropped picks and delayed reveals', () => {
   const a = new PointGame(1,1000), b = new PointGame(2,100000);
   a.select(110,3000); a.confirm(4000);
   b.receive(a.packet(),103400);
@@ -166,17 +163,15 @@ test('sender durations synchronize banks across different clock origins, dropped
   b.confirm(110400); // B pick packet lost; first received together with ready
   assert.equal(a.receive(b.packet(),11800),true);
   assert.equal(a.receive(b.packet(),11900),false);
-  assert.deepEqual(a.bank,[0,357000,353000]);
-  assert.equal(a.remaining(2,15000),353000);
-  assert.equal(a.remaining(1,15000),353800);
+  assert.equal(a.due(2),Infinity);
+  assert.equal(a.due(1),56800);
   a.confirm(15800);
   assert.equal(a.deadline,15800);
   assert.equal(a.timeout(50000),0);
-  assert.equal(a.remaining(1,20000),353000);
+  assert.equal(a.due(1),Infinity);
   b.receive(a.packet(),115000);
   a.receive(b.previous,21000);
-  assert.deepEqual(a.bank,[0,353000,353000]);
-  assert.deepEqual(a.bank,b.bank);
+  assert.deepEqual(a.board,b.board);
   assert.equal(a.timeout(51000),2);
   assert.equal(b.timeout(145000),2);
 });
@@ -190,7 +185,8 @@ test('reject missing durations and mismatched auto flags without marking a clean
     assert.equal(g.receive({r:1,cell:112,ready:false,pickMs:1,autoPick},3000),false);
   }
   assert.equal(g.dirty,false);
-  assert.deepEqual(g.bank,[0,360000,360000]);
+  assert.deepEqual(g.cells,[]);
+  assert.equal(g.deadline,30000);
   const [a,b] = pair();
   b.confirm(10);
   assert.equal(a.receive({...b.packet(),bidMs:45000},11),false);
@@ -199,81 +195,51 @@ test('reject missing durations and mismatched auto flags without marking a clean
   assert.equal(a.peerReady,false);
 });
 
-test('total time takes priority over automatic confirmation, including exact phase limit', () => {
-  for (const limit of [4000,30000]) {
-    const a = new PointGame(1,0), b = new PointGame(2,0);
-    a.bank[1] = b.bank[1] = limit;
-    a.select(42,1000);
-    assert.equal(a.deadline,limit);
-    assert.equal(a.confirm(limit),false);
-    assert.equal(a.autoConfirm(limit),false);
-    assert.equal(a.loser,1);
-    assert.equal(a.remaining(1,limit),0);
-    assert.deepEqual(a.cells,[]);
-    b.autoConfirm(limit+999);
-    assert.equal(b.loser,0);
-    b.autoConfirm(limit+1000);
-    assert.equal(b.loser,1);
-    assert.deepEqual(b.bank,a.bank);
-    assert.equal(b.receive({r:1,cell:42,ready:false,pickMs:1},limit+1001),false);
-  }
-});
-
-test('remote bank has exactly one second of grace, not extended by delayed ticks', () => {
-  for (const delay of [999,1000]) {
-    const [a,b] = pair();
-    a.bank[2] = b.bank[2] = 500;
-    assert.equal(b.confirm(502),true);
-    assert.equal(a.receive(b.packet(),504+delay),delay < 1000);
-    assert.equal(a.loser,delay < 1000 ? 0 : 2);
-    assert.equal(a.remaining(2,2000),delay < 1000 ? 1 : 0);
-  }
-});
-
-test('simultaneous short banks: earliest expiry wins precedence, equal expiry waits for both', () => {
-  for (const second of [500,600]) {
-    const [a,b] = pair();
-    for (const g of [a,b]) {
-      g.bank = [0,500,second];
-      g.autoConfirm(g.started+1600);
-      assert.equal(g.loser,second === 500 ? 3 : 1);
-      assert.equal(g.outcome,0);
-    }
-  }
-  const [a,b] = pair();
-  a.bank[1] = a.bank[2] = b.bank[1] = b.bank[2] = 500;
-  a.autoConfirm(504);
-  assert.equal(a.loser,0);
-  b.confirm(502);
-  assert.equal(a.receive(b.packet(),800),true);
-  assert.equal(a.loser,1);
-});
-
 // Run real pack/unpack transitions, including a lost reveal recovered from the next round.
-function playRound(a,b,autoPicks,autoBids) {
+function playRound(a,b,autoPicks,autoBids,pickMs=2,bidMs=1) {
   const players = [null,a,b];
   let t = Math.max(a.started,b.started);
   for (const p of [a.first,3-a.first]) {
     const g = players[p];
     const cell = g.board.findIndex((v,i) => !v && !g.cells.includes(i));
     assert.equal(g.select(cell,t+1),true);
-    t += autoPicks.includes(p) ? 30000 : 2;
+    t += autoPicks.includes(p) ? 30000 : pickMs;
     assert.ok(autoPicks.includes(p) ? g.autoConfirm(t) : g.confirm(t));
     assert.ok(players[3-p].receive(g.packet(),t));
   }
   for (const g of [a,b]) {
-    assert.ok(autoBids.includes(g.me) ? g.autoConfirm(t+45000) : g.confirm(t+1));
+    assert.ok(autoBids.includes(g.me) ? g.autoConfirm(t+45000) : g.confirm(t+bidMs));
   }
-  t += autoBids.length ? 45000 : 1;
+  t += autoBids.length ? 45000 : bidMs;
   assert.ok(b.receive(a.packet(),t+1));
   assert.ok(a.receive(b.packet(),t+2));
   assert.ok(b.receive({...a.previous,replay:true},t+3));
   assert.equal(b.receive(a.previous,t+4),false);
   assert.deepEqual(a.board,b.board);
-  assert.deepEqual(a.bank,b.bank);
   assert.deepEqual(a.idle,b.idle);
   assert.equal(a.loser,b.loser);
 }
+
+test('both players keep full phase deadlines after more than six minutes of play each', () => {
+  const a = new PointGame(1,0), b = new PointGame(2,0);
+  const spent = [0,0,0];
+  for (let i=0; i<6; i++) {
+    playRound(a,b,[],[],29000,44000);
+    for (const g of [a,b]) spent[g.me] += g.previous.pickMs + g.previous.bidMs;
+  }
+  for (const g of [a,b]) {
+    assert.ok(spent[g.me] > 360000);
+    assert.equal(g.round,7);
+    assert.equal(g.loser,0);
+    assert.equal(g.outcome,0);
+    assert.equal(g.dirty,false);
+    assert.equal(g.deadline,g.started+30000);
+  }
+  playRound(a,b,[],[1,2]);
+  assert.equal(a.previous.bidMs,45000);
+  assert.equal(a.loser,0);
+  assert.deepEqual(a.idle,[0,0,0]);
+});
 
 test('both idle throughout first round: no stones, carry, or victory', () => {
   const a = new PointGame(1,0), b = new PointGame(2,0);
@@ -313,21 +279,26 @@ test('either direct confirmation resets the idle streak, never the school exclus
   assert.equal(a.loser,0);
 });
 
-test('clock names the remaining action at ten seconds and freezes the bank while waiting', () => {
+test('clock shows only the current phase, ten-second action prompt or reveal wait', () => {
   const g = new PointGame(1,0);
   const clock = {classList:{toggle(name,on) { clock.urgent = on; }}};
   pointClock({clock},g,19999);
   assert.equal(clock.urgent,false);
   pointClock({clock},g,20000);
   assert.equal(clock.urgent,true);
-  assert.match(clock.textContent,/10초.*빈칸.*A 확정.*5:40/);
+  assert.equal(clock.textContent,'내 차례 10초 · 빈칸을 골라 A 확정!');
   g.select(110,20000); g.confirm(20000);
   pointClock({clock},g,24000);
   assert.equal(clock.urgent,false);
-  assert.match(clock.textContent,/상대 26초.*5:40/);
-  const [a] = pair();
+  assert.equal(clock.textContent,'상대 26초');
+  const [a,b] = pair();
   pointClock({clock},a,35004);
-  assert.match(clock.textContent,/10초.*배분 확정/);
+  assert.equal(clock.textContent,'내 배분 10초 · 배분 확정을 눌러요');
+  a.confirm(35005); b.confirm(35005);
+  a.receive(b.packet(),35006);
+  pointClock({clock},a,35006);
+  assert.equal(clock.textContent,'공개 대기 중');
+  assert.equal(clock.urgent,false);
 });
 
 test('deterministic bridge and last three cells', () => {

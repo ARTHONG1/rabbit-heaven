@@ -16,16 +16,16 @@ import { CUR } from './realm.js';
 import { fate } from './fate.js';
 import { school, prepareRank, reportWin, matchId } from './ranking.js';
 import { guguBattle, stopGuguBattle } from './gugu.js';
-import { GRACE, OmokGame, seconds, mmss, rpsHand, rpsResult } from './duel-clock.js';
+import { GRACE, OmokGame, seconds, rpsHand, rpsResult } from './duel-clock.js';
 import { PointGame, SIZE as N } from './point-game.js';
 import { pointCSS, pointClock, pointPanel } from './point-ui.js';
 import { openTable } from './omok-controls.js';
 import { omokCSS } from './omok-style.js';
 const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스' };
-const RULES = { omok: '한 수 1분 · 각 5분', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초 · 각 6분', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 각 8분 · 한 수 최대 90초' };
+const RULES = { omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초' };
 const VERSION = 3, HAND_MS = 15000;
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
-const version = kind => kind === 'chess' ? 4 : VERSION;
+const version = kind => ['chess','omok','point'].includes(kind) ? 5 : VERSION;
 const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
 let receiving = true; // 예전 OFF 저장값과 무관하게 접속할 때마다 켠다.
@@ -413,7 +413,7 @@ function updateSearch(t) {
   const active = canSearch(t);
   NET.wait = active ? search.kind : '';
   el.near.style.display = !S && !blocked() ? 'flex' : 'none';
-  const text = `${KINDS[search.kind]}${search.kind === 'chess' ? ' · 각 8분 · 한 수 90초' : ''} · ${active ? '친구 찾는 중…' : '연결 중…'}`;
+  const text = `${KINDS[search.kind]}${search.kind === 'chess' ? ' · 한 수 90초' : ''} · ${active ? '친구 찾는 중…' : '연결 중…'}`;
   if (el.status.textContent !== text) el.status.textContent = text;
   if (!active || search.channel !== NET.channel) {
     search.reset(); search.channel = NET.channel;
@@ -631,7 +631,7 @@ function timeout(loser) {
   if (!netOnline() || now()-S.seen>5500) return;
   if (loser===3) return end('두 사람 모두 시간 안에 선택하지 않았어요.');
   const who=loser===S.me?'내가':'상대가';
-  const why=(S.clock||S.point)?.bank[loser]===0?'총시간을 다 썼어요.':S.point?'두 라운드 연속 자동으로 진행했어요.':'차례를 두 번 연속 놓쳤어요.';
+  const why=S.point?'두 라운드 연속 자동으로 진행했어요.':'차례를 두 번 연속 놓쳤어요.';
   result(loser!==S.me,`${who} ${why}`);
 }
 function receivePoint(m) {
@@ -737,13 +737,13 @@ function receiveChess(data,t) {
     if (!winner) return end('두 사람이 동시에 기권했어요.');
     return result(won,won ? '상대가 기권했어요.' : '기권했어요.');
   }
-  if (winner) return result(won,`${won?'상대가':'내가'} ${game.limit === game.bank[game.position.turn]?'총시간을':'한 수 90초를'} 다 썼어요.`);
+  if (winner) return result(won,`${won?'상대가':'내가'} 90초 안에 수를 두지 못했어요.`);
   const draws = {
     stalemate:'체크는 아니지만 둘 수 있는 수가 없어요. 스테일메이트예요.',
     material:'남은 말로는 어느 쪽도 체크메이트할 수 없어요.',
     repetition:'같은 국면이 세 번 나왔어요.',
     fifty:'서로 50수 동안 폰을 움직이거나 말을 잡지 않았어요.',
-    time:'시간이 끝났지만 시간이 남은 쪽이 체크메이트할 수 없어요.'
+    time:'90초가 지났지만 상대편이 체크메이트할 수 없는 국면이라 무승부예요.'
   };
   end(draws[reason],'비겼어요!');
 }
@@ -996,8 +996,8 @@ function playTick(t) {
   if (S.clock) {
     const c=S.clock, mine=turn()===S.me, left=seconds(c.deadline-t);
     if (c.loser) return timeout(c.loser);
-    const hint=c.bank[S.me]<=60000?'총시간이 끝나기 전에 놓아요!':c.missed[S.me]?'이번엔 꼭 놓아요!':'곧 친구 차례예요!';
-    clockText(left,`${mine?'내 차례':'상대 차례'} ${left}초 · 내 총시간 ${mmss(c.remaining(S.me,t))}`,mine && hint);
+    const hint=c.missed[S.me]?'이번엔 꼭 놓아요!':'곧 친구 차례예요!';
+    clockText(left,`${mine?'내 차례':'상대 차례'} ${left}초`,mine && hint);
     if (t>=c.deadline+(mine?0:GRACE) && netOnline() && t-S.seen<=5500 && c.pass(t)) {
       sendMove(); after();
     }

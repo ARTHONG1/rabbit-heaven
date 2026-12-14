@@ -33,8 +33,8 @@ const css=`
 #chess .urgent{color:#ffa094}
 #chess .note{font-weight:700;text-align:center;line-height:1.35;word-break:keep-all;color:#edfffb;text-shadow:0 2px 3px #041923}
 #chess .note b{color:var(--mint);margin-right:.6em}
-#chess .time{display:flex;align-items:center;gap:.38em;font-variant-numeric:tabular-nums}
-#chess .time.active{color:var(--mint)}
+#chess .side{display:flex;align-items:center;gap:.38em;font-variant-numeric:tabular-nums}
+#chess .side.active{color:var(--mint)}
 #chess dialog{color:#fff6e2;width:min(420px,94vw);max-height:93dvh;overflow:auto;background:linear-gradient(145deg,#274b54,#102337);box-shadow:0 18px 68px #010818ae;border:1px solid #c89d5b;border-radius:28px;padding:22px;text-align:center;font:inherit}
 #chess dialog::backdrop{background:#010b1b99}
 #chess dialog h2{margin:0 0 13px;font-size:1.3em;color:var(--gold)}
@@ -45,8 +45,8 @@ const css=`
 #chess .flat .pale{background:#f4deb3;color:#0a2b38}
 #chess .flat .target{box-shadow:inset 0 0 0 3px #ff9325}
 @media(max-width:900px),(max-height:530px){#chess button{border-radius:12px;padding:.5em .7em;font-size:14px}#chess .turn::before,#chess .turn::after{display:none}#chess strong{font-size:1.08em}#chess strong svg{width:1.25em}#chess .note{font-size:14px}}
-@media(max-width:690px){#chess header,#chess footer{padding:0 10px;gap:6px}#chess button{padding:.5em .65em}#chess button svg{display:none}#chess .note{font-size:13px}#chess strong{font-size:15px}#chess .time{gap:3px;font-size:13px}#chess .turn{gap:5px;font-size:14px}}
-@media(max-width:600px) and (orientation:portrait){#chess header,#chess footer{height:86px;padding-inline:14px;align-items:flex-start;padding-top:max(9px,env(safe-area-inset-top))}#chess footer{align-items:flex-end;padding-top:0;padding-bottom:max(9px,env(safe-area-inset-bottom))}#chess .note,#chess .turn{display:flex;align-items:center;justify-content:center;position:absolute;inset:0 4px auto;height:32px;font-size:14px}#chess .turn{inset:auto 4px 0;font-size:16px}#chess .turn::before,#chess .turn::after{display:block;width:14vw}#chess strong{font-size:18px;line-height:40px}#chess button svg{display:block}#chess .time{font-size:15px;min-height:40px}#chess header span:first-child{gap:12px}#chess header span,#chess footer span{flex:auto}}
+@media(max-width:690px){#chess header,#chess footer{padding:0 10px;gap:6px}#chess button{padding:.5em .65em}#chess button svg{display:none}#chess .note{font-size:13px}#chess strong{font-size:15px}#chess .side{gap:3px;font-size:13px}#chess .turn{gap:5px;font-size:14px}}
+@media(max-width:600px) and (orientation:portrait){#chess header,#chess footer{height:86px;padding-inline:14px;align-items:flex-start;padding-top:max(9px,env(safe-area-inset-top))}#chess footer{align-items:flex-end;padding-top:0;padding-bottom:max(9px,env(safe-area-inset-bottom))}#chess .note,#chess .turn{display:flex;align-items:center;justify-content:center;position:absolute;inset:0 4px auto;height:32px;font-size:14px}#chess .turn{inset:auto 4px 0;font-size:16px}#chess .turn::before,#chess .turn::after{display:block;width:14vw}#chess strong{font-size:18px;line-height:40px}#chess button svg{display:block}#chess .side{font-size:15px;min-height:40px}#chess header span:first-child{gap:12px}#chess header span,#chess footer span{flex:auto}}
 @media(max-height:460px){#chess header,#chess footer{height:44px}#chess button{min-height:34px}#chess .note{font-size:12px}#chess .turn{font-size:13px}}
 @media(min-aspect-ratio:6/5) and (min-width:560px){
   #chess{--side-info:1}
@@ -55,18 +55,18 @@ const css=`
   #chess .turn::before,#chess .turn::after{display:none}
   #chess .note{bottom:100%}
 }
-@media(max-width:370px){#chess button svg,#chess .time i{display:none}#chess .note{font-size:12px}}
+@media(max-width:370px){#chess button svg,#chess .side i{display:none}#chess .note{font-size:12px}}
 `;
 const icon=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const crown=icon('M3 7l5 4 4-8 4 8 5-4-3 10H6Z M6 21h12 M12 12v1');
 const library=icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14');
-const timeBox=(s,side)=>`<div class="time" data-side="${s}"><i></i>${color(s)}${side===s?'(나)':''} <div>8:00</div></div>`;
+const sideLabel=(s,side)=>`<div class="side" data-side="${s}"><i></i>${color(s)}${side===s?'(나)':''}</div>`;
 
 export function openChess({position=initialPosition(),side='w',looks,onMove,onExit,solo=false}) {
   const root=document.createElement('section'); root.id='chess'; root.role='dialog';
   root.setAttribute('aria-modal','true'); root.setAttribute('aria-label',solo?'체스 연습':'체스 대결');
   root.innerHTML=`<style>${css}</style><header>
-    <span>${solo?`<strong>${crown}체스 연습</strong>`:timeBox('w',side)+timeBox('b',side)}</span>
+    <span>${solo?`<strong>${crown}체스 연습</strong>`:sideLabel('w',side)+sideLabel('b',side)}</span>
     <div class="turn"><i></i><div aria-live="polite"></div><em></em></div>
     <span><button data-guide>${library}규칙</button><button class="exit">${solo?'나가기':'기권'}</button></span></header>
     <canvas tabindex="0" role="application" aria-describedby="chess-help"></canvas>
@@ -127,7 +127,10 @@ export function openChess({position=initialPosition(),side='w',looks,onMove,onEx
   function replace(next,m){
     position=next; last=m; moves=[]; selected=-1; message='';
     gameStatus=status(position); paint();
-    if(!solo)get('.last').textContent=m?`${squareName(m.from)} → ${squareName(m.to)}`:'';
+    if(!solo) {
+      get('.last').textContent=m?`${squareName(m.from)} → ${squareName(m.to)}`:'';
+      for(const s of ['w','b']) get(`.side[data-side=${s}]`).classList.toggle('active',s===position.turn);
+    }
   }
   function ask(title,choices) {
     dialog.replaceChildren(); const h=document.createElement('h2'); h.textContent=title; dialog.append(h);
@@ -223,11 +226,6 @@ export function openChess({position=initialPosition(),side='w',looks,onMove,onEx
   return {
     update(view){
       if(position!==view.position) { if(dialog.open)dialog.close(); replace(view.position,view.last); }
-      if(view.clocks)for(const s of ['w','b']) {
-        const block=get(`.time[data-side=${s}]`), value=clock(view.clocks[s]);
-        if(block.lastChild.textContent!==value)block.lastChild.textContent=value;
-        block.classList.toggle('active',s===position.turn);
-      }
       const left=Math.ceil(view.remaining/1000);
       const text=`${left}초`;
       if(timer.textContent!==text) {

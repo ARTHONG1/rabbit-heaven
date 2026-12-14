@@ -9,7 +9,7 @@ function step([w,b],from,to,t,promotion) {
   assert.ok(a.move({from,to,promotion},t));
   send(a,r,t); send(r,a,t);
   assert.deepEqual(w.position,b.position);
-  assert.deepEqual(w.bank,b.bank);
+  assert.equal(w.key,b.key);
 }
 function settled([w,b],result,winner) {
   for (const game of [w,b]) {
@@ -21,10 +21,10 @@ function settled([w,b],result,winner) {
   }
 }
 
-test('only the mover spends time; last millisecond, retransmission and delayed clock sync',()=>{
+test('each turn starts at 90 seconds; last millisecond, retransmission and delayed clock sync',()=>{
   const [w,b] = pair();
   assert.equal(w.view(60_000).remaining,30_000);
-  assert.deepEqual(w.view(80_000).clocks,{w:400_000,b:480_000});
+  assert.equal(w.view(80_000).remaining,10_000);
   assert.equal(b.move({from:12,to:28},500),false);
   assert.equal(w.move({from:12,to:28},90_000),false);
   assert.ok(w.move({from:12,to:28},89_999));
@@ -34,9 +34,9 @@ test('only the mover spends time; last millisecond, retransmission and delayed c
   assert.equal(b.receive(lost,95_010),false);
   send(b,w,95_100);
   assert.deepEqual(w.view(97_000),b.view(97_000));
-  assert.deepEqual(w.view(97_000).clocks,{w:390_001,b:478_000});
+  assert.equal(w.view(97_000).remaining,88_000);
   step([w,b],52,36,100_000);
-  assert.equal(w.bank.b,475_000);
+  assert.equal(w.view(100_000).remaining,90_000);
 });
 
 test('malformed input, forged state, replay, sequence gaps and impossible time cannot move a piece',()=>{
@@ -107,16 +107,21 @@ test('a checked player flags without passing; an opponent with only a king canno
   settled([x,y],'time',null);
 });
 
-test('the shorter personal clock ends a turn even before 90 seconds',()=>{
+test('both players can spend over eight minutes and still get a full 90 seconds per move',()=>{
   const games=pair(),[w,b]=games;
-  for (let i=0; i<5; i++) {
-    step(games,8+i,16+i,(i+1)*89_000);
-    step(games,48+i,40+i,(i+1)*89_000);
+  let t=0;
+  for (let i=0; i<6; i++) {
+    step(games,8+i,16+i,t+=89_000);
+    step(games,48+i,40+i,t+=89_000);
+    for (const game of games) {
+      assert.equal(game.outcome,null);
+      assert.equal(game.view(t).remaining,90_000);
+    }
   }
-  assert.equal(w.view(445_000).remaining,35_000);
-  assert.equal(w.view(480_000).clocks.w,0);
-  assert.ok(w.expire(480_000));
-  send(w,b,480_000); send(b,w,480_000);
+  assert.equal(w.view(t+89_999).remaining,1);
+  assert.equal(w.expire(t+89_999),false);
+  assert.ok(w.expire(t+90_000));
+  send(w,b,t+90_000); send(b,w,t+90_000);
   settled(games,'time','b');
 });
 
@@ -161,5 +166,5 @@ test('a sub-second retry plus variable network delay does not invalidate the fol
   assert.ok(w.receive(b.packet(1870),1970));
   assert.ok(b.move({from:52,to:36},2870));
   assert.ok(w.receive(b.packet(2870),3070));
-  assert.deepEqual(w.bank,b.bank);
+  assert.equal(w.key,b.key);
 });

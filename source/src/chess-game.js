@@ -1,7 +1,7 @@
 import { initialPosition, playMove, status, canMate } from './chess-rules.js';
 import { GRACE } from './duel-clock.js';
 
-const BANK = 480_000, TURN = 90_000;
+const TURN = 90_000;
 export const RECOVERY = 15_000;
 const other = side => side === 'w' ? 'b' : 'w';
 const square = i => Number.isInteger(i) && i >= 0 && i < 64;
@@ -12,10 +12,10 @@ function cleanMove(m) {
   return ['Q','R','B','N'].includes(promotion) ? {from,to,promotion} : null;
 }
 
-// 통신 오류 대조용. 이전 수까지 포함해 반복 국면 이력과 두 시계가 같은지 확인한다.
-function checksum(hash, p, clocks, move) {
+// 통신 오류 대조용. 이전 수까지 포함해 반복 국면 이력과 각 수의 소요 시간이 같은지 확인한다.
+function checksum(hash, p, spent, move) {
   const text = [p.ply,p.turn,p.castling,p.ep,p.halfmove,p.board.join(','),
-    clocks.w,clocks.b,move?.from,move?.to,move?.promotion].join('|');
+    spent,move?.from,move?.to,move?.promotion].join('|');
   for (let i=0; i<text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   return hash >>> 0;
 }
@@ -26,8 +26,7 @@ export class ChessGame {
   constructor(side, t) {
     this.side = side;
     this.position = initialPosition();
-    this.bank = {w:BANK,b:BANK};
-    this.key = checksum(2166136261,this.position,this.bank);
+    this.key = checksum(2166136261,this.position,0);
     this.started = t;
     this.last = this.outcome = null;
     this.synced = true;
@@ -35,12 +34,10 @@ export class ChessGame {
     this.serial = this.received = this.peerAge = 0;
   }
   get mine() { return this.position.turn === this.side; }
-  get limit() { return Math.min(TURN,this.bank[this.position.turn]); }
   view(t) {
-    const {position,last} = this, clocks = {...this.bank};
-    const elapsed = Math.max(0, Math.min(t-this.started,this.limit));
-    clocks[position.turn] -= elapsed;
-    return {position,last,clocks,remaining:this.limit-elapsed};
+    const {position,last} = this;
+    const elapsed = Math.max(0, Math.min(t-this.started,TURN));
+    return {position,last,remaining:TURN-elapsed};
   }
   move(input,t) {
     if (!this.mine || this.outcome) return false;
@@ -48,15 +45,12 @@ export class ChessGame {
   }
   #apply(input,spent,t,key) {
     const move = cleanMove(input);
-    if (!move || !Number.isSafeInteger(spent) || spent < 0 || spent >= this.limit) return false;
+    if (!move || !Number.isSafeInteger(spent) || spent < 0 || spent >= TURN) return false;
     const next = playMove(this.position,move);
     if (!next) return false;
-    const bank = {...this.bank};
-    bank[this.position.turn] -= spent;
-    const hash = checksum(this.key,next,bank,move);
+    const hash = checksum(this.key,next,spent,move);
     if (key !== undefined && hash !== key) return false;
     this.key = hash;
-    this.bank = bank;
     this.last = move;
     this.spent = spent;
     this.started = t;
@@ -77,7 +71,7 @@ export class ChessGame {
     return true;
   }
   expire(t) {
-    if (this.outcome || !this.mine || t-this.started < this.limit) return false;
+    if (this.outcome || !this.mine || t-this.started < TURN) return false;
     this.action = 'time';
     this.#timeout();
     return true;
@@ -123,7 +117,7 @@ export class ChessGame {
         // 직전 수가 유실돼 늦게 도착했다면 최초 확인 때만 상대의 시작 시각을 맞춘다.
         const delay = elapsed-age;
         if (age < this.peerAge || delay < -GRACE || delay > (this.synced ? GRACE : RECOVERY) ||
-            (action === 'time' ? age < this.limit : !this.outcome && age >= this.limit)) return false;
+            (action === 'time' ? age < TURN : !this.outcome && age >= TURN)) return false;
         this.peerAge = age;
         if (!this.synced && delay > 0) this.started = t-age;
         this.synced = true;

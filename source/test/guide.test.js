@@ -24,27 +24,28 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
   assert.match(text, /마지막 10초.*글로.*모두 확정하면.*기다리지 않아요/);
   assert.match(text, /둘 다 자리를 비워.*먼저 기권.*승자도 보상도 없어요/);
   assert.match(text, /연결이 끊기면 기권으로 보지 않고 최대 15초.*승패 없이/);
-  assert.match(text, /전체 시간.*점수로 이긴 판도 포함.*시간 초과로 자동 진행.*기권, 방치패, 개인 시간패.*제외/);
+  assert.match(text, /전체 시간.*점수로 이긴 판도 포함.*시간 초과로 자동 진행.*기권, 방치패, 체스 시간패.*제외/);
   for (const id of ['omok','point','rps','gugu','memory']) {
-    assert.match(outcome(games[id]), /차례를 한 번 놓쳐도 왕관과 성장은 그대로.*기권을 확정.*방치.*초기화.*총시간.*자동 진행.*학교 순위에 반영하지 않아요/);
+    assert.match(outcome(games[id]), /차례를 한 번 놓쳐도 왕관과 성장은 그대로.*기권을 확정.*방치.*초기화.*자동 진행.*학교 순위에 반영하지 않아요/);
   }
 });
 
 test('game rules and examples only mention their current timers', () => {
   const limits = {
-    chess:['90초','8분'], omok:['60초','5분'], point:['30초','45초','6분'], rps:['15초'],
+    chess:['90초'], omok:['60초'], point:['30초','45초'], rps:['15초'],
     gugu:['150초','30초'], memory:['25초','5분'], carrot:['1초','3초','5분','25초'], magic:['8분']
   };
   for (const [id, expected] of Object.entries(limits)) {
     const game = games[id];
     const text = [game.goal, rulesFor(id), ...game.demo.flat(), game.tip, outcome(game)].join(' ');
+    assert.doesNotMatch(text, /총\s*시간|각자 총/, id);
     assert.deepEqual(new Set(text.match(/\d+(?:분|초)/g)), new Set(expected), id);
   }
 });
 
-test('omok skips a move without placing a stone; only the personal bank ends play immediately', () => {
+test('omok renews the turn limit and skips a missed move without placing a stone', () => {
   const rules = rulesFor('omok');
-  assert.match(rules, /한 수 60초, 각자 총 5분.*내 차례에만.*돌을 놓지 않고.*넘겨요.*총시간을 다 쓰면 바로 져요/);
+  assert.match(rules, /한 수 60초.*내 차례가 올 때마다 60초.*돌을 놓지 않고.*넘겨요/);
   assert.match(rules, /돌을 두면 놓친 횟수는 0/);
   const [before, skipped, win] = games.omok.demo;
   assert.equal(skipped[1], before[1]);
@@ -62,7 +63,7 @@ test('point omok explains automatic picks, carryover, the time bank and whole-ro
   const point = rulesFor('point');
   assert.match(point, /A 선택 30초.*B 선택 30초.*미리 고른 칸.*없으면 판 한가운데에 가장 가까운 빈칸/);
   assert.match(point, /동시 배분 45초.*세 칸 모두에 1점 이상.*그대로.*맞지 않으면 1·1·1점/);
-  assert.match(point, /각자 총 6분.*확정한 뒤.*기다릴 때는 줄지 않아요.*총시간을 다 쓰면 바로 져요/);
+  assert.match(point, /라운드마다.*고를 때마다 30초.*나눌 때마다 45초/);
   assert.match(point, /자리도 배분도 직접 확정하지 않은 라운드가 두 번 연속이면 져요.*첫 라운드에 둘 다.*자동으로 나누지 않고 승패 없이/);
   assert.match(point, /남은 점수의 절반.*1·1·1점.*7점이 남아요.*13점/);
 });
@@ -122,7 +123,7 @@ test('chess practice and online play have distinct controls, clocks and outcomes
   assert.equal(game.players,'혼자 · 2인');
   assert.match(matching.join(' '), /혼자 하기.*체스 연습/);
   assert.match(rules, /백이 먼저.*8×8.*내 말을 누르고.*칸을 누르면/);
-  assert.match(rules, /한 수 90초, 각자 총 8분.*내 차례에만.*짧은 쪽.*차례를 넘기지 않아요/);
+  assert.match(rules, /한 수 90초.*내 차례가 올 때마다 90초.*차례를 넘기지 않아요/);
   assert.match(rules, /첫 수.*무효.*둘 다 한 수 이상.*시간패.*체크메이트할 수 없다면 무승부/);
   assert.match(rules, /혼자 하기.*체스 연습.*백과 흑을 번갈아.*미션 5개/);
   assert.match(rules, /킹을 안전한 칸.*공격하는 말을 잡.*길을 막.*체크메이트/);

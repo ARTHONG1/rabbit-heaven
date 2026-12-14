@@ -1,7 +1,6 @@
 // 두 사람이 고른 자리 A·B 사이에 다리 C를 놓는다. 전송 순서와 관계없이 같은 판을 계산한다.
-import { GRACE } from './duel-clock.js';
 export const SIZE = 15;
-const PICK_MS = 30_000, BID_MS = 45_000, BANK_MS = 360_000;
+const PICK_MS = 30_000, BID_MS = 45_000;
 const x = i => i % SIZE, y = i => Math.floor(i / SIZE);
 export const free = (board, i) => Number.isInteger(i) && board[i] === 0;
 export const total = bids => bids[0] + bids[1] + bids[2];
@@ -45,12 +44,11 @@ export class PointGame {
     this.me = me;
     this.board = new Uint8Array(SIZE * SIZE);
     this.budget = [0,10,10];
-    this.bank = [0,BANK_MS,BANK_MS];
     this.round = 1;
     this.last = [];
     this.lines = [];
     this.outcome = 0; // 1·2 승리, 3 무승부
-    this.loser = 0; // 1·2 총시간 소진 또는 연속 방치, 3 승패 없이 종료
+    this.loser = 0; // 1·2 연속 방치, 3 승패 없이 종료
     this.dirty = false;
     this.idle = [0,0,0];
     this.start(time);
@@ -75,31 +73,13 @@ export class PointGame {
     return p === this.me ? !this.locked : !this.peerReady;
   }
   get phaseMs() { return this.bidding ? BID_MS : PICK_MS; }
-  limit(p) { return Math.min(this.bank[p], this.phaseMs); }
-  due(p) { return this.running(p) ? this.started + this.limit(p) : Infinity; }
+  due(p) { return this.running(p) ? this.started + this.phaseMs : Infinity; }
   get deadline() {
     // 둘 다 확정한 뒤에는 공개 신호 동기화만 기다린다.
     return this.locked && this.peerReady ? this.revealAt : Math.min(this.due(1),this.due(2));
   }
-  remaining(p,time) {
-    const elapsed = this.running(p) ? Math.max(0,time - this.started) : 0;
-    return this.bank[p] - Math.min(elapsed,this.limit(p));
-  }
   timeout(time) {
     return (time >= this.due(1) ? 1 : 0) + (time >= this.due(2) ? 2 : 0);
-  }
-  // 단계 마감은 상대가 보낸 확정을 기다린다. 총시간만 먼저 소진한 쪽을 판정하고,
-  // 상대가 먼저 또는 동시에 소진됐다면 마감 직전 전송한 확정을 한 번 더 기다린다.
-  expireBank(time) {
-    const due = p => this.bank[p] <= this.phaseMs ? this.due(p) : Infinity;
-    const mine = due(this.me), other = due(3 - this.me);
-    const first = Math.min(mine,other);
-    if (!Number.isFinite(first) || time < first + (other === first ? GRACE : 0)) return false;
-    this.loser = mine === other ? 3 : mine < other ? this.me : 3 - this.me;
-    if (mine === first) this.bank[this.me] = 0;
-    if (other === first) this.bank[3 - this.me] = 0;
-    this.dirty = true;
-    return true;
   }
   get left() { return this.budget[this.me] - total(this.bids); }
   get markers() {
@@ -112,12 +92,10 @@ export class PointGame {
     this.preview = i;
     return true;
   }
-  // 각 기기의 시계 원점과 전송 지연이 다르므로 확정한 쪽의 단계별 사용 시간만 차감한다.
+  // 재전송이 늦게 도착해도 확정한 쪽의 단계별 사용 시간으로 검증한다.
   commit(p,time,spent = p === this.me ? time - this.started : undefined,auto = false) {
-    if (!this.running(p) || !Number.isFinite(spent) || spent < 0 || spent >= this.bank[p]) return false;
+    if (!this.running(p) || !Number.isFinite(spent) || spent < 0) return false;
     if (typeof auto !== 'boolean' || (auto ? spent !== this.phaseMs : spent >= this.phaseMs)) return false;
-    // 단계 마감 뒤에도 재전송을 받을 수 있다. 총시간 만료는 expireBank에서 먼저 검사한다.
-    this.bank[p] -= spent;
     if (auto) this.dirty = true;
     if (this.bidding) {
       this.autoBid[p] = auto;
@@ -143,10 +121,10 @@ export class PointGame {
     if (this.picking) this.pick(this.preview,time);
     return true;
   }
-  // 미리 고른 값은 본인만 안다. 타이머가 늦게 실행돼도 단계 시간만 한 번 차감한다.
+  // 미리 고른 값은 본인만 안다. 타이머가 늦게 실행돼도 단계 제한 시간으로 전송한다.
   autoConfirm(time) {
     const p = this.me;
-    if (this.expireBank(time) || time < this.due(p) || this.bank[p] <= this.phaseMs) return false;
+    if (time < this.due(p)) return false;
     if (this.bidding) {
       if (!validBid(this.bids,this.budget[p])) this.bids = [1,1,1];
       return this.commit(p,time,BID_MS,true);
@@ -167,7 +145,6 @@ export class PointGame {
   }
   receive(m,time) {
     if (this.outcome || this.loser || m.r !== this.round || typeof m.ready !== 'boolean') return false;
-    if (this.expireBank(time)) return false;
     const other = 3 - this.me, index = this.first === other ? 0 : 1;
     let changed = false;
     if (this.cells.length === index && free(this.board,m.cell) && !this.cells.includes(m.cell)) {
@@ -178,8 +155,6 @@ export class PointGame {
     if (!this.bidding || m.cell !== this.cells[index] || !m.ready) return changed;
     if (!this.peerReady) {
       if (!this.commit(other,time,m.bidMs,m.autoBid)) return changed;
-      // 같은 시각에 총시간이 끝나도 상대가 먼저 확정했다면 내 시간만 만료된다.
-      if (this.expireBank(time)) return true;
       changed = true;
     }
     if (!this.locked || !validBid(m.bid,this.budget[other])) return changed;

@@ -1,25 +1,21 @@
 // 경과 시간만 주고받는다. 상대방 기기의 performance.now() 원점과는 무관하다.
 export const GRACE = 1000;
+const TURN = 60_000;
 export class OmokClock {
   constructor(time) {
     this.started = time;
-    this.bank = [0,300000,300000];
     this.player = 1;
     this.missed = [false,false,false];
     this.passed = 0;
     this.turn = 0;
     this.loser = 0;
   }
-  get deadline() { return this.started + Math.min(60000,this.bank[this.player]); }
-  remaining(p,t) {
-    return this.bank[p] - (this.player === p ? Math.max(0,Math.min(t,this.deadline)-this.started) : 0);
-  }
+  get deadline() { return this.started + TURN; }
   move(t,spent=t-this.started) {
     if (this.loser || !Number.isFinite(spent) || spent<0 || this.started+spent>=this.deadline || t>=this.deadline+GRACE) return false;
     this.missed[this.player]=false;
     this.passed=0;
     this.turn++;
-    this.bank[this.player]-=spent;
     this.spent=spent;
     this.started=t;
     this.player=3-this.player;
@@ -29,10 +25,9 @@ export class OmokClock {
   pass(t,remote=false) {
     if (this.loser || t<this.deadline-(remote?GRACE:0)) return false;
     const p=this.player;
-    this.spent=Math.min(60000,this.bank[p]);
-    this.bank[p]-=this.spent;
+    this.spent=TURN;
     if (this.passed) this.loser=3;
-    else if (!this.bank[p] || this.missed[p]) this.loser=p;
+    else if (this.missed[p]) this.loser=p;
     this.missed[p]=true;
     this.passed=p;
     this.turn++;
@@ -82,10 +77,6 @@ export class OmokGame extends OmokClock {
   }
 }
 export function seconds(ms) { return Math.max(0,Math.ceil(ms/1000)); }
-export function mmss(ms) {
-  const n=seconds(ms);
-  return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
-}
 // -1은 미제출. 둘 다 미제출이면 판수와 승수에 반영하지 않는다.
 export function rpsHand(mine,other) {
   if (mine<0 && other<0) return null;
