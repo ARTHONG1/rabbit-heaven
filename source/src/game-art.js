@@ -53,6 +53,23 @@ export function chessBadge() {
   </svg>`;
 }
 
+// 작은 바둑판과 백돌이 담긴 나무 기통.
+export function badukBadge() {
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false" stroke="#261e40" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="#fffbed">
+    <path d="M5 44L70 25L95 72V82L28 96L5 55Z" fill="#b8663a"/>
+    <path d="M5 44L71 28L95 72L28 86Z" fill="#ffda84"/>
+    <path d="M18 44L35 77M35 40L52 73M52 36L69 70M69 32L86 66M17 52L76 38M23 63L82 49M29 74L88 61" stroke-width="1.7" stroke="#995533"/>
+    <g fill="#342f4a"><ellipse cx="42" cy="46" rx="11" ry="8"/><ellipse cx="65" cy="53" rx="11" ry="8"/></g>
+    <ellipse cx="48" cy="62" rx="11" ry="8"/>
+    <path d="M36 45Q37 42 42 42M59 52Q61 49 65 49" fill="none" stroke="#aaa5d5"/>
+    <path d="M42 21C38 54 94 54 90 21Z" fill="#ad583b"/>
+    <path d="M49 30Q55 40 70 39" stroke="#ed9960" fill="none"/>
+    <ellipse cx="66" cy="21" rx="24" ry="10" fill="#f5ab65"/>
+    <g stroke-width="2"><ellipse cx="66" cy="12" rx="9" ry="6"/><ellipse cx="55" cy="19" rx="8" ry="6"/><ellipse cx="77" cy="19" rx="8" ry="6"/><ellipse cx="66" cy="22" rx="9" ry="6"/></g>
+    <path d="M22 6L25 15L34 18L25 21L22 30L19 21L10 18L19 15Z" fill="#fff296"/>
+  </svg>`;
+}
+
 export const HANDS = ['rock', 'scissors', 'paper'];
 export function art(key) {
   const cuff = { rock: '#ff937f', scissors: '#80f4d1', paper: '#ffda75' }[key];

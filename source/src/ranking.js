@@ -90,9 +90,10 @@ const hex = buf => [...new Uint8Array(buf)].map(n => n.toString(16).padStart(2,'
 async function hash(value) { return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))); }
 export async function reportWin({match, kind, me, op, mySchool, opSchool, win, reason}) {
   try {
+    if (kind === 'baduk' && reason !== 'score') return false;
     if (kind === 'chess' && reason !== 'mate') return false;
     if (typeof win !== 'boolean' || me === op || !school.public || school.id !== mySchool || mySchool === opSchool ||
-        !byId.has(opSchool) || !['omok','point','gugu','rps','memory','carrot','chess'].includes(kind) || !/^[a-f0-9-]{36}$/.test(match) ||
+        !byId.has(opSchool) || !['omok','point','gugu','rps','memory','carrot','chess','baduk'].includes(kind) || !/^[a-f0-9-]{36}$/.test(match) ||
         !/^[a-zA-Z0-9]{20,40}$/.test(op) || me !== session?.uid || me !== await prepareRank()) return false;
     const winner = win ? me : op, other = win ? op : me;
     const s = 's'+(win ? mySchool : opSchool), o = 's'+(win ? opSchool : mySchool);

@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {packNick,waitKind,Search} from '../src/match.js';
 
-test('chess follows every legacy game and recruitment code without renumbering',()=>{
+test('baduk follows every legacy game and recruitment code without renumbering',()=>{
   const kinds = ['', 'omok','gugu','rps','point','memory','carrot'];
   for (const role of ['host','member']) for (let cap=3;cap<=8;cap++) {
     for (let n=1;n<=cap;n++) kinds.push(`${role}:${n}:${cap}`);
   }
-  kinds.push('chess');
+  kinds.push('chess','baduk');
   for(const [i,kind] of kinds.entries()) {
     const n=packNick(9999999,kind);
     assert.equal(n, i*10000000 + 9999999);

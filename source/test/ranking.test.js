@@ -25,12 +25,13 @@ test('on demand only, shared in-flight request, 5 minute cache, stale fallback a
   fetch.mock.mockImplementation(async()=>({ok:false}));now+=2;
   assert.equal((await loadRanking()).stale,true);await loadRanking();assert.equal(fetch.mock.callCount(),2);
 });
-test('chess accepts a confirmed inter-school ticket only once',async t=>{
+test('chess and baduk accept a confirmed inter-school ticket only once',async t=>{
   const me='a'.repeat(28), op='b'.repeat(28);
+  let expected=op;
   setSchool(a,true);
   const fetch=t.mock.method(globalThis,'fetch',async (_url,request)=>{
     if(request.method==='PATCH') {
-      const ticket=JSON.parse(request.body)['tickets/'+op];
+      const ticket=JSON.parse(request.body)['tickets/'+expected];
       assert.equal(ticket.by,me); assert.equal(ticket.s,'s'+b); assert.equal(ticket.o,'s'+a);
     }
     return {ok:true,json:async()=>({localId:me,idToken:'test',refreshToken:'refresh',expiresIn:'3600'})};
@@ -43,5 +44,13 @@ test('chess accepts a confirmed inter-school ticket only once',async t=>{
   assert.equal(await reportWin(match),true);
   assert.equal(await reportWin(match),false);
   assert.equal(fetch.mock.callCount(),2);
+  const go={...match,op:'c'.repeat(28),kind:'baduk',match:crypto.randomUUID()};
+  expected=go.op;
+  for (const reason of ['time','idle','empty','resign',undefined,'mate']) {
+    assert.equal(await reportWin({...go,reason}),false);
+  }
+  assert.equal(await reportWin({...go,reason:'score'}),true);
+  assert.equal(await reportWin({...go,reason:'score'}),false);
+  assert.equal(fetch.mock.callCount(),3);
   setSchool(0,false);
 });

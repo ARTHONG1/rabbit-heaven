@@ -21,7 +21,7 @@ const POOL = [];
 const waitTitles = new Map([
   ['carrot', '🥕 무거운 13'],
   ['omok', '⚫ 오목'], ['gugu', '🧮 19단'], ['rps', '✊ 가위바위보'],
-  ['point', '🎯 포인트 오목'], ['memory', '🐾 동물 메모리'], ['chess', '체스'],
+  ['point', '🎯 포인트 오목'], ['memory', '🐾 동물 메모리'], ['chess', '체스'], ['baduk', '바둑'],
 ]);
 for (const [key,{role,n,cap}] of groups) {
   waitTitles.set(key,`${role==='host'?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n${'●'.repeat(n)}${'○'.repeat(cap-n)}${n+1===cap?' 한 명만 더!':''}`);
@@ -59,6 +59,7 @@ export function createLabels(n) {
 .nm .wait-badge[data-game=gugu]{--pill:#d7f2ff;--text:#115b8a}
 .nm .wait-badge[data-game=rps]{--pill:#ffe4c6;--text:#943d0a}
 .nm .wait-badge[data-game=point]{--pill:#c9f8e6;--text:#086352}
+.nm .wait-badge[data-game=baduk]{--pill:#ffe2a9;--text:#473121}
 .nm .wait-badge[data-game=chess]{--pill:#c9ebe9;--text:#114847}
 .nm .wait-badge[data-game=memory]{--pill:#ffe0ee;--text:#962659}
 .nm .wait-badge:is([data-game=carrot],[data-game=group]){--pill:#ffdaac;--text:#7b370c}

@@ -27,7 +27,8 @@ export const guideCSS = `
 #guide .entry small,#guide .summary{display:block;font-size:.83em;margin-top:3px}#guide .summary{font-weight:700}
 #guide .entry i{background:#443375;border-radius:12px;padding:2px 6px;font-size:12px;font-style:normal;color:white;white-space:nowrap}
 #guide .entry .level{color:#643d68}#guide [data-go=memory]{--card:#ffcfac}#guide [data-go=carrot]{--card:#c1eb92}#guide .secret{display:grid;place-items:center}
-#guide [data-go=chess]{--card:#9bdaf4}
+#guide [data-go=chess]{--card:#9bdaf4}#guide [data-go=baduk]{--card:#a5eadb}
+#guide .baduk-diagram{display:block;width:min(100%,310px,49dvh);margin:8px auto}
 #guide .chess-diagram{display:block;width:min(100%,210px,34dvh);margin:10px auto;border-radius:8px;box-shadow:0 0 0 3px #f6c675,0 5px 0 3px #925239}
 #guide .chess-pair{display:flex;gap:6%;justify-content:center;margin:auto;max-width:355px}
 #guide .chess-pair>div{width:44%}

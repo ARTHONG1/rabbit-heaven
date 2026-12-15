@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {games, matching, outcome} from '../src/guide-pages.js';
 import {carrotBadge} from '../src/carrot-art.js';
-import {chessBadge} from '../src/game-art.js';
+import {badukBadge, chessBadge} from '../src/game-art.js';
 
-test('all six duels use automatic matching alongside direct invitations', () => {
+test('all seven duels use automatic matching alongside direct invitations', () => {
   const duels = Object.keys(games).filter(id => games[id].players.includes('2인'));
-  assert.deepEqual(duels.sort(), ['chess','gugu','memory','omok','point','rps']);
+  assert.deepEqual(duels.sort(), ['baduk','chess','gugu','memory','omok','point','rps']);
   const text = matching.join(' ');
   assert.match(text, /왕관.*연승.*1단계 오르고.*지면.*0단계.*비기면 연승이 유지.*크기와 이동 속도.*50%.*10단계면 6배.*금빛/);
   assert.match(text, /게임하기\(E\).*함께 하기.*대기 인원.*혼자 하기/);
@@ -24,7 +24,7 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
   assert.match(text, /마지막 10초.*글로.*모두 확정하면.*기다리지 않아요/);
   assert.match(text, /둘 다 자리를 비워.*먼저 기권.*승자도 보상도 없어요/);
   assert.match(text, /연결이 끊기면 기권으로 보지 않고 최대 15초.*승패 없이/);
-  assert.match(text, /전체 시간.*점수로 이긴 판도 포함.*시간 초과로 자동 진행.*기권, 방치패, 체스 시간패.*제외/);
+  assert.match(text, /전체 시간.*점수로 이긴 판도 포함.*시간 초과로 자동 진행.*기권, 방치패, 체스·바둑 시간패.*제외/);
   for (const id of ['omok','point','rps','gugu','memory']) {
     assert.match(outcome(games[id]), /차례를 한 번 놓쳐도 왕관과 성장은 그대로.*기권을 확정.*방치.*초기화.*자동 진행.*학교 순위에 반영하지 않아요/);
   }
@@ -32,7 +32,7 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
 
 test('game rules and examples only mention their current timers', () => {
   const limits = {
-    chess:['90초'], omok:['60초'], point:['30초','45초'], rps:['15초'],
+    baduk:['90초'], chess:['90초'], omok:['60초'], point:['30초','45초'], rps:['15초'],
     gugu:['150초','30초'], memory:['25초','5분'], carrot:['1초','3초','5분','25초'], magic:['8분']
   };
   for (const [id, expected] of Object.entries(limits)) {
@@ -147,10 +147,48 @@ test('chess uses self-contained vector art, six movement maps and a corner mate'
   assert.match(demo[2][2], /퀸을 잡을 수도 없어요.*백 승리/);
 });
 
+test('baduk separates friend matches and local practice, including clocks and school wins', () => {
+  const game = games.baduk, rules = rulesFor('baduk');
+  assert.equal(game.players,'혼자 · 2인');
+  assert.match(matching.join(' '), /혼자 하기.*바둑 연습/);
+  assert.match(rules, /함께 하기.*9×9.*자동 매칭.*직접 초대.*흑이 먼저.*교차점.*착수/);
+  assert.match(rules, /계가 중에도.*차례마다 90초.*자동으로 패스하지.*첫 수.*무효.*둘 다 한 수 이상.*시간패.*기권/);
+  assert.match(rules, /혼자 하기.*바둑 연습.*9×9.*13×13.*19×19.*한 기기.*흑과 백을 번갈아.*무르기.*새 판.*초기화/);
+  assert.match(outcome(game), /바둑 연습.*영향을 주지 않아요.*기권과 시간패.*초기화.*다른 학교.*공개.*순위에 참여.*둘 다 점수를 확정.*1승/);
+});
+
+test('baduk explains group capture, illegal moves and agreed area scoring', () => {
+  const rules = rulesFor('baduk');
+  assert.match(rules, /상하좌우.*활로.*대각선.*마지막 활로.*통째로.*자살수.*한 번이라도 나온 돌 배치.*누구 차례/);
+  assert.match(rules, /한 수 쉬기.*연속으로 패스.*계가.*한쪽이라도.*한 번도.*무효/);
+  assert.match(rules, /내 차례.*죽은 돌.*무리 전체.*표시가 풀려.*상대에게 차례.*확정은 취소/);
+  assert.match(rules, /대국 재개.*두 사람이 연속으로.*점수 확정.*죽은 돌.*중국식 면적.*살아 있는 내 돌.*빈 점.*중립.*잡은 돌은 따로 더하지.*백.*덤 6\.5점/);
+});
+
+test('baduk illustrations preview the last liberty before removing both white stones', () => {
+  const {art, demo} = games.baduk;
+  assert.equal(art,badukBadge());
+  assert.notEqual(art,games.omok.art);
+  assert.match(art,/^<svg viewBox="0 0 100 100" aria-hidden="true"/);
+  const pictures = demo.map(([,picture]) => picture);
+  assert.equal(pictures.length,3);
+  assert.equal(new Set(pictures).size,3);
+  assert.doesNotMatch(art+pictures.join(''), /<image|<use|<text|\bid=|href=|https?:|undefined|NaN/);
+  for (const picture of pictures) assert.match(picture, /^<svg .*role="img" aria-label="[^"]+"/);
+  const positions = pictures.map(pic => [...pic.matchAll(/translate\((\d+ \d+)\)[^]*?<circle r="17" fill="(#[a-f0-9]+)"/g)]
+    .map(([,xy,color]) => [xy,color]));
+  const black = ['70 104','110 64','150 64','110 144','150 144'].map(xy => [xy,'#272039']);
+  const before = [...black,['110 104','#fffdf7'],['150 104','#fffdf7']];
+  assert.deepEqual(positions,[before,before,[...black,['190 104','#272039']]]);
+  assert.match(pictures[1],/마지막 활로.*반투명 흑돌/);
+  assert.match(demo[1][2], /착수/);
+  assert.match(demo[2][2], /두 점이 함께 잡혔어요/);
+});
+
 test('carrot recruitment is distinct from duel matching', () => {
   const game = games.carrot, rules = game.rules.map(([,text])=>text).join(' ');
   assert.equal(game.players,'3~8인');
-  assert.match(matching.join(' '), /2인 대결 6종.*3~8인.*무거운 13.*모집 시작.*모집 중인 게임 찾기.*방장.*5m.*1초.*5분.*3초/);
+  assert.match(matching.join(' '), /2인 대결 7종.*3~8인.*무거운 13.*모집 시작.*모집 중인 게임 찾기.*방장.*5m.*1초.*5분.*3초/);
   assert.match(rules, /기본 5명.*모집 시작.*모집 중인 게임 찾기.*5m.*1초/);
   assert.match(rules, /내보낼 수 없.*방장이 나가면.*방장을 맡/);
   assert.equal(game.art,carrotBadge);
