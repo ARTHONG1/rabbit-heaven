@@ -27,7 +27,8 @@ import { pointCSS, pointClock, pointPanel } from './point-ui.js';
 import { openTable } from './omok-controls.js';
 import { omokCSS } from './omok-style.js';
 const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스', baduk: '바둑', kingdom: '그레이트 킹덤' };
-const RULES = { omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '온라인 · 한 수 90초' };
+const DUELS = Object.keys(KINDS).filter(kind => kind !== 'carrot');
+const RULES = { omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '한 수 90초' };
 const VERSION = 3, HAND_MS = 15000;
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
 const version = kind => ['chess','baduk','kingdom','omok','point'].includes(kind) ? 5 : VERSION;
@@ -71,16 +72,13 @@ const CSS = `
 #ok .tile svg{width:min(92%,clamp(72px,16vmin,138px))}
 #ok .tile:disabled{cursor:default}
 #ok .tile:disabled:not(.selected){filter:saturate(.3);opacity:.58}
-#ok .kingdom{width:100%;display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,18px);padding:7px;color:#312451;background:linear-gradient(105deg,#b3deff,#fff8e2 50%,#ffcd9a);border:2px solid #fff6df;box-shadow:0 4px #b58067,0 6px #201b3e;border-radius:18px;font-size:clamp(16px,2.5vmin,21px)}
-#ok .kingdom strong{display:flex;align-items:center;gap:8px}
-#ok .kingdom svg{width:39px;filter:drop-shadow(0 2px 0 #31245133)}
-#ok .card .kingdom button:not(.tile){font-size:clamp(13px,2vw,16px);min-width:0;padding:8px 13px;min-height:38px;background:#fff8ef;color:#392b5a;border:1px solid #6e507a;box-shadow:0 2px #684c75}
-#ok .card .kingdom button[data-kind]{background:#38295d;color:white}
-#ok .kingdom em{font-style:normal;font-size:.85em;color:#9affdc;margin-left:5px}
-#ok .kingdom button:disabled{opacity:.55;cursor:default}
+#ok .card .recruit{display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,16px);width:100%;color:#442e21;background:linear-gradient(#ffebbb,#ffce83);border:2px solid #fff2d5;box-shadow:0 4px #c77a3d,0 6px #201b3e}
+#ok .recruit svg{width:clamp(24px,5vmin,42px);flex:none}
+#ok .recruit small{font-size:.85em}
+#ok .recruit:disabled{opacity:.58;cursor:default}
+#ok .card .local-play{background:#e5ddff;color:#352652;border:2px solid #fff;box-shadow:0 4px #8375b2,0 6px #201b3e}
 #ok .games .tile[data-kind=kingdom]{--tile:#b3deff;--base:#5586ac}
 #ok-near span{font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center}
-@media(max-width:560px){#ok .kingdom{gap:5px;flex-wrap:wrap}#ok .kingdom strong{width:100%;justify-content:center}#ok .kingdom svg{width:28px}#ok .card .kingdom button:not(.tile){padding:6px 9px}}
 #ok .card .solos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%;margin-bottom:3px}
 #ok .card .solos button:not(.tile){display:flex;justify-content:center;align-items:center;gap:6px;padding:9px 4px;font-size:clamp(15px,2vw,20px)}
 #ok .card .solos .baduk{background:#ffe0a1;color:#442e21;border:2px solid #fff0d2;box-shadow:0 5px #b77c48,0 7px #201b3e}
@@ -136,8 +134,9 @@ const CSS = `
 #ok #inbox::after{content:'OFF';padding:5px 8px;border-radius:14px;color:#fff;background:#645981;font-size:12px}
 #ok #inbox[aria-checked=true]::after{content:'ON';background:var(--mint);color:var(--ink)}
 #ok .card:not([data-mode=pick]) #inbox,#ok .card #inbox[hidden],#ok .games .tile em:empty{display:none}
-#ok .choices.games.direct{grid-template-columns:repeat(8,minmax(0,1fr))}
 @media(max-width:540px),(max-height:500px){
+ #ok .games .tile em{font-size:12px;padding:2px 4px}
+ #ok .card[data-mode=pick] #ok-h{font-size:clamp(20px,5vw,26px)}
  #ok .card #inbox{font-size:12px;min-height:32px;gap:5px;padding:3px 4px 3px 8px}
  #ok .card #inbox::after{font-size:11px;padding:4px 6px}
  #ok header:has(#inbox:not([hidden])) .tag{justify-self:start;line-height:32px}
@@ -146,19 +145,18 @@ const CSS = `
 #ok .choices.games{grid-template-columns:repeat(8,minmax(0,1fr));gap:clamp(6px,1.1vw,14px)}
 #ok .games .tile{font-size:clamp(15px,2.35vw,22px);padding:clamp(6px,1.6vh,16px) 1px}
 #ok .games .tile:nth-child(4){--tile:#cab6ff;--base:#8860c7}
-#ok .games .tile[data-kind=carrot]{--tile:#ffce83;--base:#c77a3d}
 #ok .games .tile[data-kind=baduk]{--tile:#ffe0a1;--base:#b77c48}
 #ok .games .tile[data-kind=chess]{--tile:#bcf1ed;--base:#3e9397}
 #ok .games .tile:nth-child(5){--tile:#ffbad9;--base:#c66c97}
 #ok .games .tile svg{width:min(80%,14vh,105px)}
 #ok .games .tile small{font-size:clamp(12px,1.65vw,15px)}
-#ok .games .tile em{font-style:normal;font-size:13px;padding:3px 8px;background:#fff9;border-radius:20px}
-#ok .games .tile em.busy{background:#38295d;color:#fff}
+#ok .games .tile em,#ok .recruit em{font-style:normal;font-size:13px;padding:3px 8px;background:#fff9;border-radius:20px}
+#ok .games .tile em.busy,#ok .recruit em.busy{background:#38295d;color:#fff}
 #play-ui #context:has(#ok-invite.group){flex-direction:column}
 #play-ui #ok-near{align-items:center;justify-content:center;gap:6px;background:#201942ed;border:1px solid #86eed6;border-radius:24px;padding:4px 5px 4px 13px;color:#fff;max-width:96vw;word-break:keep-all;font-weight:850}
 #play-ui #context #ok-near button{flex:none;padding:.36em .65em;font-size:1em;min-width:38px;min-height:38px}
 @media(max-width:890px) and (min-height:481px), (max-width:720px){
- #ok .choices.games,#ok .choices.games.direct{grid-template-columns:repeat(8,minmax(0,1fr));gap:14px 6px}
+ #ok .choices.games{gap:14px 6px}
  #ok .games .tile{grid-column:span 2;padding:6px 1px;gap:2px;font-size:clamp(14px,4vw,18px)}
  #ok .games .tile svg{width:min(10vh,68px,80%)}
  #ok .games .tile small{display:none}
@@ -169,8 +167,6 @@ const CSS = `
 @media(max-height:480px){#ok .games .tile small{display:none}#ok .games .tile svg{width:11vh}}
 @media(max-height:620px){#ok .card[data-mode=pick]{padding:10px;gap:6px}#ok [data-mode=pick] #ok-b{gap:10px}#ok .card .solos svg{display:none}}
 @media(max-height:480px) and (min-width:520px){
- #ok .choices.games:not(.direct){grid-template-columns:repeat(8,minmax(0,1fr))}
- #ok .choices.games.direct{grid-template-columns:repeat(8,minmax(0,1fr))}
  #ok .games .tile{grid-column:auto;display:grid;font-size:clamp(13px,2.2vw,17px);gap:2px}
  #ok .games .tile em{font-size:12px;padding:2px 4px}
 }
@@ -221,9 +217,9 @@ function button(title, fn, style = '', parent = el.b) {
 const iconFor = key => key === 'kingdom' ? kingdomBadge : key === 'baduk' ? badukBadge() : key === 'chess' ? chessBadge() : key === 'carrot' ? carrotBadge : key === 'memory' ? memoryBadge : art(key === 'rps' ? 'scissors' : key);
 function choices(hands) {
   const row = document.createElement('div'); row.className = hands ? 'choices' : 'choices games'; el.b.appendChild(row);
-  const direct = !hands && S.op !== undefined;
-  if (direct) row.classList.add('direct');
-  const keys = hands ? HANDS : Object.keys(KINDS).filter(k => direct ? k !== 'carrot' : k !== 'kingdom');
+  // 공개 신청과 직접 초대 모두 같은 2인 게임 목록을 쓴다.
+  if (!hands) { row.setAttribute('role','group'); row.setAttribute('aria-label','2인 대결'); }
+  const keys = hands ? HANDS : DUELS;
   keys.forEach((key, i) => {
     const title = hands ? RPS[i] : KINDS[key];
     const b = button(title, () => hands ? hand(i) : pick(key), 'tile', row);
@@ -261,11 +257,11 @@ function updateCounts(t) {
     return;
   }
   const solo = NET.state === '혼자 모드';
-  const hint = solo ? '혼자 모드예요. 아래에서 혼자 할 게임을 골라요.' : '게임을 고르면 자동으로 상대를 찾아요. 기다리며 돌아다녀도 돼요!';
+  const hint = solo ? '혼자 모드예요. 아래에서 연습하거나 한 기기로 둘이 즐겨요.' : '대기 중인 친구가 있으면 바로 매칭돼요. 없으면 돌아다니며 기다려요!';
   if (el.p.textContent !== hint) el.p.textContent = hint;
   for (const b of el.b.querySelectorAll('[data-kind]')) {
     const group = b.dataset.kind === 'carrot';
-    const n = REMOTE.filter(r => group ? groups.get(r.wait)?.open && queued(r,r.wait,t) : queued(r,b.dataset.kind,t)).length;
+    const n = REMOTE.filter(r => group ? groups.get(r.wait)?.open && queued(r,r.wait,t) : queued(r,b.dataset.kind,t) && !(cooldown.get(r.id) > t)).length;
     const count = b.querySelector('em'), text = group ? `모집 ${n}팀` : `대기 ${n}명`;
     if (count.textContent !== text) {
       count.textContent = text; count.classList.toggle('busy', n > 0);
@@ -940,25 +936,23 @@ function render() {
     button('닫기', close);
   } else if (S.phase === 'pick') {
     el.tag.textContent = '게임하기';
-    el.h.textContent = '함께 하기';
-    const banner = document.createElement('div'); banner.className = 'kingdom'; el.b.append(banner);
-    banner.innerHTML = `<strong>${kingdomBadge}그레이트 킹덤</strong>`;
-    const online = button('온라인 대결',()=>pick('kingdom'),'',banner);
-    online.dataset.kind = 'kingdom'; online.title = RULES.kingdom;
-    online.setAttribute('aria-label','그레이트 킹덤 온라인 대결');
-    online.append(document.createElement('em'));
-    const local = button('한 기기 2인', () => {
-      cancelSearch(); close();
-      location.assign(location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/great-kingdom/' : './great-kingdom/');
-    }, '',banner);
-    local.setAttribute('aria-label','그레이트 킹덤 한 기기 2인');
+    el.h.textContent = '함께 하기 · 2인 대결';
     choices(false);
+    const recruit = button(KINDS.carrot, () => pick('carrot'), 'recruit');
+    recruit.dataset.kind = 'carrot';
+    recruit.setAttribute('aria-label', KINDS.carrot);
+    recruit.innerHTML = `${carrotBadge}<span>${KINDS.carrot}</span><small>3~8인 모집</small><em></em>`;
     updateCounts(now());
     const solos = document.createElement('div'); solos.className = 'solos'; el.b.append(solos);
     for (const [title, icon, style, launch] of [['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',()=>practiceBoard('chess')],['바둑 연습',badukBadge(),'baduk',()=>practiceBoard('baduk')]]) {
       const b = button(title, () => { cancelSearch(); close(); launch(); }, style, solos);
       b.innerHTML = `${icon}<span><small>혼자 하기</small> ${title}</span>`;
     }
+    const local = button('그레이트 킹덤 · 한 기기 2인', () => {
+      cancelSearch(); close();
+      location.assign(location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/great-kingdom/' : './great-kingdom/');
+    }, 'local-play');
+    local.setAttribute('aria-label','그레이트 킹덤 한 기기 2인');
     button('게임 도감', null).dataset.guide = '';
     button('닫기', close);
   } else if (S.phase === 'count') {

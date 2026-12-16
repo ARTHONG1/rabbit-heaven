@@ -40,3 +40,18 @@ test('expired, stale, incompatible and cooling peers cannot match; rejoining inv
   list[0].seen=list[0].ticket.seen=179000;seek(179000);assert.equal(seek(180000),undefined);
   assert.equal(elapsed(12999),'00:12');assert.equal(elapsed(65000),'01:05');
 });
+
+for (const kind of ['omok','gugu','rps','point','memory','chess','baduk','kingdom']) {
+  test(`${kind}: existing and later applicants match while moving, not with a group`,()=>{
+    const first = new Search(kind,0), second = new Search(kind,1000), cooldown = new Map();
+    const a = {...player(1,1),wait:kind}, b = {...player(2,2),wait:kind};
+    const group = {...player(3,1),wait:'host:1:3',tx:0,tz:0};
+    assert.equal(first.focus([group],cooldown,0),null);
+    assert.equal(first.focus([group],cooldown,900),null);
+    first.focus([group,b],cooldown,1000);
+    second.focus([group,a],cooldown,1000);
+    a.tx=-30;b.tx=30;
+    assert.equal(first.focus([group,b],cooldown,1500),b);
+    assert.equal(second.focus([group,a],cooldown,1500),a);
+  });
+}
