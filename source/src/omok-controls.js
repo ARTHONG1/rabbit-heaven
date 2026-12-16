@@ -1,40 +1,44 @@
-import { SIZE as N, bridge, free, lines } from './point-game.js';
+import { SIZE, free, lines } from './point-game.js';
 import { coord } from './omok-view.js';
 import { omokScene } from './omok-scene.js';
 
 export const canPick=(s,i)=>s.phase==='play'&&!s.resigning && (s.point
-  ? s.point.picking && !s.point.cells.includes(i) && free(s.point.board,i)
+  ? s.point.picking && s.point.canSelect(i)
   : s.clock.player===s.me && free(s.clock.board,i));
-export const phaseKey=s=>s.phase+':'+(s.point?`${s.point.round}:${s.point.cells.length}`:s.clock.turn);
+export const phaseKey=s=>s.phase+':'+(s.point?`${s.point.round}:${s.point.picking}:${s.point.bidding}:${s.point.draft.join()}`:s.clock.turn);
 
 // 포인터 미리보기는 확정·시간 초과 후보와 분리한다. 배분과 잔액은 렌더러에 넘기지 않는다.
 export function tableState(s,target=-1) {
   const {point:p,clock,me}=s, playing=s.phase==='play'&&!s.resigning;
   const board=(p||clock).board, valid=canPick(s,target);
   const active=playing&&(p?p.picking:clock.player===me);
-  let markers=[];
-  if(p&&playing) {
-    markers=valid?[...p.cells,target]:p.markers;
-    if(markers.length===2)markers.push(bridge(board,...markers));
+  // 상대의 선택 중에는 후보를 읽지도 않는다. 세 곳을 다 고르면 새 A 미리보기만 별도로 표시한다.
+  const markers=p&&playing&&(p.picking||p.bidding)?[...p.markers]:[];
+  const confirmed=markers.length;
+  let restart=-1;
+  if(p&&valid&&!markers.includes(target)) {
+    if(confirmed<3)markers.push(target);
+    else restart=target;
   }
-  return {board,me,active,valid,markers,confirmed:p?.cells.length||0,
+  return {board,me,active,valid,markers,confirmed,restart,
     last:p?[...p.last]:clock.stones.slice(-1),ghost:!p&&valid?target:-1,
     lines:p?p.lines:clock.winner?lines(board):[]};
 }
 export function openTable(el,s,looks,place,allowed,button) {
-  const c=el.c,angle=el.stage.querySelector('.ok-angle'),scene=omokScene(c,looks);
+  const N=s.point?SIZE:15;
+  const c=el.c,angle=el.stage.querySelector('.ok-angle'),scene=omokScene(c,looks,N);
   const events=new AbortController(), listen=(type,fn)=>c.addEventListener(type,fn,{signal:events.signal});
   const touch=navigator.maxTouchPoints>0 || matchMedia('(pointer: coarse)').matches;
   let key,steep=false,quick=false,confirm,toggle,tip,keyboard=false,drag,flash;
-  let cursor=112,pending=-1,hover=-1,highlight=-1;
+  let cursor=(N*N-1)/2,pending=-1,hover=-1,highlight=-1;
   function reset(){drag=null;pending=hover=highlight=-1;clearTimeout(flash);}
   function draw(){
     const target=hover>=0?hover:keyboard?cursor:pending;
     const view=tableState(s,target),i=drag?hover:cursor,k=view.markers.indexOf(i);
     const label=['빈자리','흑돌','백돌'][view.board[i]];
-    const position=i<0?'판 밖':`${coord(i)}, ${k<0?label:'ABC'[k]+' 자리'}`;
+    const position=i<0?'판 밖':`${coord(i,N)}, ${view.restart===i?'새 A 자리':k<0?label:'ABC'[k]+' 자리'}`;
     c.dataset.active=String(view.active);c.setAttribute('aria-disabled',String(!view.active));
-    c.setAttribute('aria-label',`오목판 15×15. ${position}. 방향키로 이동, 엔터로 ${s.point?'후보 선택':'돌 놓기'}`);
+    c.setAttribute('aria-label',`오목판 ${N}×${N}. ${position}. 방향키로 이동, 엔터로 ${s.point?'후보 선택':'돌 놓기'}`);
     scene.show({...view,steep,highlight,cursor:keyboard?cursor:-1,lens:drag?.touch?hover:-1});
     if(confirm) {
       confirm.disabled=!canPick(s,pending);confirm.hidden=quick;

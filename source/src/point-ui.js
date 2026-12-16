@@ -5,7 +5,7 @@ const labels = ['A','B','C'];
 export const pointCSS = `
 #ok .point .bids{display:grid;width:100%;max-width:580px;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
 #ok .point .bid{--accent:var(--mint);display:grid;align-items:center;justify-items:center;gap:3px;
-  grid-template:'mark value' auto 'pos pos' auto 'less more' auto / repeat(2,minmax(0,1fr));
+  grid-template:'mark value' auto 'pos pos' auto 'less more' auto / minmax(0,1fr) minmax(0,1fr);
   background:#031b20a6;border-radius:14px;padding:5px;box-shadow:inset 0 2px var(--accent)}
 #ok .point .bid[data-cell=B]{--accent:var(--coral)}
 #ok .point .bid[data-cell=C]{--accent:var(--gold)}
@@ -43,45 +43,36 @@ export const pointCSS = `
 }
 `;
 
-export function pointClock(el, game, time) {
-  const me = game.me, mine = game.running(me);
-  const due = game.due(mine ? me : 3 - me);
-  const seconds = Math.max(0,Math.ceil((due-time)/1000));
-  let status = '공개 대기 중';
-  if (Number.isFinite(due)) {
-    const who = mine ? (game.bidding ? '내 배분' : '내 차례') : '상대';
-    const action = game.bidding ? '배분 확정' : `${game.cells.length ? 'B' : 'A'} 확정`;
-    const prompt = game.picking && game.preview < 0 ? `빈칸을 골라 ${action}!` : `${action}을 눌러요`;
-    const warning = mine && seconds <= 10 ? ` · ${prompt}` : '';
-    status = seconds ? `${who} ${seconds}초${warning}` : '시간 종료 · 확인 중';
-  }
-  if (el.clock.textContent !== status) {
-    el.clock.textContent = status;
-    el.clock.classList.toggle('urgent',mine && seconds <= 10);
+export function pointClock(el,game,time) {
+  const mine=game.running(game.me), due=game.due(mine ? game.me : 3-game.me);
+  const seconds=Math.max(0,Math.ceil((due-time)/1000));
+  const who=mine ? '내' : '상대';
+  const status=!Number.isFinite(due) ? '세 자리 결과 확인 중' : !seconds ? '시간 종료 · 확인 중' :
+    `${who} ${game.bidding ? '배분' : '선택'} ${seconds}초`;
+  if(el.clock.textContent!==status) {
+    el.clock.textContent=status;
+    el.clock.classList.toggle('urgent',mine && seconds<=10);
   }
 }
 
-export function pointPanel(el, session, button, confirm, resign, highlight) {
-  const {point:g, me} = session;
-  const mine = g.first === me, letter = mine ? 'A' : 'B';
-  el.tag.textContent = `포인트 오목 · ${g.round}라운드 · 나 ${me === 1 ? '흑돌' : '백돌'}`;
-  el.clock = document.createElement('span'); el.clock.className = 'clock'; el.clock.role = 'timer'; el.tag.append(el.clock);
+export function pointPanel(el,session,button,confirm,resign,highlight,op) {
+  const {point:g,me}=session, mine=g.first===me;
+  const stone=p=>p===1 ? '흑' : '백';
+  el.tag.textContent=`${g.round}라운드 · 나(${stone(me)}) vs ${op}(${stone(3-me)})`;
+  el.clock=document.createElement('span'); el.clock.className='clock'; el.clock.role='timer'; el.tag.append(el.clock);
   pointClock(el,g,performance.now());
   function note(text,cls='') {
-    const node = document.createElement('div'); node.className = cls; node.textContent = text; el.extra.append(node);
+    const node=document.createElement('div'); node.className=cls; node.textContent=text; el.extra.append(node);
     return node;
   }
-  if (g.idle[me] && (g.pickMs === undefined || g.autoPick[me]) && !g.locked) {
-    note('이번에도 직접 확정하지 않으면 져요.','warning');
-  }
-  if (g.bidding) {
-    el.h.textContent = g.locked ? (g.autoBid[me] ? '배분이 자동 확정됐어요' : '배분을 확정했어요') : `내 ${g.budget[me]}점을 나눠 주세요`;
-    el.p.textContent = `동점이면 내 칸: ${mine ? 'A · C' : 'B'}  |  상대 ${g.peerReady ? '확정' : '배분 중'}`;
+  if(g.bidding) {
+    el.h.textContent=g.locked ? (g.autoBid ? '1점씩 자동 배분했어요' : '배분을 확정했어요') : `내 ${g.budget}점을 나눠 주세요`;
+    el.p.textContent=`선택자 ${stone(g.first)} · 동점은 ${mine?'상대':'내'} 몫 | 상대 ${g.peerReady?'확정':'배분 중'}`;
     const row = note('','bids');
     const controls = labels.map((label,k) => {
       const box = document.createElement('div'); box.className = 'bid'; box.dataset.cell = label;
       const marker = document.createElement('b'), position = document.createElement('span'), value = document.createElement('strong');
-      marker.textContent = label; position.textContent = coord(g.cells[k]);
+      marker.textContent = label; position.textContent = coord(g.cells[k],19);
       box.role = 'group'; box.setAttribute('aria-label',`${label} ${position.textContent}`);
       box.append(marker,position); row.append(box);
       const change = delta => {
@@ -103,19 +94,18 @@ export function pointPanel(el, session, button, confirm, resign, highlight) {
       balance.textContent = `남은 ${g.left}점 중 ${Math.floor(g.left/2)}점 이월 → 다음 ${nextBudget(g.left)}점`;
     }
     refresh();
-    note('C는 두 칸의 중점에 가장 가까운 빈자리예요.','hint');
-    if (!g.locked) note('시간이 다 되면 지금 배분대로 확정해요.','hint');
-    button(g.locked ? '기다리는 중' : '배분 확정',confirm,'y').disabled = g.locked;
+    if(!g.locked) note('비공개 · 최소 1점씩, 시간 초과 시 1·1·1점','hint');
+    button(g.locked ? '기다리는 중' : '배분 확정',confirm,'y').disabled=g.locked;
   } else {
-    const target = g.cells.length ? 'B' : 'A';
-    el.h.textContent = g.picking ? `${target} 자리를 골라요` : `상대가 ${target}를 고르고 있어요`;
-    el.p.textContent = g.picking ? (g.preview < 0 ? '빈 교차점을 누르고 확정하세요.' : `${target} · ${coord(g.preview)}  |  다시 눌러 변경`) : `내 자리는 ${letter} · 내 점수 ${g.budget[me]}점`;
-    if (g.last.length) note(`지난 결과  ·  ${g.last.map((i,k) => `${labels[k]} ${g.board[i] === me ? '나' : '상대'}`).join('  /  ')}`,'balance');
-    if (g.autoPick[me]) note(`${letter} 자리가 자동 확정됐어요.`);
-    note('A와 B 사이에 C가 생겨요. 각 칸에 더 많이 낸 쪽이 돌을 놓아요.','hint');
-    if (g.picking) note('시간이 다 되면 고른 자리로, 안 고르면 가운데와 가장 가까운 빈칸으로 확정해요.','hint');
-    button(g.picking ? `${target} 확정` : '상대 차례',confirm,'y').disabled = !g.picking || g.preview < 0;
+    const n=g.draft.length;
+    el.h.textContent=g.picking ? `한 줄로 세 자리 선택 · ${n}/3` : '상대가 고르고 있어요';
+    el.p.textContent=`선택자 ${stone(g.first)} · 내 점수 ${g.budget}점 · 동점은 ${mine?'상대':'내'} 몫`;
+    if(g.last.length) note(`지난 결과 · ${g.last.map((i,k)=>`${labels[k]} ${stone(g.board[i])}`).join(' / ')}`,'balance');
+    if(g.picking && n) note(g.draft.map((i,k)=>`${labels[k]} ${coord(i,19)}`).join('  ·  '));
+    note(g.picking ? (n===3 ? '다시 누르면 취소, 다른 곳을 누르면 새로 선택해요.' :
+      '가로·세로·대각선으로 이어진 빈 세 곳을 눌러요.') : '세 자리가 정해지면 동시에 점수를 나눠요.','hint');
+    button(g.picking ? '세 자리 확정' : '상대 차례',confirm,'y').disabled=!g.picking || n!==3;
   }
-  button('규칙', null).dataset.guide = '';
+  button('규칙',null).dataset.guide='';
   button('기권',resign);
 }

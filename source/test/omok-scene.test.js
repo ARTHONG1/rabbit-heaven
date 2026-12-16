@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PointGame } from '../src/point-game.js';
+import { PointGame, lines } from '../src/point-game.js';
 import { OmokGame } from '../src/duel-clock.js';
 import { tableState, phaseKey, canPick } from '../src/omok-controls.js';
 
@@ -20,21 +20,36 @@ test('five or more stones highlight the entire winning row only after the win',(
   }
   s.phase='over';assert.deepEqual(tableState(s).lines,[{start:0,end:5,color:1}]);assert.equal(canPick(s,9),false);
 });
-test('B hover previews C without changing a confirmed cell, packet or timeout choice',()=>{
-  const point=new PointGame(2,0),s={phase:'play',me:2,point};
-  point.pick(109,1);const before=point.packet();assert.equal(canPick(s,109),false);
-  assert.deepEqual(tableState(s,115).markers,[109,115,112]);point.board[112]=1;
-  assert.deepEqual(tableState(s,115).markers,[109,115,97]);
-  assert.deepEqual(point.packet(),before);assert.equal(point.preview,-1);assert.deepEqual(point.cells,[109]);
-  point.select(115,2);point.confirm(3);const view=tableState(s);
-  assert.deepEqual(view.markers,[109,115,97]);assert.equal(view.confirmed,3);
-  point.bids=[4,2,2];point.budget[1]=12;assert.deepEqual(tableState(s),view);
-  assert.equal(point.packet().bid,undefined);
+test('local hover follows legal tap order, including undo and restart, without changing the draft',()=>{
+  const point=new PointGame(1,0),s={phase:'play',me:1,point},key=phaseKey(s);
+  assert.equal(canPick(s,361),false);assert.equal(canPick(s,360),true);
+  point.select(360,1);assert.notEqual(phaseKey(s),key);
+  assert.equal(canPick(s,360),true);assert.equal(canPick(s,0),false);
+  assert.deepEqual(tableState(s,358).markers,[360,358]);
+  point.select(358,2);assert.deepEqual(tableState(s).markers,[360,358]);
+  const packet=point.packet(),preview=tableState(s,359);
+  assert.deepEqual(point.packet(),packet);assert.equal(packet.cells,undefined);
+  assert.deepEqual(preview.markers,[360,358,359]);assert.equal(preview.confirmed,2);
+  assert.deepEqual(point.draft,[360,358]);assert.deepEqual(point.cells,[]);
+  point.select(359,3);assert.equal(tableState(s,0).restart,0);
+  assert.deepEqual(tableState(s,358).markers,[360,358,359]);assert.equal(canPick(s,358),true);
+  point.select(0,4);assert.deepEqual(tableState(s).markers,[0]);
+  point.select(0,5);assert.deepEqual(tableState(s).markers,[]);
 });
-test('all three stones appear together, both lines remain on a draw',()=>{
-  const point=new PointGame(1,0),s={phase:'play',point,me:1};
-  point.board.fill(1,0,4);point.board.fill(2,30,34);point.pick(4,1);point.pick(34,2);
-  point.settle([1,1,1],5);s.phase='over';const v=tableState(s);
-  assert.equal(point.outcome,3);assert.deepEqual(v.last,[4,34,19]);assert.deepEqual(v.markers,[]);
-  assert.deepEqual(v.lines.map(l=>l.color),[1,2]);
+
+test('only the picker sees the draft and no private allocations are passed to the scene',()=>{
+  const point=new PointGame(2,0),s={phase:'play',me:2,point};
+  point.draft=[0,2];assert.equal(canPick(s,1),false);assert.deepEqual(tableState(s,1).markers,[]);
+  point.pick([0,2,1],3,3);const view=tableState(s,3);
+  assert.deepEqual(view.markers,[0,2,1]);assert.equal(view.confirmed,3);
+  point.bids=[4,2,2];point.budget=12;assert.deepEqual(tableState(s),view);
+  assert.ok(!('bids' in view)&&!('budget' in view));
+});
+
+test('point result shows both exact fives and all last stones, but not an overline',()=>{
+  const point=new PointGame(1,0),s={phase:'over',point,me:1};
+  point.board.fill(1,0,5);point.board.fill(2,19,24);point.board.fill(1,38,44);
+  point.last=[4,23,42];point.lines=lines(point.board);
+  const v=tableState(s);assert.deepEqual(v.last,[4,23,42]);assert.deepEqual(v.markers,[]);
+  assert.deepEqual(v.lines,[{start:0,end:4,color:1},{start:19,end:23,color:2}]);
 });

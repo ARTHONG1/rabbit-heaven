@@ -25,14 +25,14 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
   assert.match(text, /둘 다 자리를 비워.*먼저 기권.*승자도 보상도 없어요/);
   assert.match(text, /연결이 끊기면 기권으로 보지 않고 최대 15초.*승패 없이/);
   assert.match(text, /전체 시간.*점수로 이긴 판도 포함.*시간 초과로 자동 진행.*기권, 방치패, 체스·바둑·그레이트 킹덤 시간패.*제외/);
-  for (const id of ['omok','point','rps','gugu','memory']) {
+  for (const id of ['omok','rps','gugu','memory']) {
     assert.match(outcome(games[id]), /차례를 한 번 놓쳐도 왕관과 성장은 그대로.*기권을 확정.*방치.*초기화.*자동 진행.*학교 순위에 반영하지 않아요/);
   }
 });
 
 test('game rules and examples only mention their current timers', () => {
   const limits = {
-    kingdom:['90초'], baduk:['90초'], chess:['90초'], omok:['60초'], point:['30초','45초'], rps:['15초'],
+    kingdom:['90초'], baduk:['90초'], chess:['90초'], omok:['60초'], point:['90초','15초'], rps:['15초'],
     gugu:['150초','30초'], memory:['25초','5분'], carrot:['3초','5분','25초'], magic:['8분']
   };
   for (const [id, expected] of Object.entries(limits)) {
@@ -59,13 +59,32 @@ test('omok and memory count only consecutive missed turns of the same player', (
   }
 });
 
-test('point omok explains automatic picks, carryover, the time bank and whole-round inactivity', () => {
+test('point omok gives one selector the whole triple and keeps bids private', () => {
   const point = rulesFor('point');
-  assert.match(point, /A 선택 30초.*B 선택 30초.*미리 고른 칸.*없으면 판 한가운데에 가장 가까운 빈칸/);
-  assert.match(point, /동시 배분 45초.*세 칸 모두에 1점 이상.*그대로.*맞지 않으면 1·1·1점/);
-  assert.match(point, /라운드마다.*고를 때마다 30초.*나눌 때마다 45초/);
-  assert.match(point, /자리도 배분도 직접 확정하지 않은 라운드가 두 번 연속이면 져요.*첫 라운드에 둘 다.*자동으로 나누지 않고 승패 없이/);
-  assert.match(point, /남은 점수의 절반.*1·1·1점.*7점이 남아요.*13점/);
+  assert.match(point, /자리 선택 · 90초.*흑부터.*번갈아.*선택자만 19×19.*가로·세로·대각선.*연속한 빈 교차점 세 곳.*직접 눌러.*순서는 자유/);
+  assert.match(point, /동시 배분 · 90초.*각자 10점.*가진 점수 안에서.*세 자리마다 1점 이상의 정수.*비밀/);
+  assert.match(point, /상대의 배분과 잔액.*라운드가 끝나도.*대결이 끝나도 공개하지 않아요/);
+  assert.match(point, /자리마다 더 많이 낸 사람.*동점이면.*선택자가 아닌 사람/);
+  assert.match(point, /10점에 남은 점수의 절반.*소수점은 버려.*7점이 남.*13점/);
+  assert.equal(games.point.video, undefined);
+  assert.doesNotMatch(JSON.stringify(games.point), /중점|5개 이상|방송|https?:|href=/);
+});
+
+test('point omok counts exact fives after all stones land and distinguishes zero from tied wins', () => {
+  const point = rulesFor('point');
+  assert.match(point, /세 돌을 동시에 놓은 뒤.*정확히 5개.*6개 이상.*장목.*오목이 아니/);
+  assert.match(point, /둘 다 만들면 오목 수가 많은 쪽.*두 줄.*한 줄.*흑이 이겨/);
+  assert.match(point, /둘 다 오목이 없으면 다음 라운드/);
+  assert.match(point, /우리 게임 규칙 · 무승부.*둘 다 오목을 만들고 오목 수가 같으면 무승부.*연속한 빈 세 자리가 더 없어도 무승부.*라운드 수에는 제한이 없/);
+});
+
+test('point omok project rules cover color assignment, automatic rounds and connection recovery', () => {
+  const point = rulesFor('point');
+  assert.match(point, /유배지.*이번.*더 오래 머문 사람이 흑.*같거나 다른 세계.*무작위/);
+  assert.match(point, /시간 초과.*규칙에 맞는 빈 세 자리.*자동.*확정하지 않은 사람은 1·1·1점.*자동 배분/);
+  assert.match(point, /방치패는 없.*한 라운드라도 자동 진행.*학교 순위에서 제외/);
+  assert.match(point, /15초 안에 원래 접속이 복구.*새 접속으로 대신할 수 없.*기권.*무효/);
+  assert.match(outcome(games.point), /기권.*초기화.*방치패는 없.*자동 진행.*학교 순위에 반영하지 않아요/);
 });
 
 test('rock paper scissors awards just one round, retries mutual silence and counts ties toward seven rounds', () => {
@@ -218,9 +237,18 @@ test('carrot covers timeout, refill, elimination, draws and rank eligibility', (
   assert.match(outcome(game), /다른 학교.*한 명 이상.*공개.*1승.*시간 초과로 자동 선택.*중도 이탈.*학교 순위에 반영하지 않/);
 });
 
-test('point example reveals A, B and C in order and matches the narrated winner', () => {
-  const colors = games.point.demo.map(([, picture]) =>
-    [...picture.matchAll(/fill="(#272039|#fffdf7)"/g)].map(([, color]) => color));
+test('point example shows only my bids and places all three stones together in an overline trap', () => {
+  assert.match(games.point.demo[0][2], /왼쪽부터 오른쪽으로.*A, B, C/);
+  const pictures = games.point.demo.map(([,picture]) => picture);
+  assert.deepEqual([...pictures[0].matchAll(/>([ABC])<\/text>/g)].map(m=>m[1]), ['A','B','C']);
+  const rows = pictures.map(pic => [...pic.matchAll(/translate\((\d+) 53\)"><circle [^>]*fill="(#[a-f0-9]+)"/g)]
+    .map(([,x,color]) => [Number(x),color]));
   const black = '#272039', white = '#fffdf7';
-  assert.deepEqual(colors, [[], [], [black], [black, white], [black, white, white]]);
+  const four = [30,90,150,210].map(x => [x,black]);
+  const selected = [...four,[270,'#80f4d1'],[330,'#ffaca8'],[390,'#ffda75']];
+  assert.deepEqual(rows, [selected,selected,[...four,[270,black],[330,black],[390,white]]]);
+  assert.deepEqual(pictures.map(pic => [...pic.matchAll(/<span>(.*?)<\/span>/g)].map(m => m[1])),
+    [[],['A · 4점','B · 3점','C · 1점'],[]]);
+  assert.match(pictures[2], /aria-label="[^"]*흑돌 여섯 개.*장목/);
+  assert.match(games.point.demo[2][2], /한꺼번에.*여섯 개.*오목으로 세지 않아요/);
 });

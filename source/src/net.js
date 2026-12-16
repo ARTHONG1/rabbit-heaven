@@ -38,7 +38,8 @@ const byeB = new Uint8Array(4); new DataView(byeB.buffer).setUint32(0, NET.id, t
 const byeTopic = str(BASE + '/bye');
 // 개인 수신함: 자동 매칭·대결 등 짧은 JSON (내 id로 된 주제)
 const INB = te.encode(BASE + '/u/' + NET.id);
-let onMsg = null;
+let onMsg = null, onDeparture = null;
+export function onPeerDeparture(fn) { onDeparture=fn; }
 export function onDirect(fn) { onMsg = fn; }
 export function sendDirect(id, obj) { obj.from = NET.id; send(pkt(0x30, str(BASE + '/u/' + id), te.encode(JSON.stringify(obj)))); }
 export const netOnline = () => joined && !!(ws && ws.readyState === 1 && NET.state === '온라인');
@@ -58,18 +59,20 @@ function connect() {
   ws.onmessage = (e) => feed(new Uint8Array(e.data));
   ws.onclose = () => {
     clearTimeout(connectTimer);
+    // A live opponent stays on this broker. Retry it once before rotating.
+    const resume = joined;
     ws = null; rx = new Uint8Array(0); roomTopic = null; resetRoom();
-    later();
+    later(resume);
   };
   ws.onerror = () => { try { ws.close(); } catch {} };
 }
 let stopped = false;
 // 게임 아웃: 연결을 끊고 다시 붙지 않는다 (다시 접속 = 새로고침)
 export function netStop() { stopped = true; clearTimeout(retryTimer); clearTimeout(connectTimer); NET.state = '게임 아웃'; for (const r of REMOTE) r.alive = false; try { send(pkt(0x30, byeTopic, byeB)); send(new Uint8Array([0xe0, 0])); ws && ws.close(); } catch {} }
-function later() {
+function later(resume = false) {
   if (stopped) return;
   NET.state = '재연결 중 · 혼자 가능';
-  bi++;
+  if (!resume) bi++;
   retryTimer = setTimeout(connect, retry * (0.75 + Math.random() * 0.5));
   retry = Math.min(15000, retry * 2);
 }
@@ -108,7 +111,13 @@ function onPacket(t, body) {
     }
     const p = body.subarray(2 + tl);
     const dv = new DataView(p.buffer, p.byteOffset, p.length);
-    if (p.length === 4) { const id = dv.getUint32(0, true); for (const r of REMOTE) if (r.alive && r.id === id) r.alive = false; return; }
+    if (p.length === 4) {
+      if (t!==0x30 || tl!==byeTopic.length-2 || !byeTopic.every((v,i)=>body[i]===v)) return;
+      const id=dv.getUint32(0,true);
+      if (id!==NET.id) onDeparture?.(id);
+      for (const r of REMOTE) if (r.alive && r.id===id) r.alive=false;
+      return;
+    }
     if (p.length !== 16 && p.length !== 32 && p.length !== 5 && p.length !== 6) return;
     // 지금 방의 메시지만 (방을 옮기는 중 도착한 이전 방 메시지 무시)
     if (!roomTopic || tl !== roomTopic.length - 2) return;

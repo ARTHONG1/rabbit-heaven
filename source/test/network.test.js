@@ -16,7 +16,7 @@ function simulate(t) {
   class Socket {
     readyState = 1;
     bufferedAmount = 0;
-    constructor(){ sockets.push(this); }
+    constructor(url){ this.url=url; sockets.push(this); }
     send(b){
       // Relay room traffic and the common departure channel in order after the frame.
       if (b[0] === 0x82) {
@@ -68,6 +68,24 @@ function simulate(t) {
   }
   return {enter,run,rooms,clients,sockets,timers,player};
 }
+
+test('an interrupted session retries its original broker once, then fails over',async t=>{
+  const sim=simulate(t);
+  await sim.enter(1); sim.run(3000);
+  const [client]=sim.clients, [first]=sim.sockets;
+  assert.ok(client.netOnline());
+  function reconnect(socket) {
+    socket.close();
+    assert.equal(client.netOnline(),false);
+    const [timer]=sim.timers;
+    sim.timers.delete(timer); timer.fn();
+    return sim.sockets.at(-1);
+  }
+  const retry=reconnect(first);
+  assert.equal(retry.url,first.url);
+  assert.notEqual(reconnect(retry).url,first.url);
+  client.netStop();
+});
 
 test('150 simultaneous arrivals split into 100 and 50, each sees all roommates', async t => {
   const sim = simulate(t);
@@ -162,4 +180,14 @@ test('queue tickets refresh on a stationary player, disappear on cancel and neve
   assert.ok(!c.REMOTE.some(r=>r.alive && r.ticket));
   a.NET.ticket={order:5,nonce:78};sim.run(200);assert.equal(friend.ticket.nonce,78);
   a.NET.wait='';a.NET.ticket=null;sim.run(200);assert.equal(friend.ticket,null);
+});
+
+test('departure notice names the peer, not our own session or ordinary room traffic',async t=>{
+  const sim=simulate(t);
+  await sim.enter(2);sim.run(3000);
+  const [a,b]=sim.clients, mine=[], theirs=[];
+  a.onPeerDeparture(id=>mine.push(id));b.onPeerDeparture(id=>theirs.push(id));
+  sim.run(1000);assert.deepEqual(mine,[]);
+  b.netRealm('hell');sim.run(100);
+  assert.deepEqual(mine,[b.NET.id]);assert.deepEqual(theirs,[]);
 });

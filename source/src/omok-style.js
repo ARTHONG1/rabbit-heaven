@@ -36,6 +36,7 @@ export const omokCSS = `
 #ok .card.board button:disabled{opacity:.55;cursor:default}
 #ok .card.board .ok-angle{position:absolute;left:2%;bottom:1%;width:90px;height:min(32px,9%);min-height:0;
   padding:0 2px;border-radius:20px;font-size:12px;letter-spacing:-.025em;color:#ffdf98;border-color:#edcc8166;background:#062424de;box-shadow:none}
+#ok .card.board.point .ok-angle{max-width:32%;text-wrap:balance}
 #ok .board.finished #ok-h{color:var(--gold)}
 @media(max-width:420px),(max-height:540px){
   #ok.table-open .card.board{--gap:5px;--pad:7px;--text:13px;--tap:42px}

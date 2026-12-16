@@ -1,333 +1,181 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PointGame, bridge, lines, validBid, nextBudget } from '../src/point-game.js';
-import { pointClock } from '../src/point-ui.js';
-
-function pair() {
-  const a = new PointGame(1,0), b = new PointGame(2,0);
-  assert.equal(b.select(42),false);
-  a.select(110); a.confirm(1); b.receive(a.packet(),2);
-  assert.equal(b.select(110),false);
-  b.select(112);
-  assert.deepEqual(b.markers,[110,112,111]);
-  b.confirm(3); a.receive(b.packet(),4);
-  return [a,b];
-}
-
-test('joint picks, privacy, independent carry, stale and lost packets', () => {
-  const [a,b] = pair();
-  a.bids = [1,2,4];
-  a.confirm(5);
-  assert.equal(a.packet().bid,undefined);
-  b.receive(a.packet(),6);
-  assert.equal(b.packet().bid,undefined);
-  b.confirm(7);
-  assert.equal(a.receive(b.packet(),8),true);
-  assert.equal(a.receive(b.packet(),9),false);
-  assert.equal(a.round,2);
-  b.receive(a.previous,10);
-  assert.deepEqual(a.board,b.board);
-  assert.deepEqual(a.budget,[0,11,13]);
-  assert.deepEqual(a.budget,b.budget);
-  assert.ok(b.picking && !a.picking);
-  assert.deepEqual(a.last.map(i=>a.board[i]),[1,1,1]);
-});
-
-test('budget and cell bounds, malformed reveals, ties', () => {
-  assert.equal(nextBudget(1),10);
-  assert.ok(validBid([8,1,1],10));
-  const [a,b] = pair();
-  a.confirm(5); b.confirm(5);
-  for (const bid of [[0,1,1],[9,1,1],[2,1.1,1],[1,2],null,['3',2,1]]) {
-    assert.ok(!validBid(bid,10));
-    a.receive({...b.packet(),bid},6);
-    assert.equal(a.round,1);
-  }
-  a.receive({...b.packet(),cell:99,bid:[2,1,1]},7);
-  assert.equal(a.round,1);
-  b.receive(a.packet(),8); a.receive(b.previous,9);
-  assert.deepEqual(a.last.map(i=>a.board[i]),[1,2,1]);
-  for (const cell of [-1,1.5,225,112]) assert.equal(b.select(cell),false);
-});
-
-test('30s picks: keep a valid preview once, report the full phase and recover a lost auto packet', () => {
-  const a = new PointGame(1,0), b = new PointGame(2,0);
-  assert.equal(a.deadline,30000);
-  assert.equal(a.autoConfirm(29999),false);
-  assert.equal(a.select(42,29999),true);
-  assert.equal(a.select(43,30000),false);
-  assert.equal(a.timeout(30000),1);
-  assert.equal(a.confirm(30000),false);
-  assert.equal(b.autoConfirm(31000),false); // never invent the other player's choice
-  assert.equal(b.loser,0);
-  assert.equal(a.autoConfirm(30100),true);
-  assert.equal(a.autoConfirm(30101),false);
-  assert.deepEqual(a.cells,[42]);
-  assert.equal(a.packet().autoPick,true);
-  assert.equal(a.packet().pickMs,30000);
-  assert.equal(b.due(2),Infinity);
-  assert.equal(b.receive(a.packet(),32500),true);
-  assert.equal(b.receive(a.packet(),32600),false);
-  assert.equal(b.deadline,62500);
-  assert.equal(b.autoPick[1],true);
-  assert.ok(a.dirty && b.dirty);
-  assert.equal(b.select(90,62499),true);
-  assert.equal(b.confirm(62499),true);
-  assert.equal(b.autoConfirm(62500),false);
-  assert.equal(b.packet().autoPick,false);
-  assert.equal(a.receive(b.packet(),62700),true);
+import {PointGame, SIZE, choices, lines, judge, nextBudget, validBid, total} from '../src/point-game.js';
+import {seal,colors,validSet} from '../src/point-compare.js';
+import {pointClock} from '../src/point-ui.js';
+const empty=()=>new Uint8Array(361), low=[1,1,1];
+const pair=()=>[new PointGame(1,0),new PointGame(2,1_000_000)];
+function pick([a,b],cells) {
+  for(const i of cells) assert.ok(a.select(i,a.started+1));
+  assert.deepEqual(a.packet(),{r:a.round});
+  assert.ok(a.confirm(a.started+2));
+  assert.ok(b.receive(a.packet(),b.started+37));
   assert.deepEqual(a.cells,b.cells);
-});
-
-test('missing or invalid previews choose nearest free cells, then a distinct bridge', () => {
-  for (const taken of [false,true]) {
-    const a = new PointGame(1,0), b = new PointGame(2,0);
-    if (taken) { a.board[112] = b.board[112] = 1; a.preview = 112; }
-    a.autoConfirm(30000);
-    assert.equal(a.cells[0],taken ? 97 : 112);
-    b.receive(a.packet(),30020);
-    b.preview = a.cells[0];
-    b.autoConfirm(60020);
-    assert.equal(b.cells[1],taken ? 111 : 97);
-    assert.equal(new Set(b.cells).size,3);
-    assert.equal(a.receive(b.packet(),60100),true);
-    assert.deepEqual(a.cells,b.cells);
-  }
-});
-
-test('45s automatic bid: use current valid values or 1 each, keeping bids private until ready', () => {
-  const [a,b] = pair();
-  a.bids = [4,3,1]; b.bids = [1,1,9];
-  assert.equal(a.deadline,45004);
-  assert.equal(a.autoConfirm(45003),false);
-  assert.equal(a.confirm(45004),false);
-  assert.equal(b.confirm(5),false);
-  assert.equal(a.autoConfirm(45004),true);
-  assert.equal(a.autoConfirm(45005),false);
-  assert.equal(a.packet().autoBid,true);
-  assert.equal(a.packet().bidMs,45000);
-  assert.equal(a.packet().bid,undefined);
-  assert.equal(b.autoConfirm(45200),true);
-  assert.deepEqual(b.bids,[1,1,1]);
-  assert.equal(b.receive(a.packet(),47600),true);
-  assert.deepEqual(b.packet().bid,[1,1,1]);
-  assert.equal(a.receive(b.packet(),47700),true);
-  assert.equal(a.previous.autoBid,true);
-  assert.deepEqual(a.previous.bid,[4,3,1]);
-  assert.equal(b.receive(a.previous,50300),true);
-  assert.deepEqual(a.board,b.board);
-  assert.equal(a.deadline,77700);
-  assert.equal(b.deadline,80300);
-  assert.deepEqual(a.budget,[0,11,13]);
-  assert.deepEqual(b.idle,[0,0,0]);
-  assert.ok(a.dirty && b.dirty);
-});
-
-test('a lost automatic B pick is recovered with a later manual lock across clock origins', () => {
-  const a = new PointGame(1,0), b = new PointGame(2,100000);
-  a.select(112,10); a.confirm(20);
-  b.receive(a.packet(),100050);
-  assert.equal(b.autoConfirm(130050),true);
-  assert.equal(b.confirm(132050),true);
-  const packet = JSON.parse(JSON.stringify(b.packet()));
-  assert.equal(packet.autoPick,true);
-  assert.equal(packet.autoBid,false);
-  assert.equal(a.receive(packet,32100),true);
-  assert.equal(a.receive(packet,32101),false);
-  assert.deepEqual(a.cells,b.cells);
-  assert.equal(a.confirm(32200),true);
-  assert.equal(b.receive(a.packet(),132300),true);
-  assert.equal(a.receive(b.previous,32350),true);
-  assert.ok(a.dirty && b.dirty);
-  assert.deepEqual(a.idle,[0,0,0]);
-  assert.deepEqual(a.board,b.board);
-});
-
-test('manual bid in flight when the other bid auto-locks is counted once', () => {
-  const [a,b] = pair();
-  assert.equal(b.confirm(45002),true);
-  assert.equal(b.autoConfirm(45003),false);
-  assert.equal(a.autoConfirm(45004),true);
-  assert.equal(a.receive(b.packet(),45500),true);
-  assert.equal(a.receive(b.packet(),45501),false);
-  assert.equal(b.receive(a.packet(),45600),true);
-  assert.equal(a.receive(b.previous,45700),true);
-  assert.deepEqual(a.idle,[0,0,0]);
-});
-
-test('phase deadlines stay local across different clock origins, dropped picks and delayed reveals', () => {
-  const a = new PointGame(1,1000), b = new PointGame(2,100000);
-  a.select(110,3000); a.confirm(4000);
-  b.receive(a.packet(),103400);
-  b.select(112,105000); b.confirm(105400);
-  b.confirm(110400); // B pick packet lost; first received together with ready
-  assert.equal(a.receive(b.packet(),11800),true);
-  assert.equal(a.receive(b.packet(),11900),false);
-  assert.equal(a.due(2),Infinity);
-  assert.equal(a.due(1),56800);
-  a.confirm(15800);
-  assert.equal(a.deadline,15800);
-  assert.equal(a.timeout(50000),0);
-  assert.equal(a.due(1),Infinity);
-  b.receive(a.packet(),115000);
-  a.receive(b.previous,21000);
-  assert.deepEqual(a.board,b.board);
-  assert.equal(a.timeout(51000),2);
-  assert.equal(b.timeout(145000),2);
-});
-
-test('reject missing durations and mismatched auto flags without marking a clean match', () => {
-  const g = new PointGame(2,0);
-  for (const pickMs of [-1,30000,undefined,null,'1',NaN]) {
-    assert.equal(g.receive({r:1,cell:112,ready:false,pickMs},3000),false);
-  }
-  for (const autoPick of [true,'true',1,null]) {
-    assert.equal(g.receive({r:1,cell:112,ready:false,pickMs:1,autoPick},3000),false);
-  }
-  assert.equal(g.dirty,false);
-  assert.deepEqual(g.cells,[]);
-  assert.equal(g.deadline,30000);
-  const [a,b] = pair();
-  b.confirm(10);
-  assert.equal(a.receive({...b.packet(),bidMs:45000},11),false);
-  assert.equal(a.receive({...b.packet(),autoBid:true},11),false);
-  assert.equal(a.dirty,false);
-  assert.equal(a.peerReady,false);
-});
-
-// Run real pack/unpack transitions, including a lost reveal recovered from the next round.
-function playRound(a,b,autoPicks,autoBids,pickMs=2,bidMs=1) {
-  const players = [null,a,b];
-  let t = Math.max(a.started,b.started);
-  for (const p of [a.first,3-a.first]) {
-    const g = players[p];
-    const cell = g.board.findIndex((v,i) => !v && !g.cells.includes(i));
-    assert.equal(g.select(cell,t+1),true);
-    t += autoPicks.includes(p) ? 30000 : pickMs;
-    assert.ok(autoPicks.includes(p) ? g.autoConfirm(t) : g.confirm(t));
-    assert.ok(players[3-p].receive(g.packet(),t));
-  }
-  for (const g of [a,b]) {
-    assert.ok(autoBids.includes(g.me) ? g.autoConfirm(t+45000) : g.confirm(t+bidMs));
-  }
-  t += autoBids.length ? 45000 : bidMs;
-  assert.ok(b.receive(a.packet(),t+1));
-  assert.ok(a.receive(b.packet(),t+2));
-  assert.ok(b.receive({...a.previous,replay:true},t+3));
-  assert.equal(b.receive(a.previous,t+4),false);
-  assert.deepEqual(a.board,b.board);
-  assert.deepEqual(a.idle,b.idle);
-  assert.equal(a.loser,b.loser);
 }
-
-test('both players keep full phase deadlines after more than six minutes of play each', () => {
-  const a = new PointGame(1,0), b = new PointGame(2,0);
-  const spent = [0,0,0];
-  for (let i=0; i<6; i++) {
-    playRound(a,b,[],[],29000,44000);
-    for (const g of [a,b]) spent[g.me] += g.previous.pickMs + g.previous.bidMs;
-  }
-  for (const g of [a,b]) {
-    assert.ok(spent[g.me] > 360000);
-    assert.equal(g.round,7);
-    assert.equal(g.loser,0);
-    assert.equal(g.outcome,0);
-    assert.equal(g.dirty,false);
-    assert.equal(g.deadline,g.started+30000);
-  }
-  playRound(a,b,[],[1,2]);
-  assert.equal(a.previous.bidMs,45000);
-  assert.equal(a.loser,0);
-  assert.deepEqual(a.idle,[0,0,0]);
-});
-
-test('both idle throughout first round: no stones, carry, or victory', () => {
-  const a = new PointGame(1,0), b = new PointGame(2,0);
-  playRound(a,b,[1,2],[1,2]);
-  assert.ok(a.previous.autoPick && a.previous.autoBid);
-  assert.equal(a.loser,3);
-  assert.equal(a.outcome,0);
-  assert.equal(a.round,1);
-  assert.equal(a.board.some(Boolean),false);
-  assert.deepEqual(a.budget,[0,10,10]);
-});
-
-test('two completely automatic rounds lose before placement, regardless of pick order', () => {
-  for (const idle of [1,2]) {
-    const a = new PointGame(1,0), b = new PointGame(2,0);
-    playRound(a,b,[idle],[idle]);
-    assert.equal(a.loser,0);
-    assert.equal(a.idle[idle],1);
-    assert.equal(a.round,2);
-    const board = a.board.slice();
-    playRound(a,b,[idle],[idle]);
-    assert.equal(a.loser,idle);
-    assert.equal(a.outcome,0);
-    assert.deepEqual(a.board,board);
-  }
-});
-
-test('either direct confirmation resets the idle streak, never the school exclusion', () => {
-  const a = new PointGame(1,0), b = new PointGame(2,0);
-  playRound(a,b,[],[]);
-  assert.ok(!a.dirty && !b.dirty);
-  playRound(a,b,[1,2],[1,2]);
-  assert.deepEqual(a.idle,[0,1,1]);
-  playRound(a,b,[1],[2]);
-  assert.deepEqual(a.idle,[0,0,0]);
-  assert.ok(a.dirty && b.dirty);
-  assert.equal(a.loser,0);
-});
-
-test('clock shows only the current phase, ten-second action prompt or reveal wait', () => {
-  const g = new PointGame(1,0);
-  const clock = {classList:{toggle(name,on) { clock.urgent = on; }}};
-  pointClock({clock},g,19999);
-  assert.equal(clock.urgent,false);
-  pointClock({clock},g,20000);
-  assert.equal(clock.urgent,true);
-  assert.equal(clock.textContent,'내 차례 10초 · 빈칸을 골라 A 확정!');
-  g.select(110,20000); g.confirm(20000);
-  pointClock({clock},g,24000);
-  assert.equal(clock.urgent,false);
-  assert.equal(clock.textContent,'상대 26초');
-  const [a,b] = pair();
-  pointClock({clock},a,35004);
-  assert.equal(clock.textContent,'내 배분 10초 · 배분 확정을 눌러요');
-  a.confirm(35005); b.confirm(35005);
-  a.receive(b.packet(),35006);
-  pointClock({clock},a,35006);
-  assert.equal(clock.textContent,'공개 대기 중');
-  assert.equal(clock.urgent,false);
-});
-
-test('deterministic bridge and last three cells', () => {
-  const board = new Uint8Array(225);
-  assert.equal(bridge(board,0,1),15);
-  board.fill(1); board[0]=board[100]=board[224]=0;
-  assert.equal(bridge(board,100,0),224);
-});
-
-test('no wrapping; overlines, diagonals, single winner and simultaneous draw', () => {
-  for (const step of [1,15,14,16]) {
-    const board = new Uint8Array(225);
-    for(let i=0;i<6;i++) board[7+step*i]=1;
-    assert.equal(lines(board).length,1);
-  }
-  const board = new Uint8Array(225); board.fill(1,12,17);
-  assert.equal(lines(board).length,0);
-  for (const simultaneous of [false,true]) {
-    const [a,b] = pair();
-    for (const g of [a,b]) {
-      g.board.fill(1,106,110);
-      if (simultaneous) g.board.fill(2,113,117);
-      g.confirm(5);
+async function sync([a,b]) {
+  await Promise.all([a.exchange.busy,b.exchange.busy]);
+  assert.ok(!a.failed && !b.failed);
+}
+async function step([a,b]) {
+  await sync([a,b]);
+  const am=structuredClone(a.packet()), bm=structuredClone(b.packet());
+  a.receive(bm,a.started+20); b.receive(am,b.started+25);
+}
+async function finish(players) {
+  for(let i=0;i<3;i++) await step(players);
+  await sync(players);
+  const [a,b]=players;
+  assert.deepEqual(a.board,b.board);assert.equal(a.outcome,b.outcome);
+  assert.equal(a.round,b.round);assert.ok(a.previous && b.previous);
+}
+async function play([a,b],cells,black,white) {
+  pick(a.picking?[a,b]:[b,a],cells);
+  a.bids=black;b.bids=white;
+  for(const g of [a,b]) assert.ok(g.confirm(g.started+3));
+  await finish([a,b]);
+}
+test('19 lines, 1224 distinct in-bounds consecutive triples on all four axes',()=>{
+  assert.equal(SIZE,19);
+  const all=choices(empty());
+  assert.equal(new Set(all.map(String)).size,1224);
+  for(const [d,n] of [[1,323],[19,323],[20,289],[-18,289]]) {
+    const group=all.filter(([a,b])=>b-a===d);
+    assert.equal(group.length,n);
+    for(const [a,b,c] of group) {
+      assert.equal(c-b,d);assert.ok(Math.abs(a%19-c%19)<=2);
     }
-    a.receive(b.packet(),6); b.receive(a.packet(),7); a.receive(b.previous,8);
-    assert.equal(a.outcome,simultaneous?3:1);
-    assert.equal(b.outcome,a.outcome);
-    assert.equal(a.timeout(1e6),0);
-    assert.equal(a.confirm(10),false);
-    assert.equal(a.receive(b.previous,9),false);
   }
+});
+test('only selector drafts; endpoints first, invalid gaps, undo, restart and order',()=>{
+  const [a,b]=pair();
+  assert.equal(b.select(8,b.started+1),false);
+  for(const i of [null,'0',NaN,-1,361,.25]) assert.equal(a.select(i,0),false);
+  assert.ok(a.select(0,1));assert.ok(a.select(2,2));
+  for(const i of [19,18,20,3]) assert.equal(a.select(i,3),false);
+  assert.equal(a.confirm(4),false);assert.ok(a.select(1,5));
+  assert.deepEqual(a.markers,[0,2,1]); assert.ok(a.select(2,6));
+  assert.deepEqual(a.markers,[0,1]);a.select(2,7);a.select(26,8);
+  assert.deepEqual(a.markers,[26]);a.select(26,9);assert.deepEqual(a.markers,[]);
+  a.board[1]=1;a.select(0,10);assert.ok(!a.canSelect(2) && !a.canSelect(1));
+});
+test('invalid, forged, late and reordered selections never replace a confirmed triple',()=>{
+  const [a,b]=pair();const pkt={r:1,cells:[2,0,1],pickMs:19};
+  assert.ok(!a.receive(pkt,1));b.board[180]=1;
+  for(const cells of [[0,1],[1,2,2],[1,3,4],[18,19,20],[0,1,20],[178,179,180],[0,,2],[359,360,361]])
+    assert.ok(!b.receive({...pkt,cells},b.started));
+  for(const pickMs of [undefined,NaN,Infinity,-1,90001]) assert.ok(!b.receive({...pkt,pickMs},b.started));
+  assert.ok(b.receive(pkt,b.started+125));assert.equal(b.deadline,1_090_125);
+  assert.ok(!b.receive({...pkt,cells:[0,1,2]},b.started+1));
+  assert.deepEqual(b.cells,[2,0,1]);assert.ok(!b.receive(pkt,b.started+2));
+});
+test('integer minimum and natural carry maximum, no forced spend',()=>{
+  for(const v of [[],[1,1],[0,2,1],[1,1,-1],[8,1,2],[2.5,1,1],[1,,1],[1,2,3,4],['1',1,1],null]) assert.ok(!validBid(v,10));
+  for(const v of [[8,1,1],low,[3,3,3],[3,2,1]]) assert.ok(validBid(v,10));
+  let budget=10;
+  for(const expected of [13,15,16,16,16]) {budget=nextBudget(budget-total(low));assert.equal(budget,expected);}
+  assert.ok(validBid([14,1,1],budget));assert.ok(!validBid([15,1,1],budget));
+});
+test('blinded comparison matches every reachable pair of amounts for both selectors',async()=>{
+  for(const selector of [1,2]) for(let a=1;a<=14;a++) for(let b=1;b<=14;b+=3) {
+    const black=[a,a,a],white=[b,b+1,Math.min(14,b+2)];
+    const [x,y]=await Promise.all([seal(black,1,selector),seal(white,2,selector)]);
+    assert.ok(validSet(x.offer) && validSet(y.offer));
+    const [r,s]=await Promise.all([x.reply(y.offer),y.reply(x.offer)]);
+    assert.deepEqual(colors(r,s), white.map(v=>a===v?3-selector:a>v?1:2));
+  }
+});
+test('single-use replies, fresh blinds per cell and round; no raw amounts or balances in replay',async()=>{
+  const [x,y]=await Promise.all([seal(low,1,1),seal(low,1,1)]);
+  assert.equal(new Set([...x.offer.flat(),...y.offer.flat()]).size,30);
+  assert.ok(!validSet([x.offer[0],[],[]]));
+  await x.reply(y.offer);await assert.rejects(x.reply(y.offer));
+  const [a,b]=pair();await play([a,b],[2,1,0],[4,3,1],[2,3,2]);
+  assert.deepEqual(Array.from(a.board.slice(0,3)),[2,2,1]);
+  for(const p of [a,b]) {
+    assert.deepEqual(Object.keys(p.previous).sort(),['cells','dirty','offer','pickMs','r','reply','result']);
+    assert.equal(typeof p.budget,'number');assert.deepEqual(p.packet(),{r:2});
+  }
+});
+test('both pay winning and losing bids; ties switch with the selector across rounds',async()=>{
+  const [a,b]=pair();await play([a,b],[0,1,2],[8,1,1],[1,1,1]);
+  assert.deepEqual([a.budget,b.budget],[10,13]);assert.ok(b.picking && !a.picking);
+  await play([a,b],[19,20,21],low,low);
+  assert.deepEqual(Array.from(a.board.slice(0,3)),[1,2,2]);
+  assert.deepEqual(Array.from(a.board.slice(19,22)),[1,1,1]);
+  assert.deepEqual([a.budget,b.budget],[13,15]);assert.ok(a.picking && !b.picking);
+});
+test('90s per phase, timeout always submits minimum and preserves valid partial picks',async()=>{
+  const [a,b]=pair();a.select(180,1);
+  assert.equal(a.deadline,90000);assert.ok(!a.autoConfirm(89999));assert.ok(!a.select(179,90000));
+  assert.ok(a.autoConfirm(90000));assert.equal(a.cells[0],180);assert.equal(a.deadline,180000);
+  assert.ok(b.receive(a.packet(),1_090_014));assert.equal(b.deadline,1_180_014);
+  for(const p of [a,b]) {
+    p.bids=[4,3,3];assert.ok(!p.confirm(p.deadline));assert.ok(p.autoConfirm(p.deadline));
+    assert.deepEqual(p.bids,low);assert.ok(p.dirty);assert.ok(!p.autoConfirm(p.deadline+2));
+  }
+  await finish([a,b]);assert.equal(a.budget,13);assert.equal(b.budget,13);
+  assert.ok(a.last.every(i=>a.board[i]===2));assert.ok(b.autoConfirm(b.deadline));
+  a.receive(b.packet(),a.deadline);a.autoConfirm(a.deadline);b.autoConfirm(b.deadline);
+  await finish([a,b]);assert.equal(a.round,3);assert.equal(a.outcome,0);assert.ok(a.dirty && b.dirty);
+});
+test('lost selection recovered in bid message, own lock is immutable and stale replays are ignored',async()=>{
+  const [a,b]=pair();[0,1,2].forEach(i=>a.select(i,1));a.confirm(2);
+  const draft=[8,1,1];a.bids=draft;a.confirm(3);draft[0]=1;await sync([a,b]);
+  assert.ok(b.receive(a.packet(),b.started+6));assert.ok(b.peerReady);assert.equal(b.deadline,1_090_006);
+  assert.ok(!b.receive({...a.packet(),offer:[]},b.started+10));
+  b.bids=[2,1,1];b.confirm(b.started+15);await sync([a,b]);
+  a.receive(b.packet(),28);await sync([a,b]);b.receive(a.packet(),b.started+30);await sync([a,b]);
+  assert.equal(b.round,2);assert.equal(a.round,1);assert.ok(a.receive(b.previous,41));await sync([a,b]);
+  assert.equal(a.round,2);assert.equal(a.budget,10);assert.equal(a.board[0],1);
+  assert.ok(!a.receive(b.previous,45));assert.deepEqual(a.board,b.board);
+});
+test('malformed or disagreeing results cannot move the board',async()=>{
+  const [a,b]=pair();pick([a,b],[5,6,7]);a.confirm(5);b.confirm(b.started+1);
+  await step([a,b]);await step([a,b]);await sync([a,b]);
+  assert.ok(!a.receive({...b.packet(),result:[1,2,null]},100));
+  assert.ok(a.receive({...b.packet(),result:[1,1,1]},101));await a.exchange.busy;
+  assert.ok(a.failed);assert.equal(a.round,1);assert.deepEqual(a.board,empty());
+});
+test('clock follows local phase, then waits for comparison without leaking amounts',async()=>{
+  const [a,b]=pair(), el={clock:{classList:{toggle(_,v){el.urgent=v;}}}};
+  pointClock(el,a,0);assert.equal(el.clock.textContent,'내 선택 90초');
+  pointClock(el,a,80000);assert.ok(el.urgent);pick([a,b],[0,1,2]);
+  pointClock(el,b,b.started);assert.equal(el.clock.textContent,'내 배분 90초');
+  a.confirm(5);b.confirm(b.started+10);await step([a,b]);pointClock(el,a,55);
+  assert.equal(el.clock.textContent,'세 자리 결과 확인 중');await sync([a,b]);
+});
+test('all three stones land first: temporary five becomes six or seven, no win',async()=>{
+  for(const n of [3,4]) {
+    const players=pair();for(const p of players) p.board.fill(2,0,n);
+    await play(players,[n,n+1,n+2],low,low);
+    assert.equal(players[0].outcome,0);assert.equal(players[0].round,2);
+  }
+});
+test('simultaneous exact fives counted independently; positive ties draw',async()=>{
+  for(const extra of [0,1,2]) {
+    const players=pair();for(const p of players) for(let k=1;k<=4;k++) {
+      p.board[180-k*19]=1;p.board[181-k*19]=2;
+      if(extra===1) p.board[180-k]=1;
+      if(extra===2 && k<=3) p.board[182+k]=2;
+    }
+    await play(players,[180,181,182],[3,1,1],low);
+    assert.equal(players[0].outcome,extra || 3);
+  }
+});
+test('overline does not mask crossing exact five; keep regular 15-board overline win',()=>{
+  const board=empty();board.fill(1,177,183);
+  for(let i=-2;i<=2;i++)board[180+i*19]=1;
+  assert.deepEqual(lines(board),[{color:1,start:142,end:218}]);
+  assert.equal(lines(new Uint8Array(225).fill(1,0,6)).length,1);
+  for(const d of [1,19,-18,20]) {
+    const b=empty();for(let i=-2;i<=2;i++)b[180+d*i]=2;
+    assert.equal(judge(b).outcome,2);b[180+d*3]=2;assert.equal(judge(b).outcome,0);
+  }
+  assert.equal(lines(empty().fill(1,17,22)).length,0);
+});
+test('no remaining legal triple draws even if isolated intersections remain',()=>{
+  const board=empty().fill(1);board[0]=board[18]=board[342]=board[360]=0;
+  // Full diagonals of length five must also be broken.
+  for(const i of [4,14,346,356]) board[i]=2;
+  assert.equal(choices(board).length,0);assert.equal(judge(board).outcome,3);
 });
