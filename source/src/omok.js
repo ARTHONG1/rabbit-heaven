@@ -69,6 +69,9 @@ const CSS = `
 #ok .tile svg{width:min(92%,clamp(72px,16vmin,138px))}
 #ok .tile:disabled{cursor:default}
 #ok .tile:disabled:not(.selected){filter:saturate(.3);opacity:.58}
+#ok .card button.kingdom:not(.tile){width:100%;display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,16px);padding:6px 4px;color:#312451;background:linear-gradient(105deg,#b3deff,#fff8e2 50%,#ffcd9a);border:2px solid #fff6df;box-shadow:0 4px #b58067,0 6px #201b3e;border-radius:18px;font-size:clamp(16px,2.5vmin,21px)}
+#ok .kingdom small{font-size:12px;background:#392b5a;color:#fff;padding:5px 8px;border-radius:20px}
+#ok .kingdom svg{width:39px;filter:drop-shadow(0 2px 0 #31245133)}
 #ok .card .solos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%;margin-bottom:3px}
 #ok .card .solos button:not(.tile){display:flex;justify-content:center;align-items:center;gap:6px;padding:9px 4px;font-size:clamp(15px,2vw,20px)}
 #ok .card .solos .baduk{background:#ffe0a1;color:#442e21;border:2px solid #fff0d2;box-shadow:0 5px #b77c48,0 7px #201b3e}
@@ -917,6 +920,15 @@ function render() {
   } else if (S.phase === 'pick') {
     el.tag.textContent = '게임하기';
     el.h.textContent = '함께 하기';
+    const kingdom = button('그레이트 킹덤', () => {
+      cancelSearch(); close();
+      location.assign(location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/great-kingdom/' : './great-kingdom/');
+    }, 'kingdom');
+    kingdom.innerHTML = `<svg aria-hidden="true" viewBox="0 0 48 36" stroke="#312451" stroke-width="2" stroke-linejoin="round">
+      <path fill="#ff9036" d="M24 11V4h5v4h4V4h5v4h4V4h5v7l-3 4 2 15H25l2-15Z"/>
+      <path fill="#4d9afb" d="M1 16V8h6v4h4V8h6v4h4V8h6v8l-3 4 2 14H2l2-14Z"/>
+      <path fill="#fff" d="M10 34v-6a4 4 0 0 1 8 0v6Z"/></svg>
+      그레이트 킹덤 <small>한 기기 2인</small>`;
     choices(false);
     updateCounts(now());
     const solos = document.createElement('div'); solos.className = 'solos'; el.b.append(solos);
