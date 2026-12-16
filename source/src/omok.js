@@ -80,15 +80,19 @@ const CSS = `
 #ok .card .local-play{background:#e5ddff;color:#352652;border:2px solid #fff;box-shadow:0 4px #8375b2,0 6px #201b3e}
 #ok .games .tile[data-kind=kingdom]{--tile:#b3deff;--base:#5586ac}
 #ok-near span{font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center}
-#ok .card .solos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%;margin-bottom:3px}
+#ok .card .solos{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;width:100%;margin-bottom:3px}
 #ok .card .solos button:not(.tile){display:flex;justify-content:center;align-items:center;gap:6px;padding:9px 4px;font-size:clamp(15px,2vw,20px)}
 #ok .card .solos .baduk{background:#ffe0a1;color:#442e21;border:2px solid #fff0d2;box-shadow:0 5px #b77c48,0 7px #201b3e}
 #ok .card .solos .chess{background:#bcf1ed;color:#143539;border:2px solid #eefffe;box-shadow:0 5px #3e9397,0 7px #201b3e}
+#ok .card .solos .bell{background:#ffe986;color:#452842;border:2px solid #fffae0;box-shadow:0 5px #c98240,0 7px #201b3e}
 #ok .card .solos span{display:grid;gap:2px}
 #ok .card .solos small{font-size:12px;font-weight:700}
 #ok .card .solos svg{width:clamp(28px,5vmin,42px);flex:none}
 #ok .card .solos .memory{background:#ffcfac;color:var(--ink);border:2px solid #ffecd4;box-shadow:0 5px #c16d83,0 7px #201b3e}
-@media(max-width:520px){#ok .card .solos button:not(.tile){flex-direction:column;gap:2px}#ok .card .solos{gap:6px}}
+@media(max-width:740px){
+ #ok .card .solos{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 6px}
+ #ok .card .solos .bell{grid-column:1/-1}
+}
 @media(max-height:430px) and (min-width:750px){#ok .card .solos{width:auto;flex:1}#ok .card .solos svg{display:none}}
 #ok .card .tile.selected{outline:3px solid var(--mint);outline-offset:3px}
 #ok .card :is(button,canvas):focus-visible{outline:3px solid white;outline-offset:5px}
@@ -1012,7 +1016,12 @@ function render() {
     recruit.innerHTML = `${carrotBadge}<span>${KINDS.carrot}</span><small>3~8인 모집</small><em></em>`;
     updateCounts(now());
     const solos = document.createElement('div'); solos.className = 'solos'; el.b.append(solos);
-    for (const [title, icon, style, launch] of [['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',()=>practiceBoard('chess')],['바둑 연습',badukBadge(),'baduk',()=>practiceBoard('baduk')]]) {
+    const bellBadge = `<svg viewBox="0 0 100 100" aria-hidden="true" stroke="#64352a" stroke-width="5" stroke-linejoin="round">
+      <path fill="#e69539" d="M50 37V19m-9 0h18" stroke-linecap="round"/><path fill="#ffbe3e" d="M12 68a38 38 0 0 1 76 0Z"/>
+      <path d="M27 54Q32 43 43 42" fill="none" stroke="#fffbd7" stroke-width="8" stroke-linecap="round"/>
+      <rect x="6" y="67" width="88" height="16" rx="8" fill="#a45b49"/></svg>`;
+    const openBell = () => location.assign(location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/halli-galli/' : './halli-galli/');
+    for (const [title, icon, style, launch] of [['할리갈리',bellBadge,'bell',openBell],['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',()=>practiceBoard('chess')],['바둑 연습',badukBadge(),'baduk',()=>practiceBoard('baduk')]]) {
       const b = button(title, () => { cancelSearch(); close(); launch(); }, style, solos);
       b.innerHTML = `${icon}<span><small>혼자 하기</small> ${title}</span>`;
     }

@@ -1,0 +1,125 @@
+import {actors} from './actors.js';
+import {Match,duration,goal} from './game.mjs';
+const $=sel=>document.querySelector(sel), all=sel=>[...document.querySelectorAll(sel)];
+const dialog=$('dialog'), bell=$('#bell'), msg=$('#message');
+const names=['나','모카','구름','봄이'],colors=['#fffef2','#eeaa76','#c5c6e1','#ffe1df'];
+const tones={'+':'#c4533d','−':'#3973b0','×':'#227858','÷':'#8553ac'};
+const text=c=>`${c.a} ${c.op} ${c.b}`;
+for(let j=0;j<115;j++){
+  const s=document.createElement('i'); s.style.cssText=`left:${100*Math.random()}%;top:${100*Math.random()}%;width:${1+3*Math.random()}px;aspect-ratio:1;opacity:${.28+.72*Math.random()}`;$('.sky').append(s);
+}
+$('#seats').innerHTML=names.map((name,i)=>`<div class="seat"><div class="place"><svg viewBox="-95 -95 190 190" aria-hidden="true"><use href="#overhead" color="${colors[i]}"/></svg></div><div class="score">${name}<b><span>0</span><small> / ${goal}</small></b></div></div>`).join('');
+const react=actors($('canvas'),all('.place'));
+const score=all('.score span');
+$('#cards').innerHTML=names.map((_,i)=>`<button class="card" aria-pressed="false"><span class="face"><em aria-hidden="true">${i+1}</em><strong></strong><span class="badge"><svg viewBox="-100 -115 200 182" aria-hidden="true"><use href="#rabbit" color="${colors[i]}"/></svg></span><svg class="mark" viewBox="-13 -13 26 26" aria-hidden="true"><use href="#paw"/></svg></span><svg class="back" viewBox="-105 -75 210 150" aria-hidden="true"><use href="#deckArt"/></svg></button>`).join('');
+const tiles=all('.card');
+let audio, muted=false;
+function sound(hz,d=.12,delay=0,gain=.055){
+  if(muted||!window.AudioContext)return;
+  audio??=new AudioContext();if(audio.state==='suspended') audio.resume();
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+delay;
+  o.frequency.value=hz;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(gain,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+d+.02);
+}
+$('#sound').onclick=()=>{
+  muted=!muted;$('#sound use').setAttribute('href',muted?'#quiet':'#loud');$('#sound').setAttribute('aria-label',muted?'소리 켜기':'소리 끄기');if(muted){audio?.close();audio=null;}else sound(660);
+};
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+function celebrate(){
+  if(reduced.matches)return;
+  $('#sparks').innerHTML=Array.from({length:18},(_,i)=>`<i style="--a:${20*i}deg;--r:-${9+9*Math.random()}cqw;background:${['#ffdd71','#fff','#92ffd4'][i%3]}"></i>`).join('');
+}
+let game, selection=[], offset=0, pausedAt=0, wrongUntil=0, end=false, note='', wrong=[], lockNote='';
+const clock=()=>performance.now()-offset;
+function paintCards(indices){
+  selection=[];wrong=[];wrongUntil=0;
+  tiles.forEach((b,i)=>{
+    b.className='card';const c=game.cards[i];
+    b.querySelector('strong').textContent=text(c);b.style.setProperty('--ink',tones[c.op]);
+    b.setAttribute('aria-label',`${i+1}번 카드, ${text(c)}`);
+    if(indices.includes(i))b.classList.add('dealing');
+  });
+}
+function update(t){
+  const locked=Math.max(0,game.unlock[0]-t), won=game.answer;
+  const bad=t<wrongUntil;
+  tiles.forEach((b,i)=>{
+    b.setAttribute('aria-pressed',String(selection.includes(i)));
+    b.classList.toggle('wrong',bad&&wrong.includes(i));b.classList.toggle('correct',!!won?.pair.includes(i));
+    b.setAttribute('aria-disabled',String(!!won));
+  });
+  score.forEach((s,i)=>s.textContent=game.scores[i]);
+  bell.setAttribute('aria-disabled',String(!!won||locked>0||selection.length!==2));
+  $('#bell span').textContent=won?'+1점':locked?`잠금 ${(locked/1000).toFixed(1)}초`:selection.length===2?'종 치기!':`${selection.length} / 2`;
+  const message=won?note:locked?lockNote:selection.length===2?'짝을 찾았나요? 종을 쳐요!':selection.length?'한 장 더 골라요.':game.opening?'답이 같은 두 장을 골라 종을 쳐요! 첫 판은 천천히.':'답이 같은 두 장을 찾아요. 짝이 없으면 기다려요!';
+  if(msg.textContent!==message)msg.textContent=message;
+  msg.classList.toggle('bad',!won&&locked>0);
+}
+function renderEvent(ev,t){
+  if(!ev)return;
+  if(ev.type==='finish'){end=true;show(true);return;}
+  if(ev.type==='deal'){paintCards(ev.replace);sound(275,.08,0,.016);update(t);return;}
+  const {player,pair}=ev;
+  if(!reduced.matches)react(player,ev.type==='miss'?'miss':'win');
+  if(ev.type==='miss'){
+    wrong=pair;wrongUntil=t+370;lockNote=`${pair.map(i=>game.cards[i].value).join(' ≠ ')} · ${lockNote} · 종이 잠시 쉬어요!`;
+    sound(250,.14);sound(180,.24,.1);
+  }else{
+    wrongUntil=0;
+    note=`${names[player]} +1　${pair.map(i=>text(game.cards[i])).join(' = ')} = ${game.cards[pair[0]].value}`;
+    sound(988,.8);sound(1984,.48,0,.022);sound(1480,.72,.045,.023);
+    if(!player)celebrate();
+  }
+  selection=[];bell.classList.remove('ding');void bell.offsetWidth;bell.classList.add('ding');update(t);
+}
+function pick(i){
+  if(dialog.open||game.answer)return;
+  const t=clock();if(t>=game.until)return;
+  if(selection.includes(i))selection=selection.filter(j=>j!==i);
+  else selection=[...selection.slice(-1),i];
+  wrongUntil=0;sound([370,523,660][selection.length]);update(t);
+}
+function ring(){
+  const t=clock();if(dialog.open||!game.ready(0,t)||selection.length!==2)return;
+  lockNote=game.scores[0]?'−1점':'0점 유지';
+  renderEvent(game.ring(0,selection,t,game.version),t);
+}
+function tick(){
+  if(dialog.open)return;
+  const t=clock();renderEvent(game.tick(t),t);
+  const left=game.opening||game.answer?1:Math.max(0,(game.until-t)/duration);
+  $('#progress').style.strokeDashoffset=1-left;
+  const time=game.answer?'✓':game.opening?'∞':String(Math.ceil(left*6));
+  if($('#seconds').textContent!==time)$('#seconds').textContent=time;
+  if((wrongUntil&&t>=wrongUntil)||$('#bell span').textContent.startsWith('잠금')||(!game.answer&&game.unlock[0]>t)){
+    if(t>=wrongUntil)wrongUntil=0;update(t);
+  }
+}
+function start(){
+  if(dialog.open)dialog.close();end=false;offset=0;game=new Match();paintCards([0,1,2,3]);update(clock());tick();
+}
+function show(done=false){
+  if(dialog.open)return;
+  pausedAt=performance.now();
+  $('dialog h2').textContent=done?(game.answer.player?`${names[game.answer.player]} 승리!`:'내가 이겼어요!'):'잠깐 쉬어 가요';
+  $('#info').innerHTML=done?names.map((n,i)=>`${n}　${game.scores[i]}점`).join('<br>'):'첫 짝은 혼자 천천히 찾아요. 그다음부터 연습 토끼 세 마리와 겨뤄요.<br><br>같은 답 두 장을 고르고 종을 치면 1점! 틀리면 1점이 줄고 2초 동안 종을 칠 수 없어요.<br>6초 동안 정답이 안 나오면 한 장이 바뀌어요. 먼저 15점을 모으면 승리!';
+  $('#back').textContent=done?'한 판 더':'이어서 하기';$('#restart').hidden=done;dialog.showModal();
+  if(done)[523,659,784,1046].forEach((n,i)=>sound(n,.36,i*.115));
+}
+function resume(){if(end)return start();offset+=performance.now()-pausedAt;dialog.close();tick();}
+$('#back').onclick=resume;$('#restart').onclick=start;$('#pause').onclick=()=>show();
+dialog.oncancel=e=>{e.preventDefault();if(!end)resume();};
+for(const [i,b] of tiles.entries()){
+  b.onclick=()=>pick(i);
+  b.onanimationend=e=>{if(e.animationName==='flip')b.classList.remove('dealing');};
+}
+bell.onclick=ring;
+document.addEventListener('keydown',e=>{
+  if(dialog.open||e.ctrlKey||e.metaKey||e.altKey)return;
+  const n=Number(e.key);
+  if(n>=1&&n<=4){e.preventDefault();if(!e.repeat)pick(n-1);}
+  if(e.code==='Space'&&(selection.length===2||!e.target.closest('.tools'))){e.preventDefault();if(!e.repeat)ring();}
+  if(e.key==='Escape'&&!e.repeat)show();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!game.opening&&!dialog.open)show();});
+start();setInterval(tick,40);
