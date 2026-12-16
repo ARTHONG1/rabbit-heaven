@@ -3,12 +3,14 @@ import { initCarrot } from './carrot.js';
 import { carrotBadge } from './carrot-art.js';
 import { ChessGame, RECOVERY } from './chess-game.js';
 import { openChess } from './chess-ui.js';
+import { KingdomGame, kingdomText } from './kingdom-game.js';
+import { openKingdom } from './kingdom-ui.js';
 import { BadukGame } from './baduk-game.js';
 import { openBaduk } from './baduk-ui.js';
 import { scoreText } from './baduk-rules.js';
-import { art, HANDS, chessBadge, badukBadge } from './game-art.js';
+import { art, HANDS, chessBadge, badukBadge, kingdomBadge } from './game-art.js';
 import { memoryBadge } from './memory-art.js';
-import { Search, available, groups } from './match.js';
+import { Search, queued, groups, elapsed, ticket } from './match.js';
 import { createMemoryDuel } from './memory-duel.js';
 import { notify } from './game-ui.js';
 // 마지막 차례의 번호와 입력을 주기적으로 다시 보내 유실을 복구한다.
@@ -24,11 +26,11 @@ import { PointGame, SIZE as N } from './point-game.js';
 import { pointCSS, pointClock, pointPanel } from './point-ui.js';
 import { openTable } from './omok-controls.js';
 import { omokCSS } from './omok-style.js';
-const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스', baduk: '바둑' };
-const RULES = { omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초' };
+const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스', baduk: '바둑', kingdom: '그레이트 킹덤' };
+const RULES = { omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 30초 · 배분 45초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '온라인 · 한 수 90초' };
 const VERSION = 3, HAND_MS = 15000;
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
-const version = kind => ['chess','baduk','omok','point'].includes(kind) ? 5 : VERSION;
+const version = kind => ['chess','baduk','kingdom','omok','point'].includes(kind) ? 5 : VERSION;
 const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
 let receiving = true; // 예전 OFF 저장값과 무관하게 접속할 때마다 켠다.
@@ -69,9 +71,16 @@ const CSS = `
 #ok .tile svg{width:min(92%,clamp(72px,16vmin,138px))}
 #ok .tile:disabled{cursor:default}
 #ok .tile:disabled:not(.selected){filter:saturate(.3);opacity:.58}
-#ok .card button.kingdom:not(.tile){width:100%;display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,16px);padding:6px 4px;color:#312451;background:linear-gradient(105deg,#b3deff,#fff8e2 50%,#ffcd9a);border:2px solid #fff6df;box-shadow:0 4px #b58067,0 6px #201b3e;border-radius:18px;font-size:clamp(16px,2.5vmin,21px)}
-#ok .kingdom small{font-size:12px;background:#392b5a;color:#fff;padding:5px 8px;border-radius:20px}
+#ok .kingdom{width:100%;display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,18px);padding:7px;color:#312451;background:linear-gradient(105deg,#b3deff,#fff8e2 50%,#ffcd9a);border:2px solid #fff6df;box-shadow:0 4px #b58067,0 6px #201b3e;border-radius:18px;font-size:clamp(16px,2.5vmin,21px)}
+#ok .kingdom strong{display:flex;align-items:center;gap:8px}
 #ok .kingdom svg{width:39px;filter:drop-shadow(0 2px 0 #31245133)}
+#ok .card .kingdom button:not(.tile){font-size:clamp(13px,2vw,16px);min-width:0;padding:8px 13px;min-height:38px;background:#fff8ef;color:#392b5a;border:1px solid #6e507a;box-shadow:0 2px #684c75}
+#ok .card .kingdom button[data-kind]{background:#38295d;color:white}
+#ok .kingdom em{font-style:normal;font-size:.85em;color:#9affdc;margin-left:5px}
+#ok .kingdom button:disabled{opacity:.55;cursor:default}
+#ok .games .tile[data-kind=kingdom]{--tile:#b3deff;--base:#5586ac}
+#ok-near span{font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center}
+@media(max-width:560px){#ok .kingdom{gap:5px;flex-wrap:wrap}#ok .kingdom strong{width:100%;justify-content:center}#ok .kingdom svg{width:28px}#ok .card .kingdom button:not(.tile){padding:6px 9px}}
 #ok .card .solos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%;margin-bottom:3px}
 #ok .card .solos button:not(.tile){display:flex;justify-content:center;align-items:center;gap:6px;padding:9px 4px;font-size:clamp(15px,2vw,20px)}
 #ok .card .solos .baduk{background:#ffe0a1;color:#442e21;border:2px solid #fff0d2;box-shadow:0 5px #b77c48,0 7px #201b3e}
@@ -127,7 +136,7 @@ const CSS = `
 #ok #inbox::after{content:'OFF';padding:5px 8px;border-radius:14px;color:#fff;background:#645981;font-size:12px}
 #ok #inbox[aria-checked=true]::after{content:'ON';background:var(--mint);color:var(--ink)}
 #ok .card:not([data-mode=pick]) #inbox,#ok .card #inbox[hidden],#ok .games .tile em:empty{display:none}
-#ok .choices.games.direct{grid-template-columns:repeat(7,minmax(0,1fr))}
+#ok .choices.games.direct{grid-template-columns:repeat(8,minmax(0,1fr))}
 @media(max-width:540px),(max-height:500px){
  #ok .card #inbox{font-size:12px;min-height:32px;gap:5px;padding:3px 4px 3px 8px}
  #ok .card #inbox::after{font-size:11px;padding:4px 6px}
@@ -161,7 +170,7 @@ const CSS = `
 @media(max-height:620px){#ok .card[data-mode=pick]{padding:10px;gap:6px}#ok [data-mode=pick] #ok-b{gap:10px}#ok .card .solos svg{display:none}}
 @media(max-height:480px) and (min-width:520px){
  #ok .choices.games:not(.direct){grid-template-columns:repeat(8,minmax(0,1fr))}
- #ok .choices.games.direct{grid-template-columns:repeat(7,minmax(0,1fr))}
+ #ok .choices.games.direct{grid-template-columns:repeat(8,minmax(0,1fr))}
  #ok .games .tile{grid-column:auto;display:grid;font-size:clamp(13px,2.2vw,17px);gap:2px}
  #ok .games .tile em{font-size:12px;padding:2px 4px}
 }
@@ -172,7 +181,7 @@ function ui() {
   el.near = document.createElement('div'); el.near.id = 'ok-near'; el.near.style.display = 'none';
   el.status = document.createElement('span'); el.near.appendChild(el.status);
   button('변경', openGames, '', el.near);
-  button('✕', () => carrot.active ? carrot.stop() : cancelSearch(), '', el.near).setAttribute('aria-label','친구 찾기 취소');
+  button('취소', () => carrot.active ? carrot.stop() : cancelSearch(), '', el.near).setAttribute('aria-label','친구 찾기 취소');
   document.body.appendChild(el.near);
   el.invite = button('', openInvite, '', document.body); el.invite.id = 'ok-invite';
   el.invite.style.display = 'none'; el.invite.setAttribute('aria-haspopup','dialog');
@@ -209,12 +218,12 @@ function button(title, fn, style = '', parent = el.b) {
   b.type = 'button'; b.className = style; b.textContent = title; b.onclick = fn;
   parent.appendChild(b); return b;
 }
-const iconFor = key => key === 'baduk' ? badukBadge() : key === 'chess' ? chessBadge() : key === 'carrot' ? carrotBadge : key === 'memory' ? memoryBadge : art(key === 'rps' ? 'scissors' : key);
+const iconFor = key => key === 'kingdom' ? kingdomBadge : key === 'baduk' ? badukBadge() : key === 'chess' ? chessBadge() : key === 'carrot' ? carrotBadge : key === 'memory' ? memoryBadge : art(key === 'rps' ? 'scissors' : key);
 function choices(hands) {
   const row = document.createElement('div'); row.className = hands ? 'choices' : 'choices games'; el.b.appendChild(row);
   const direct = !hands && S.op !== undefined;
   if (direct) row.classList.add('direct');
-  const keys = hands ? HANDS : Object.keys(KINDS).filter(k => !direct || k !== 'carrot');
+  const keys = hands ? HANDS : Object.keys(KINDS).filter(k => direct ? k !== 'carrot' : k !== 'kingdom');
   keys.forEach((key, i) => {
     const title = hands ? RPS[i] : KINDS[key];
     const b = button(title, () => hands ? hand(i) : pick(key), 'tile', row);
@@ -252,11 +261,11 @@ function updateCounts(t) {
     return;
   }
   const solo = NET.state === '혼자 모드';
-  const hint = solo ? '혼자 모드예요. 아래에서 혼자 할 게임을 골라요.' : '같은 게임을 고른 토끼에게 다가가면 자동으로 시작해요.';
+  const hint = solo ? '혼자 모드예요. 아래에서 혼자 할 게임을 골라요.' : '게임을 고르면 자동으로 상대를 찾아요. 기다리며 돌아다녀도 돼요!';
   if (el.p.textContent !== hint) el.p.textContent = hint;
   for (const b of el.b.querySelectorAll('[data-kind]')) {
     const group = b.dataset.kind === 'carrot';
-    const n = REMOTE.filter(r => group ? groups.get(r.wait)?.open && available(r,r.wait,t) : available(r,b.dataset.kind,t)).length;
+    const n = REMOTE.filter(r => group ? groups.get(r.wait)?.open && queued(r,r.wait,t) : queued(r,b.dataset.kind,t)).length;
     const count = b.querySelector('em'), text = group ? `모집 ${n}팀` : `대기 ${n}명`;
     if (count.textContent !== text) {
       count.textContent = text; count.classList.toggle('busy', n > 0);
@@ -278,7 +287,7 @@ function openGames() {
   render();
 }
 function cancelSearch() {
-  search = null; NET.wait = ''; el.near.style.display = 'none';
+  search = null; NET.wait = ''; NET.ticket = null; el.near.style.display = 'none';
 }
 function pick(kind) {
   if (S?.phase === 'pick' && S.op !== undefined) return ask(kind);
@@ -400,7 +409,7 @@ function invitePanel(op) {
     el.h.textContent = incoming ? '무거운 13에 초대받았어요!' : '무거운 13에 초대했어요';
     if (incoming) el.p.textContent = `${op}의 모임에 참여할까요?`;
   }
-  const rules = group ? '<div class="rule">방장 곁에 모여요. 다 모이면 3초 뒤에 시작해요!<br>1등은 한 단계 위로, 꼴찌만 한 단계 아래로!</div>' : stakes;
+  const rules = group ? '<div class="rule">정원이 차면 3초 뒤에 시작해요!<br>1등은 한 단계 위로, 꼴찌만 한 단계 아래로!</div>' : stakes;
   el.extra.innerHTML = iconFor(S.kind) + rules + '<div class="timer"><i aria-hidden="true"></i><span></span></div>';
   el.timer = el.extra.querySelector('.timer');
   if (incoming) {
@@ -417,38 +426,46 @@ function updateSearch(t) {
   }
   const active = canSearch(t);
   NET.wait = active ? search.kind : '';
+  if (!active) NET.ticket = null;
   el.near.style.display = !S && !blocked() ? 'flex' : 'none';
-  const text = `${KINDS[search.kind]}${['chess','baduk'].includes(search.kind) ? ' · 한 수 90초' : ''} · ${active ? '친구 찾는 중…' : '연결 중…'}`;
+  const text = `${KINDS[search.kind]} ${active ? '상대를 찾는 중…' : '연결 중…'} ${elapsed(t-search.started)}`;
   if (el.status.textContent !== text) el.status.textContent = text;
   if (!active || search.channel !== NET.channel) {
     search.reset(); search.channel = NET.channel;
     if (!active) return;
   }
-  const r = search.focus(REMOTE,P,cooldown,t);
+  NET.ticket = search.ticket ??= ticket(REMOTE,t);
+  const r = search.focus(REMOTE,cooldown,t);
   if (!r || r.id < NET.id) return;
-  // 각자 고른 가장 가까운 상대 한 명에게만, 작은 ID 쪽에서 예약을 보낸다.
+  // 대기 순서로 고른 한 명에게만, 작은 ID 쪽에서 예약을 보낸다.
   const o = search.offer ??= {g:1 + Math.floor(Math.random()*0x7fffffff), next:0};
   if (t < o.next) return;
   o.next = t + (o.delay ?? 600);
   o.delay = Math.min(2400,(o.delay ?? 600)*1.5);
-  sendDirect(r.id,{t:'pair',g:o.g,kind:search.kind,channel:NET.channel});
+  sendDirect(r.id,{t:'pair',g:o.g,kind:search.kind,channel:NET.channel,
+    fromTicket:search.ticket.nonce,toTicket:r.ticket.nonce});
 }
 function pair(m) {
   const t = now();
   if (!canSearch(t) || m.channel !== NET.channel || search.channel !== NET.channel ||
       m.kind !== search.kind || m.g < 1 || m.g > 0x7fffffff) return;
   const leader = NET.id < m.from;
-  const r = search.focus(REMOTE,P,cooldown,t);
-  if (!r || r.id !== m.from || (leader ? m.t !== 'paired' || search.offer?.g !== m.g : m.t !== 'pair')) return;
+  if (!search.ticket || m.toTicket !== search.ticket.nonce) return;
+  const r = search.focus(REMOTE,cooldown,t);
+  if (!r || r.ticket.nonce !== m.fromTicket || r.id !== m.from || (leader ? m.t !== 'paired' || search.offer?.g !== m.g : m.t !== 'pair')) return;
   startCountdown(r,m,t,leader,false);
 }
 function startCountdown(r,m,t,leader,direct) {
+  const reserved = search?.ticket;
   cancelSearch(); clearInput();
   // 선공은 대결마다 무작위. 두 쪽의 예약 확인 전에는 이동 신호에서 선택을 지우지 않는다.
   const me = leader === !!(m.g & 1) ? 1 : 2;
   S = {phase:'count', op:r.id, opNick:r.nick, leader, me, g:m.g, kind:m.kind,
     channel:NET.channel, t0:t, seen:t, next:0, confirmed:leader, direct};
-  if (!leader && !direct) NET.wait = S.kind;
+  if (!leader && !direct) {
+    NET.wait = S.kind; NET.ticket = reserved;
+    S.reservation = {fromTicket:reserved.nonce,toTicket:m.fromTicket};
+  }
   const mySchool = school.public && school.id;
   if (mySchool && r.school) {
     if (mySchool === r.school) S.sameSchool = true;
@@ -474,7 +491,7 @@ function matchLabel() {
 }
 function signal() {
   const {op,kind,channel,g,rank,done,confirmed} = S;
-  if (!confirmed) return sendDirect(op,{t:S.direct?'accept':'paired',g,kind,channel});
+  if (!confirmed) return sendDirect(op,{t:S.direct?'accept':'paired',g,kind,channel,...S.reservation});
   const info = rank?.me ? {uid:rank.me, match:rank.match, mySchool:rank.mySchool, opSchool:rank.opSchool} : null;
   sendDirect(op,{t:'ready',version:version(kind),g,done:!!done, ack:S.phase === 'play', ...info});
 }
@@ -485,7 +502,7 @@ function ready(m) {
   }
   if (S.phase !== 'count') return;
   if (m.version!==version(S.kind)) { close(); notify('게임 버전이 달라요. 두 사람 모두 새로고침해 주세요.'); return; }
-  S.confirmed = true; NET.wait = '';
+  S.confirmed = true; NET.wait = ''; NET.ticket = null;
   const r = S.rank;
   if (r && !S.done && m.mySchool === r.opSchool && m.opSchool === r.mySchool &&
       typeof m.uid === 'string' && /^[a-zA-Z0-9]{20,40}$/.test(m.uid) && m.uid !== r.me) {
@@ -514,7 +531,7 @@ function close(tell = true) {
   if (S?.phase === 'practice') tell = false;
   closeBoard();
   if (tell && S && S.phase !== 'pick' && S.phase !== 'over') sendDirect(S.op, { t: 'quit', g: S.g });
-  if (S?.phase === 'count') NET.wait = '';
+  if (S?.phase === 'count') { NET.wait = ''; NET.ticket = null; }
   S?.memory?.destroy();
   S = null; show(false);
 }
@@ -669,7 +686,7 @@ function result(win, extra = '') {
   S.won = win; S.eliminated = !win && CUR.W.NAME === 'exile';
   end([extra, fate(win)].filter(Boolean).join('\n'), win ? '이겼어요!' : '아쉽게 졌어요');
 }
-// ── 체스·바둑: 독립 화면을 띄우되 대결 잠금과 도감, 기권 확인은 그대로 쓴다. ──
+// ── 체스·바둑·그레이트 킹덤: 독립 화면을 띄우되 대결 잠금과 도감, 기권 확인은 그대로 쓴다. ──
 let boardReceipt;
 function practiceBoard(kind) {
   S = {kind,phase:'practice'};
@@ -683,8 +700,8 @@ function launchBoard(s) {
   el.wrap.inert = true;
   el.card.inert = true;
   el.card.hidden = true;
-  const baduk = s.kind === 'baduk';
-  if (!solo) s.boardGame = baduk ? new BadukGame(s.me,now()) : new ChessGame(s.me === 1 ? 'w' : 'b',now());
+  const baduk = s.kind === 'baduk', kingdom = s.kind === 'kingdom';
+  if (!solo) s.boardGame = kingdom ? new KingdomGame(s.me,now()) : baduk ? new BadukGame(s.me,now()) : new ChessGame(s.me === 1 ? 'w' : 'b',now());
   const onExit = () => {
     if (S !== s || !s.screen) return;
     if (solo) close(false);
@@ -698,7 +715,7 @@ function launchBoard(s) {
   };
   const opponent = solo ? null : REMOTE.find(r => r.id === s.op);
   const looks = [LOOK, opponent?.look ?? (LOOK ^ 37)];
-  s.screen = (baduk ? openBaduk : openChess)({solo,onExit,looks,onMove,side:s.boardGame?.side,position:s.boardGame?.position});
+  s.screen = (kingdom ? openKingdom : baduk ? openBaduk : openChess)({solo,onExit,looks,onMove,side:s.boardGame?.side,position:s.boardGame?.position});
   if (!solo) boardTick(now(),true);
 }
 function closeBoard() {
@@ -739,6 +756,10 @@ function receiveBoard(data,t) {
   sendBoard(boardReceipt,t);
   el.confirm.close(); closeBoard();
   const {result:reason,winner} = game.outcome, won = winner === game.side;
+  if (S.kind === 'kingdom') {
+    if (reason === 'empty') return end(kingdomText(game.position));
+    if (reason === 'capture' || reason === 'area') return completed(won,kingdomText(game.position));
+  }
   if (reason === 'empty') return end('두 색 모두 돌을 놓기 전이라 승패 없이 마쳤어요.');
   if (reason === 'score') return completed(won,scoreText(game.position));
   if (reason === 'mate') return completed(won,won ? '체크메이트!' : '상대가 체크메이트했어요.');
@@ -761,7 +782,7 @@ function receiveBoard(data,t) {
 // ── 종목 시작 ──
 function begin() {
   S.seen = now();
-  if (S.kind === 'chess' || S.kind === 'baduk') return launchBoard(S);
+  if (['chess','baduk','kingdom'].includes(S.kind)) return launchBoard(S);
   if (S.kind === 'gugu') {
     S.myScore = null; S.opScore = null;
     S.myPoints=S.opPoints=S.mySubmit=S.opSubmit=0;
@@ -920,15 +941,17 @@ function render() {
   } else if (S.phase === 'pick') {
     el.tag.textContent = '게임하기';
     el.h.textContent = '함께 하기';
-    const kingdom = button('그레이트 킹덤', () => {
+    const banner = document.createElement('div'); banner.className = 'kingdom'; el.b.append(banner);
+    banner.innerHTML = `<strong>${kingdomBadge}그레이트 킹덤</strong>`;
+    const online = button('온라인 대결',()=>pick('kingdom'),'',banner);
+    online.dataset.kind = 'kingdom'; online.title = RULES.kingdom;
+    online.setAttribute('aria-label','그레이트 킹덤 온라인 대결');
+    online.append(document.createElement('em'));
+    const local = button('한 기기 2인', () => {
       cancelSearch(); close();
       location.assign(location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/great-kingdom/' : './great-kingdom/');
-    }, 'kingdom');
-    kingdom.innerHTML = `<svg aria-hidden="true" viewBox="0 0 48 36" stroke="#312451" stroke-width="2" stroke-linejoin="round">
-      <path fill="#ff9036" d="M24 11V4h5v4h4V4h5v4h4V4h5v7l-3 4 2 15H25l2-15Z"/>
-      <path fill="#4d9afb" d="M1 16V8h6v4h4V8h6v4h4V8h6v8l-3 4 2 14H2l2-14Z"/>
-      <path fill="#fff" d="M10 34v-6a4 4 0 0 1 8 0v6Z"/></svg>
-      그레이트 킹덤 <small>한 기기 2인</small>`;
+    }, '',banner);
+    local.setAttribute('aria-label','그레이트 킹덤 한 기기 2인');
     choices(false);
     updateCounts(now());
     const solos = document.createElement('div'); solos.className = 'solos'; el.b.append(solos);

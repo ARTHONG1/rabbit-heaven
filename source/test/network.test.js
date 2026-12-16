@@ -151,3 +151,15 @@ test('growth reaches late arrivals and resets without changing movement or match
   sim.player.level=0; sim.run(200);
   assert.equal(friend.level,0); assert.equal(friend.wait,'rps');
 });
+
+test('queue tickets refresh on a stationary player, disappear on cancel and never cross worlds',async t=>{
+  const sim=simulate(t);sim.player.speed=0;await sim.enter(3);sim.run(3200);
+  const [a,b,c]=sim.clients;c.netRealm('hell'); sim.run(3100);
+  a.NET.wait='kingdom';a.NET.ticket={order:4,nonce:77};sim.run(5000);
+  const friend=b.REMOTE.find(r=>r.alive && r.id===a.NET.id);
+  assert.equal(friend.wait,'kingdom');assert.equal(friend.ticket.order,4);assert.equal(friend.ticket.nonce,77);
+  assert.ok(performance.now()-friend.ticket.seen<2100);
+  assert.ok(!c.REMOTE.some(r=>r.alive && r.ticket));
+  a.NET.ticket={order:5,nonce:78};sim.run(200);assert.equal(friend.ticket.nonce,78);
+  a.NET.wait='';a.NET.ticket=null;sim.run(200);assert.equal(friend.ticket,null);
+});

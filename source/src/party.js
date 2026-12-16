@@ -1,18 +1,17 @@
-import { groups, available } from './match.js';
+import { groups, queued, earlier, ticket } from './match.js';
 
 const capacity = n => Number.isInteger(n) && n >= 3 && n <= 8;
 const uint = i => Number.isInteger(i) && i >= 0 && i <= 0xffffffff;
-const near = (r, p) => (r.tx-p.x)**2 + (r.tz-p.z)**2;
 const validGroup = m => capacity(m.cap) && Array.isArray(m.list) && m.list.length <= m.cap &&
   m.list.every(p => p && uint(p.id) && uint(p.nick) && p.nick < 1e7 && uint(p.school)) &&
   new Set(m.list.map(p => p.id)).size === m.list.length && m.list[0]?.id === m.from &&
   Number.isSafeInteger(m.rev) && m.rev > 0 && typeof m.key === 'string' && /^[a-f0-9-]{36}$/.test(m.key);
 
-// 방장이 참가 순서와 정원을 관리한다. 위치는 기존 방의 위치 메시지만 신뢰한다.
+// 방장이 참가 순서와 정원을 관리한다. 같은 방의 대기표만 신뢰한다.
 export class Party {
   constructor(self, cap, t, send, invite = null) {
     this.invite = invite && {host:invite.host,key:invite.key,until:t+7500};
-    this.me = self.id; this.send = send; this.until = t + 300000;
+    this.me = self.id; this.send = send; this.startedAt = t; this.until = t + 300000;
     this.cap = cap; this.list = cap ? [self] : [];
     this.key = cap ? crypto.randomUUID() : null;
     this.rev = 1; this.seen = new Map(); this.ready = new Set();
@@ -44,12 +43,12 @@ export class Party {
       for (const p of this.list) this.seen.set(p.id,t);
     }
   }
-  receive(m,t,remotes,pos) {
+  receive(m,t,remotes) {
     if (this.closed || this.started || !uint(m.from) || m.from === this.me || t >= this.until) return;
     if (m.type === 'join' && this.own && !this.full) {
       if (m.key != null && m.key !== this.key) return;
-      const r = remotes.find(r => r.id === m.from && available(r,'carrot',t));
-      if (!r || near(r,pos) > 25 || this.list.some(p => p.id === m.from)) return;
+      const r = remotes.find(r => r.id === m.from && queued(r,'carrot',t));
+      if (!r || r.ticket.nonce !== m.guest || m.host !== this.ticket?.nonce || this.list.some(p => p.id === m.from)) return;
       this.list.push({id:r.id,nick:r.nick,school:r.school});
       this.seen.set(r.id,t); this.change(); return;
     }
@@ -73,31 +72,31 @@ export class Party {
     }
     if (m.type === 'go' && this.full && m.from === this.host && m.rev === this.rev) this.started = true;
   }
-  tick(t, remotes, pos) {
+  tick(t, remotes) {
     if (this.started || this.closed) return;
     if (t >= this.until) {
       if (!this.own) return this.leave();
       for (const p of this.list.slice(1)) this.tell(p.id,'expired');
       this.closed = this.expired = true; return;
     }
+    this.ticket ??= ticket(remotes,t);
     if (!this.key) {
       // 초대는 모집 중인 다른 팀으로 넘어가지 않는다. 명단 수신 후에는 평소처럼 방장 승계 가능.
-      if (this.invite && (t >= this.invite.until || !remotes.some(r =>
-          r.id === this.invite.host && available(r,r.wait,t) && near(r,pos) <= 25))) return this.leave();
+      // 위치와 대기표는 따로 도착한다. 대기표가 늦어도 초대 기한까지 같은 방장을 기다린다.
+      if (this.invite && t >= this.invite.until) return this.leave();
       // 마지막 자리가 찼다는 위치 정보가 참가 명단보다 먼저 도착할 수도 있다.
-      if (this.asked && t<this.next+900 && remotes.some(r=>r.id===this.target && r.alive && near(r,pos)<=25 && !groups.get(r.wait)?.open)) return;
-      let best, d = 25;
+      if (this.asked && t<this.next+900 && remotes.some(r=>r.id===this.target && r.alive && !groups.get(r.wait)?.open)) return;
+      let best;
       for (const r of remotes) {
         if (this.invite && r.id !== this.invite.host) continue;
-        if (!groups.get(r.wait)?.open || !available(r,r.wait,t)) continue;
-        const dist = near(r,pos);
-        if (dist < d || (dist === d && (!best || r.id < best.id))) { best = r; d = dist; }
+        if (!groups.get(r.wait)?.open || !queued(r,r.wait,t)) continue;
+        if (!best || earlier(r,best)) best = r;
       }
-      if (this.target !== best?.id) {
-        this.target = best?.id; this.next = t+1000; this.asked = false;
+      if (this.target !== best?.id || this.hostTicket !== best?.ticket.nonce) {
+        this.target = best?.id; this.hostTicket = best?.ticket.nonce; this.next = t+1000; this.asked = false;
       }
       if (best && t >= this.next) {
-        this.asked = true; this.next = t+800; this.tell(best.id,'join',{key:this.invite?.key ?? null});
+        this.asked = true; this.next = t+800; this.tell(best.id,'join',{key:this.invite?.key ?? null,host:this.hostTicket,guest:this.ticket.nonce});
       }
       return;
     }
@@ -107,8 +106,7 @@ export class Party {
       if (!this.own) return;
     }
     for (const {id} of this.list.slice(1)) {
-      const r = remotes.find(r => r.alive && r.id === id);
-      if (t-this.seen.get(id) >= 6500 || (r && near(r,pos)>25)) {
+      if (t-this.seen.get(id) >= 6500) {
         this.remove(id,t); this.tell(id,'removed');
       }
     }

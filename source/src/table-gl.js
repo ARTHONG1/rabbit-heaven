@@ -24,7 +24,7 @@ void main(){
   light=vec3((P.xz+P.y*vec2(.48,.39))/9.,-P.y*.2);
   gl_Position=depthPass ? vec4(light,1.) : vec4(P.x*view.x,(P.y*dir.y-P.z*dir.x)*view.y+view.z,-dot(P.yz,dir)*.026,1.);
 }`;
-const FS=`#version 300 es
+const fragmentSource=surface=>`#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
 in vec3 P,N,local,light;
@@ -33,6 +33,7 @@ uniform vec4 view;
 uniform vec2 dir;
 uniform bool depthPass;
 uniform sampler2DShadow sun;
+${surface?.uniforms??''}
 out vec4 frag;
 float hash(vec2 p){vec3 a=fract(p.xyx*vec3(.1031,.103,.0973)); a+=dot(a,a.yzx+33.33); return fract((a.x+a.y)*a.z);}
 float softShadow(vec3 n) {
@@ -74,6 +75,7 @@ void main(){
   if(m==5){frag=vec4(felt()*(.58+.42*vis),1.);return;}
   vec3 c=tint.rgb;
   float noise=hash(gl_FragCoord.xy)-.5;
+  ${surface?.shade??''}
   // 오목의 나뭇결과 먹선. 화면 한 픽셀보다 좁아져도 격자가 끊기지 않도록 한다.
   if(m==10){
     vec2 p=P.xz, q=abs(p);
@@ -130,9 +132,10 @@ void main(){
   frag=vec4(C,1.);
 }`;
 
-export function renderer(gl) {
+export function renderer(gl, surface=null) {
   const program=gl.createProgram(), resources=[];
-  for(const [kind,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]) {
+  const fragment=fragmentSource(surface);
+  for(const [kind,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fragment]]) {
     const shader=gl.createShader(kind);
     gl.shaderSource(shader,src); gl.compileShader(shader);
     if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
@@ -179,5 +182,5 @@ export function renderer(gl) {
   function destroy(){
     resources.forEach(f=>f()); gl.deleteTexture(shadow); gl.deleteFramebuffer(frame); gl.deleteProgram(program);
   }
-  return {upload,pass,destroy,view:loc('view'),dir:loc('dir')};
+  return {upload,pass,destroy,loc,view:loc('view'),dir:loc('dir')};
 }

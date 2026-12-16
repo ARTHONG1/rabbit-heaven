@@ -6,6 +6,7 @@ import {NET, REMOTE, netOnline, sendDirect} from './net.js';
 import {NICK, nickText} from './names.js';
 import {school} from './ranking.js';
 import {notify} from './game-ui.js';
+import {elapsed} from './match.js';
 import {Party} from './party.js';
 import {Rounds, PICK_SECONDS} from './carrot-rounds.js';
 import {carrotBadge} from './carrot-art.js';
@@ -34,7 +35,7 @@ const css=`
 @media(max-height:490px){#ok .patch{gap:10px;font-size:14px}#ok .patch .caps{grid-template-columns:repeat(6,1fr)}#ok .patch svg{width:38px}}
 `;
 const now=()=>performance.now();
-const me=NET.id, RULES=3;
+const me=NET.id, RULES=4;
 export function initCarrot(el,show,back) {
   const style=document.createElement('style'); style.textContent=css; document.head.append(style);
   const root=document.createElement('div'); root.id='harvest'; el.card.append(root);
@@ -56,7 +57,7 @@ export function initCarrot(el,show,back) {
     if (game && !game.done) game.leave(false,now());
     else if (party && !party.started && !party.closed) party.leave();
     if (mode) hide();
-    rank=party=game=null; channel=''; offline=0; NET.wait='';
+    rank=party=game=null; channel=''; offline=0; NET.wait=''; NET.ticket=null;
     el.near.style.display='none'; el.status.className=''; edit.textContent='변경'; edit.hidden=false;
     exit.setAttribute('aria-label','친구 찾기 취소');
   }
@@ -96,9 +97,10 @@ export function initCarrot(el,show,back) {
     const {own,key,due,cap,list}=party, n=list.length;
     const one=n+1===cap;
     const left=due ? Math.max(1,Math.ceil((due-t)/1000)) : 0;
-    const text=offline?'다시 연결 중…':!key && party.invite?'🥕 초대받은 모임에 참여 중…\n👑 방장 곁에 머물러요':!key?'🥕 무거운 13 · 찾는 중\n👑 방장 5m 안에 1초 머물러요':
+    const time=elapsed(t-party.startedAt);
+    const text=offline?'다시 연결 중…':!key && party.invite?'🥕 초대받은 모임에 참여 중…':!key?`🥕 무거운 13 모임을 찾는 중… ${time}`:
       `${own?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n`+(left?`다 모였어요! ${left}초 뒤 시작\n매번 ${PICK_SECONDS}초 · 2회 연속 미제출은 기권패`:
-        `${'●'.repeat(n)}${'○'.repeat(cap-n)} ${one?'한 명만 더!':n===cap?'준비 중…':'모집 중'}`);
+        `${'●'.repeat(n)}${'○'.repeat(cap-n)} ${one?'한 명만 더!':n===cap?'준비 중…':'모집 중'} ${time}`);
     if (el.status.textContent!==text) {
       el.status.className='gather'+(one||left?' gold':''); el.status.textContent=text;
       edit.textContent=own?'정원':'변경';
@@ -107,7 +109,7 @@ export function initCarrot(el,show,back) {
   }
   function start(t) {
     if (document.querySelector('#guide[open]')) document.querySelector('#guide [data-go=close]')?.click();
-    NET.wait=''; mode='game'; rank=undefined; panel('');
+    NET.wait=''; NET.ticket=null; mode='game'; rank=undefined; panel('');
     game=new Rounds(party.list.map(p=>p.id),me,t,(id,m)=>send(id,{...m,key:party.key,rev:party.rev}));
     view=createCarrotUI({root,me,players:party.list,exile:CUR.W.NAME==='exile',
       submit:move=>netOnline() && game.submit(move,now()),leave});
@@ -159,7 +161,7 @@ export function initCarrot(el,show,back) {
     const t=now();
     // 명단/응답 단계부터 검사해 구버전끼리 다르게 판정하는 경기를 막는다.
     if (m.rules!==RULES && m.type==='join' && party.own && !game && !party.full) {
-      if (REMOTE.some(r=>r.id===m.from && r.alive && r.wait==='carrot' && (r.tx-P.x)**2+(r.tz-P.z)**2<=25)) {
+      if (REMOTE.some(r=>r.id===m.from && r.alive && r.wait==='carrot')) {
         notify('참가하려는 친구의 규칙이 달라요. 새로고침 후 다시 참여해 주세요.');
       }
       return;
@@ -186,14 +188,14 @@ export function initCarrot(el,show,back) {
       party.started=true; start(t); game.receive(m,t); return;
     }
     const count=party.list.length;
-    party.receive(m,t,REMOTE,P);
+    party.receive(m,t,REMOTE);
     if (mode==='setup' && party.list.length!==count) caps();
     if (party.started) start(t);
   }
   function tick(t) {
     if (!party || mode==='over') return;
     if (!netOnline()) {
-      offline ||= t; NET.wait='';
+      offline ||= t; NET.wait=''; NET.ticket=null;
       if (game) game.dirty=true;
       else waiting(t);
       if (t-offline>8000) { stop(); notify('연결이 끊겨 무거운 13을 마쳤어요.'); }
@@ -202,10 +204,10 @@ export function initCarrot(el,show,back) {
     offline=0;
     if (P.out || P.travel || P.lock2 || CAM.free || NET.channel!==channel) return stop();
     if (!game) {
-      party.tick(t,REMOTE,P);
+      party.tick(t,REMOTE);
       if (party.closed) { const expired=party.expired||t>=party.until; stop(); notify(expired?'5분이 지나 모집을 마쳤어요.':'모임에서 벗어났어요.'); return; }
       if (!party.started) {
-        NET.wait=party.wait;
+        NET.wait=party.wait; NET.ticket=party.ticket;
         if (mode==='setup' && party.due) hide();
         waiting(t); return;
       }

@@ -9,32 +9,44 @@ for (const role of ['host','member']) for (let cap=3;cap<=8;cap++) {
   }
 }
 // 기존 게임과 모집 인원 번호를 유지한다.
-kinds.push('chess','baduk');
+kinds.push('chess','baduk','kingdom');
 export function packNick(nick, kind) {
   return nick + Math.max(0,kinds.indexOf(kind)) * 10000000;
 }
 export const waitKind = value => kinds[Math.floor(value / 10000000)] || '';
 export const available = (r, kind, t) => r.alive && r.wait === kind && t - r.seen < 4000;
 
-// 각자 한 명만 선택한다. 같은 거리라면 ID 순, 양쪽 모두 1초를 채워야 예약 가능.
+// 기기별 시각을 비교하지 않고, 방 안에서 이미 받은 대기표 뒤에 줄을 선다.
+// 동시에 신청해 순번이 같으면 세션 ID 순. 재신청은 새 nonce로 구별한다.
+export function ticket(players,t) {
+  let last = 0;
+  for (const r of players) if (queued(r,r.wait,t)) last = Math.max(last,r.ticket.order);
+  return {order:Math.min(0x7fffffff,last+1), nonce:1+Math.floor(Math.random()*0xfffffffe)};
+}
+export const queued = (r,kind,t) => available(r,kind,t) && !!r.ticket && t-r.ticket.seen < 4500;
+export const earlier = (a,b) => a.ticket.order < b.ticket.order ||
+  (a.ticket.order === b.ticket.order && a.id < b.id);
+export function elapsed(ms) {
+  const seconds = Math.max(0,Math.floor(ms/1000));
+  return [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+}
+
 export class Search {
   constructor(kind, t) {
-    this.kind = kind;
+    this.kind = kind; this.started = t;
     this.until = t + 180000;
   }
-  reset() { this.id = null; this.offer = null; }
-  focus(players, pos, cooldown, t) {
-    let best = null, distance = 4.5 ** 2;
+  reset() { this.id = null; this.offer = null; this.ticket = null; }
+  focus(players, cooldown, t) {
+    let best;
     for (const r of players) {
-      if (!available(r, this.kind, t) || cooldown.get(r.id) > t) continue;
-      const d = (r.tx-pos.x)**2 + (r.tz-pos.z)**2;
-      if (d < distance || (d === distance && (!best || r.id < best.id))) {
-        distance = d; best = r;
-      }
+      if (!queued(r,this.kind,t) || cooldown.get(r.id) > t) continue;
+      if (!best || earlier(r,best)) best = r;
     }
-    if (this.id !== best?.id) {
-      this.reset(); this.id = best?.id; this.since = t;
+    if (this.id !== best?.id || this.target !== best?.ticket.nonce) {
+      this.offer = null; this.id = best?.id; this.target = best?.ticket.nonce; this.since = t;
     }
-    return best && t - this.since >= 1000 && t < this.until ? best : null;
+    // 잠깐 명단을 모은 뒤 서로를 선택한 두 사람만 예약한다.
+    return best && t-this.since >= 450 && t < this.until ? best : null;
   }
 }

@@ -20,7 +20,7 @@ export const MAXR = 110;         // 동시에 그리는 다른 토끼 수 (동�
 // 원격 토끼 풀 (사전 할당)
 export const REMOTE = [];
 for (let i = 0; i < MAXR; i++) REMOTE.push({ level: 0, ex: 0, exAt: -Infinity, id: 0, x: 0, y: 0, z: 0, ry: 0, speed: 0, tx: 0, ty: 0, tz: 0, try: 0, tspeed: 0, look: 0, nick: 0, hop: 0, seen: 0, alive: false, fresh: true });
-export const NET = { state: '연결 중', wait: '', channel: '', count: 0, room: 0, id: (Math.random() * 0xffffffff) >>> 0 };
+export const NET = { state: '연결 중', wait: '', ticket: null, channel: '', count: 0, room: 0, id: (Math.random() * 0xffffffff) >>> 0 };
 
 const te = new TextEncoder();
 const str = (s) => { const b = te.encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; };
@@ -109,11 +109,19 @@ function onPacket(t, body) {
     const p = body.subarray(2 + tl);
     const dv = new DataView(p.buffer, p.byteOffset, p.length);
     if (p.length === 4) { const id = dv.getUint32(0, true); for (const r of REMOTE) if (r.alive && r.id === id) r.alive = false; return; }
-    if (p.length !== 32 && p.length !== 5 && p.length !== 6) return;
+    if (p.length !== 16 && p.length !== 32 && p.length !== 5 && p.length !== 6) return;
     // 지금 방의 메시지만 (방을 옮기는 중 도착한 이전 방 메시지 무시)
     if (!roomTopic || tl !== roomTopic.length - 2) return;
     for (let j = 0; j < tl; j++) if (body[2 + j] !== roomTopic[2 + j]) return;
     const id = dv.getUint32(0, true); if (id === NET.id) return;
+    // 대기표: 세션 ID, 대기 종류, 논리 순번, 신청 번호. 위치를 확인한 같은 방만.
+    if (p.length === 16) {
+      const kind = waitKind(dv.getUint32(4,true)), order = dv.getUint32(8,true), nonce = dv.getUint32(12,true);
+      if (t !== 0x30 || !kind || !order || order > 0x7fffffff || !nonce) return;
+      const r = REMOTE.find(q => q.alive && q.id === id && q.wait === kind);
+      if (r) r.ticket = {order,nonce,seen:performance.now()};
+      return;
+    }
     // 6바이트: 4바이트 임시 ID + 구분자. 학교·위치·닉네임을 보내지 않는다.
     if (p.length === 6) {
       // 성장 신호는 이미 같은 방에서 확인한 토끼에만 적용한다.
@@ -141,6 +149,7 @@ function onPacket(t, body) {
     if (!r) { r = free || old; r.level = 0; r.ex = 0; r.exAt = -Infinity; r.id = id; r.alive = true; r.fresh = true; }
     r.tx = x; r.ty = y; r.tz = z; r.try = ry; r.tspeed = sp; const appearance = dv.getUint32(24, true);
     r.look = appearance & 1023; r.school = byId.has(appearance >>> 10) ? appearance >>> 10 : 0; const info = dv.getUint32(28, true);
+    if (r.fresh || r.wait !== waitKind(info)) r.ticket = null;
     r.nick = info % 10000000; r.wait = waitKind(info); r.seen = performance.now();
     if (r.fresh) { r.x = x; r.y = y; r.z = z; r.ry = ry; r.speed = sp; r.fresh = false; }
   }
@@ -161,7 +170,7 @@ const claim = new Uint8Array([...byeB, 82, 1]);
 const ahead = new Set();
 let claims = 0, claimAt = 0, fullRuns = 0;
 function resetRoom() {
-  joined = false; NET.channel = ''; NET.room = 0; NET.count = 0; ahead.clear(); claims = 0;
+  joined = false; NET.wait = ''; NET.ticket = null; NET.channel = ''; NET.room = 0; NET.count = 0; ahead.clear(); claims = 0;
   for (const r of REMOTE) r.alive = false;
 }
 // 방 옮기기: 이전 방 구독 해제, 새 방 구독, 잠깐 인원 세기
@@ -211,6 +220,7 @@ export function netRealm(name) {
 const GROWTH = 71; // 'G' (입장 대기 'R'과 구분)
 const growthSignal = new Uint8Array([...byeB, GROWTH, 0]);
 let growthT = 0;
+let lastTicket, ticketAt = 0;
 let lastWait = '', pubT = 0, lx = 1e9, lz = 1e9, lry = 0;
 // 이동 중 최대 4회/초, 24명 이상일 때 최대 2회/초, 정지 시 2초마다. 대결 신호는 지연시키지 않는다.
 export function netUpdate(dt, now, P, look) {
@@ -221,11 +231,18 @@ export function netUpdate(dt, now, P, look) {
     const interval = !moved ? 2000 : NET.count >= 23 ? 500 : 250;
     const level = validLevel(P.level) ? P.level : 0;
     const changed = growthSignal[5] !== level;
-    if (joined && (!pubT || now - pubT >= interval || ((changed || NET.wait !== lastWait) && now - pubT >= 120)) && ws.bufferedAmount < 8192) {
-      const first = !pubT;
+    if (joined && (!pubT || now - pubT >= interval || ((changed || NET.wait !== lastWait || NET.ticket !== lastTicket) && now - pubT >= 120)) && ws.bufferedAmount < 8192) {
+      const first = !pubT, waitChanged = NET.wait !== lastWait;
       pubT = now; lx = P.x; lz = P.z; lry = P.ry;
       outU[0] = NET.id; outF[1] = P.x; outF[2] = P.y; outF[3] = P.z; outF[4] = P.ry; outF[5] = P.speed; outU[6] = (look & 1023) | ((school.public ? school.id : 0) << 10); lastWait = NET.wait; outU[7] = packNick(NICK.code, lastWait);
       send(pkt(0x30, roomTopic, outB));
+      if (lastWait && NET.ticket && (first || waitChanged || NET.ticket !== lastTicket || now-ticketAt >= 1500)) {
+        const {order,nonce} = NET.ticket;
+        const signal = new Uint32Array([NET.id,packNick(0,lastWait),order,nonce]);
+        send(pkt(0x30,roomTopic,new Uint8Array(signal.buffer)));
+        ticketAt = now;
+      }
+      lastTicket = NET.ticket;
       if (changed || (level && (first || now - growthT >= 2000))) {
         growthSignal[5] = level; growthT = now;
         send(pkt(0x30, roomTopic, growthSignal));

@@ -77,3 +77,8 @@ export function art(key) {
     ${ART[key]}${cuff ? `<rect x="25" y="77" width="48" height="16" rx="7" fill="${cuff}"/><path d="M34 83h10" stroke="#fff9ec"/>` : ''}
     <path d="M12 6l3 7 7 3-7 3-3 7-3-7-7-3 7-3zM88 72l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fff8b2" stroke-width="2.4"/></svg>`;
 }
+
+export const kingdomBadge = `<svg aria-hidden="true" viewBox="0 0 48 36" stroke="#312451" stroke-width="2" stroke-linejoin="round">
+      <path fill="#ff9036" d="M24 11V4h5v4h4V4h5v4h4V4h5v7l-3 4 2 15H25l2-15Z"/>
+      <path fill="#4d9afb" d="M1 16V8h6v4h4V8h6v4h4V8h6v8l-3 4 2 14H2l2-14Z"/>
+      <path fill="#fff" d="M10 34v-6a4 4 0 0 1 8 0v6Z"/></svg>`;
