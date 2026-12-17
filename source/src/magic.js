@@ -5,6 +5,7 @@ import { CUR } from './realm.js';
 import { discoverTablet } from './guide.js';
 import { LO, atSeal } from './exile-hall.js';
 import { TABLET } from './prison-world.js';
+import { cue, stopSounds } from './game-sound.js';
 
 const TIME = 8 * 60, GIVEN = 4;
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
@@ -201,6 +202,7 @@ function open() {
     <p><b>${TIME / 60}분 안에</b> 풀면 <strong>천국도로 바로 가요!</strong><br><span class="sub">시간이 다 돼도 다시 도전할 수 있어요.</span></p>`, '도전하기');
 }
 function close() {
+  stopSounds();
   clearInterval(iv);
   M = selected = null;
   el.wrap.style.display = 'none';
@@ -227,7 +229,7 @@ function story(label, title, guide, action, values) {
 function start() {
   if (blocked()) return;
   const { a, q } = puzzle();
-  M = { q, a, t0: performance.now(), done: false };
+  M = { q, a, last: q, t0: performance.now(), done: false };
   let grid = '';
   for (let i = 0; i < 9; i++) {
     const pos = `${1 + Math.floor(i / 3)}행 ${1 + i % 3}열`;
@@ -269,6 +271,7 @@ function start() {
   tick();
   iv = setInterval(tick, 200);
   el.inputs[0].focus({ preventScroll: true });
+  cue('start');
 }
 
 function enter(key) {
@@ -297,7 +300,10 @@ function check() {
     key.setAttribute('aria-label', n + (used.has(n) ? ', 이미 썼어요' : ', 남은 숫자'));
   }
   byId('left').textContent = `남은 숫자 ${9 - used.size}개`;
-  let correct = 0, error = '', clue = '';
+  // 자동으로 다음 칸에 포커스가 옮겨져도 실제로 바뀐 숫자와 그 줄만 판정한다.
+  const changed = v.findIndex((n, i) => n && n !== M.last[i]);
+  M.last = v;
+  let correct = 0, error = '', clue = '', sound = 'select';
   LINES.forEach((line, i) => {
     const sum = line.reduce((s, j) => s + v[j], 0), blanks = line.filter(j => !v[j]);
     const ok = !blanks.length && sum === 15, bad = !ok && (!blanks.length || sum >= 15);
@@ -308,12 +314,17 @@ function check() {
     marker.setAttribute('role', 'img');
     marker.setAttribute('aria-label', `${LINE_NAMES[i]} 합 ${sum}, ${ok ? '완성' : bad ? '다시 확인' : `빈칸 ${blanks.length}개`}`);
     if (ok) correct++;
+    if (line.includes(changed)) {
+      if (bad) sound = 'miss';
+      else if (ok && sound !== 'miss') sound = 'hit';
+    }
     if (bad && !error) error = `${LINE_NAMES[i]}의 합이 ${sum}이에요. ${sum < 15 ? '더 큰' : '더 작은'} 수를 넣어 봐요!`;
     if (blanks.length === 1 && blanks[0] === +selected.dataset.i && !clue) {
       clue = `${LINE_NAMES[i]}: ${line.map(j => v[j] || '□').join(' + ')} = 15`;
     }
   });
   if (correct === 8 && used.size === 9) return finish(true);
+  if (changed >= 0) cue(duplicates.includes(v[changed]) ? 'miss' : sound);
   byId('progress').textContent = `✦  8줄 중 ${correct}줄 완성`;
   const fb = byId('fb');
   fb.classList.toggle('bad', !!(duplicates.length || error));
@@ -332,15 +343,19 @@ function tick() {
     byId('guide').textContent = '합을 15로 맞춰요!';
   }
   byId('bar').style.width = left / TIME * 100 + '%';
-  if (!left) finish(false, '시간이 다 됐어요!');
+  if (!left) {
+    cue('lose');
+    finish(false, '시간이 다 됐어요!');
+  }
 }
-function quit() { finish(false, '잠깐 쉬어 갈까요?'); }
+function quit() { stopSounds(); finish(false, '잠깐 쉬어 갈까요?'); }
 function finish(win, why) {
   if (!M || M.done) return;
   M.done = true;
   clearInterval(iv);
   const sec = Math.round((performance.now() - M.t0) / 1000);
   if (win) {
+    cue('win');
     story('여덟 줄 모두 15!', '마방진 완성!', `<p><b>${Math.floor(sec / 60)}분 ${sec % 60}초</b> 만에 하늘길을 열었어요.<br><strong>천국도로 올라가요!</strong></p>`, null, cur());
     setTimeout(() => { close(); window.__warp?.('heaven'); }, 2200);
   } else {

@@ -1,6 +1,7 @@
 import {area,move,N} from './prism-rules.js';
 import {scene} from './prism-scene.js';
 import {kingdomText} from './kingdom-game.js';
+import {cue} from './game-sound.js';
 
 const css=`
 #kingdom{position:fixed;inset:0;z-index:5000;height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);box-sizing:border-box;color:#f4f4ee;background:#0e1c27;font:500 15px system-ui,sans-serif;letter-spacing:-.025em;word-break:keep-all}
@@ -137,7 +138,12 @@ export function openKingdom({onExit,looks,onMove,side,position}){
   return {
     update(view){
       if(position!==view.position||finished!==!!view.finished){
+        const advanced=view.position.ply>position.ply;
         position=view.position;finished=!!view.finished;
+        if(advanced&&!finished&&!position.result){
+          if(active())cue('turn');
+          else cue(position.passes?'select':'move');
+        }
         if(finished&&dialog.open)dialog.close();
         refresh();
       }

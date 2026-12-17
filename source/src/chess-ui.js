@@ -1,6 +1,7 @@
 import {initialPosition, legalMoves, playMove, status, checkingPieces} from './chess-rules.js';
 import {chessScene} from './chess-scene.js';
 import {missions, squareName} from './chess-missions.js';
+import {cue} from './game-sound.js';
 
 const names={K:'킹',Q:'퀸',B:'비숍',N:'나이트',R:'룩',P:'폰'};
 const results={mate:'체크메이트',stalemate:'스테일메이트',material:'기물 부족',repetition:'같은 위치 3회',fifty:'50수 규칙'};
@@ -145,13 +146,14 @@ export function openChess({position=initialPosition(),side='w',looks,onMove,onEx
     if(!solo){onMove(move); return;}
     const next=playMove(position,move); if(!next)return;
     if(mission() && !mission().accepts(move,next)) {
+      cue('miss');
       message='다시 해 봐요. '+mission().task; selected=-1; moves=[]; paint(); return;
     }
     replace(next,move);
     if(mission()) {
       try { localStorage.setItem('chess-lesson-'+task,'1'); } catch {}
       finish(true);
-    }
+    } else cue('move');
   }
   function choose(s) {
     if(!interactive() || s<0)return;
@@ -160,12 +162,13 @@ export function openChess({position=initialPosition(),side='w',looks,onMove,onEx
     if(possible.length>1)return ask('폰을 바꿀 말을 골라요',possible.map(m=>[names[m.promotion],()=>submit(m)]));
     if(possible.length)return submit(possible[0]);
     if(selected===s)selected=-1;
-    else if(owner(position.board[s])===position.turn)selected=s;
+    else if(owner(position.board[s])===position.turn){selected=s;cue('select');}
     else message=selected<0?`${position.turn==='w'?'흰색':'검은색'} 말을 먼저 골라요.`:'그 칸으로 갈 수 없어요. 표시된 칸을 골라요.';
     moves=selected<0?[]:legalMoves(position).filter(m=>m.from===selected); paint();
   }
   function finish(success){
     finished=true; clearInterval(tick); timer.textContent='';
+    cue(success?'hit':'miss');
     message=success?'성공! '+mission().name:'시간이 끝났어요. '+mission().hint;
     get('.reset').textContent=success?'다음':'다시'; paint();
   }
@@ -225,7 +228,12 @@ export function openChess({position=initialPosition(),side='w',looks,onMove,onEx
   replace(position,null); focus();
   return {
     update(view){
-      if(position!==view.position) { if(dialog.open)dialog.close(); replace(view.position,view.last); }
+      if(position!==view.position) {
+        const advanced=view.position.ply>position.ply;
+        if(dialog.open)dialog.close();
+        replace(view.position,view.last);
+        if(advanced && !view.finished && !gameStatus.result)cue(interactive()?'turn':'move');
+      }
       const left=Math.ceil(view.remaining/1000);
       const text=`${left}초`;
       if(timer.textContent!==text) {

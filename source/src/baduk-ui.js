@@ -1,5 +1,6 @@
 import {drawBoard,pickPoint} from './baduk-board.js';
 import {newBoard,attempt,score,scoreText,KOMI} from './baduk-rules.js';
+import {cue} from './game-sound.js';
 
 const css=`
 #baduk{position:fixed;inset:0;z-index:5000;overflow:auto;background:radial-gradient(ellipse at 25% 15%,#255455,transparent 68%),radial-gradient(circle at 98% 90%,#393556,transparent 43%),#0b1d2c;color:#fff4d9;font:700 clamp(14px,1.6vw,18px)/1.4 system-ui,sans-serif;letter-spacing:-.03em;word-break:keep-all;--mint:#9df1d9;--gold:#ffda91;--gap:clamp(10px,2vmin,22px);--rail:clamp(295px,28vw,390px)}
@@ -108,8 +109,12 @@ export function openBaduk({solo,onExit,onMove,side,position=newBoard()}) {
     for (const b of sizes) b.setAttribute('aria-pressed',String(+b.dataset.size===size));
     paint();
   }
-  function replace(next) {
+  function replace(next,finished=false) {
     if (dialog.open) dialog.close();
+    if (next.ply>position.ply && !finished && !next.result) {
+      if (!solo && next.turn===side) cue('turn');
+      else cue(next.stones>position.stones?'move':'select');
+    }
     const gained=next.captures[position.turn]-position.captures[position.turn];
     position=next; cursor=selected=-1;
     refresh(gained>0?`${color(3-next.turn)}이 돌 ${gained}개를 잡았어요!`:'');
@@ -126,6 +131,7 @@ export function openBaduk({solo,onExit,onMove,side,position=newBoard()}) {
     if (i<0 || !active()) return;
     if (review()) return submit({type:'mark',at:i});
     const {error}=attempt(position,{type:'place',at:i});
+    if (!error && i!==selected) cue('select');
     selected=error?-1:i; refresh(error);
   }
   function explain(text,yes) {
@@ -175,7 +181,7 @@ export function openBaduk({solo,onExit,onMove,side,position=newBoard()}) {
   const observer=new ResizeObserver(paint); observer.observe(canvas); refresh(); focus();
   return {
     update(view) {
-      if (position!==view.position) replace(view.position);
+      if (position!==view.position) replace(view.position,view.finished);
       if (view.finished && !settling) {settling=true;refresh('상대와 결과를 확인하고 있어요.');}
       const left=Math.ceil(view.remaining/1000);
       if (timer.textContent!==`${left}초`) {timer.textContent=`${left}초`;timer.classList.toggle('urgent',left<=10);}

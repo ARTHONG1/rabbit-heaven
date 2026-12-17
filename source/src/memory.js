@@ -2,6 +2,7 @@ import { P, clearInput } from './player.js';
 import { animals, MemoryGame, MEMORY_MS, memoryTime } from './memory-game.js';
 import { faces, paw } from './memory-art.js';
 import { memoryCSS } from './memory-style.js';
+import { cue, stopSounds } from './game-sound.js';
 
 const bestKey = 'ace-memory-best';
 function readBest() {
@@ -39,6 +40,7 @@ export function initMemory() {
     if (!deadline) return true;
     if (now < deadline) return false;
     clock.textContent = '0:00';
+    cue('lose');
     end('시간 종료! 이번 판은 미완료예요.');
     return true;
   }
@@ -77,22 +79,29 @@ export function initMemory() {
     countdown();
     paint('5분 안에 같은 동물 8쌍을 찾아요!');
     board.firstChild.focus();
+    cue('start');
   }
   board.onclick = e => {
     const card = e.target.closest('button');
     if (!card || !dialog.open || expired()) return;
     const i = Number(card.dataset.index), animal = game.deck[i];
     switch (game.flip(i)) {
-      case 'first': return paint(`${animal} 카드! 같은 동물은 어디 있을까요?`);
+      case 'first':
+        cue('select');
+        return paint(`${animal} 카드! 같은 동물은 어디 있을까요?`);
       case 'miss':
+        cue('miss');
         paint('다른 동물이에요. 위치를 기억해요!');
         timer = setTimeout(()=>{
           if (expired()) return;
           game.hideMiss(); paint('다시 두 장을 골라 보세요.');
         }, 1100);
         break;
-      case 'match': return paint(`${animal} 한 쌍을 찾았어요!`);
+      case 'match':
+        cue('hit');
+        return paint(`${animal} 한 쌍을 찾았어요!`);
       case 'complete': {
+        cue('win');
         const improved = !best || game.turns < best;
         if (improved) {
           best = game.turns;
@@ -114,6 +123,7 @@ export function initMemory() {
     board.children[i+delta]?.focus();
   };
   function close() {
+    stopSounds();
     stop(); dialog.close(); P.lock2 = !!P.out;
     board.replaceChildren(); game = null;
   }

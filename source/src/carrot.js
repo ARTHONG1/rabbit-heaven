@@ -1,3 +1,4 @@
+import {cue,stopSounds} from './game-sound.js';
 import {CUR} from './realm.js';
 import {fate} from './fate.js';
 import {carrotRank} from './carrot-rank.js';
@@ -40,6 +41,7 @@ export function initCarrot(el,show,back) {
   const style=document.createElement('style'); style.textContent=css; document.head.append(style);
   const root=document.createElement('div'); root.id='harvest'; el.card.append(root);
   const [edit,exit]=el.near.querySelectorAll('button');
+  let lastPhase,lastHp;
   let party,game,view,channel,rank,receipt,mode='',offline=0,selected=5;
   const send=(id,m)=>sendDirect(id,{...m,t:'garden',channel,rules:RULES});
   function panel(content) {
@@ -54,6 +56,7 @@ export function initCarrot(el,show,back) {
     show(false);
   }
   function stop() {
+    if (game) stopSounds();
     if (game && !game.done) game.leave(false,now());
     else if (party && !party.started && !party.closed) party.leave();
     if (mode) hide();
@@ -112,7 +115,12 @@ export function initCarrot(el,show,back) {
     NET.wait=''; NET.ticket=null; mode='game'; rank=undefined; panel('');
     game=new Rounds(party.list.map(p=>p.id),me,t,(id,m)=>send(id,{...m,key:party.key,rev:party.rev}));
     view=createCarrotUI({root,me,players:party.list,exile:CUR.W.NAME==='exile',
-      submit:move=>netOnline() && game.submit(move,now()),leave});
+      submit(move) {
+        if (!netOnline() || !game.submit(move,now())) return false;
+        cue('select'); return true;
+      },leave});
+    lastPhase=game.phase; lastHp=game.mine.hp;
+    cue('start');
     root.querySelector('.cg-tip').focus();
   }
   function leave() {
@@ -124,6 +132,7 @@ export function initCarrot(el,show,back) {
     if (mode!=='game') return;
     if (timeout) game.leave(false,now());
     mode='over'; view.destroy(); view=null; rank=null;
+    cue('lose');
     const outcome=fate(false);
     panel(`<h2 tabindex="-1">${timeout?'2회 연속 미제출로 기권패예요':'기권해서 졌어요'}</h2>
       <p>${outcome}</p><small>학교 순위에는 반영하지 않아요.</small>
@@ -133,6 +142,7 @@ export function initCarrot(el,show,back) {
   function finish() {
     const {winner,loser,ranks}=game.state.result;
     const draw=winner===null, win=winner===me, lost=loser===me;
+    cue(win?'win':lost?'lose':'draw');
     const title=draw?'무승부예요!':win?'👑 내가 1등이에요!':`${ranks.find(r=>r.id===me).place}등으로 마쳤어요`;
     const outcome=draw?'공동 1등이라 남은 친구들은 이 세계에 남아요.':win||lost?fate(win):'이 세계에서 계속 놀아요!';
     const rows=ranks.map(({id,place})=>{
@@ -219,6 +229,11 @@ export function initCarrot(el,show,back) {
     if (game.state.result && rank===undefined) rank=carrotRank(party,game,send);
     rank?.tick(t);
     if (game.done) return finish();
+    if (game.phase!==lastPhase) {
+      if (game.phase==='show' && lastHp) cue(game.mine.hp<lastHp?'miss':'move');
+      if (game.phase==='pick' && game.mine.hp) cue('turn');
+      lastPhase=game.phase; lastHp=game.mine.hp;
+    }
     view.update({phase:game.phase,state:game.state,seconds:(game.due-t)/1000,locked:!!game.choice || (game.phase==='pick' && t>=game.due),
       count:game.count,gone:game.gone,quits:game.quits});
   }

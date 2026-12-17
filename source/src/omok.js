@@ -1,3 +1,4 @@
+import { cue, stopSounds, soundOn, toggleSound, unlockSound } from './game-sound.js';
 import { nearby, InviteLimit, INVITE_MS } from './invite.js';
 import { initBell } from './bell/garden.js';
 import { initCarrot } from './carrot.js';
@@ -138,17 +139,19 @@ const CSS = `
 #duel-confirm p{font-weight:700;line-height:1.6;margin:0 0 18px}
 #duel-confirm button{border:0;border-radius:14px;background:#80f4d1;color:#201b3e;font:800 16px system-ui;padding:12px 16px;cursor:pointer}
 #duel-confirm button+button{margin-left:10px;background:#ffc2c1}
-#ok .card #inbox{position:absolute;right:0;top:0;display:flex;align-items:center;gap:7px;min-width:0;min-height:36px;padding:4px 6px 4px 11px;background:#211b43;font-size:14px;color:#eeeaff;box-shadow:none}
-#ok #inbox::after{content:'OFF';padding:5px 8px;border-radius:14px;color:#fff;background:#645981;font-size:12px}
-#ok #inbox[aria-checked=true]::after{content:'ON';background:var(--mint);color:var(--ink)}
-#ok .card:not([data-mode=pick]) #inbox,#ok .card #inbox[hidden],#ok .games .tile em:empty{display:none}
+#ok .card :is(#inbox,#game-sound){position:absolute;right:0;top:0;display:flex;align-items:center;gap:7px;min-width:0;min-height:36px;padding:4px 6px 4px 11px;background:#211b43;font-size:14px;color:#eeeaff;box-shadow:none}
+#ok :is(#inbox,#game-sound)::after{content:'OFF';padding:5px 8px;border-radius:14px;color:#fff;background:#645981;font-size:12px}
+#ok :is(#inbox,#game-sound)[aria-checked=true]::after{content:'ON';background:var(--mint);color:var(--ink)}
+#ok .card:not([data-mode=pick]) :is(#inbox,#game-sound),#ok .card :is(#inbox,#game-sound)[hidden],#ok .games .tile em:empty{display:none}
 @media(max-width:540px),(max-height:500px){
  #ok .games .tile em{font-size:12px;padding:2px 4px}
  #ok .card[data-mode=pick] #ok-h{font-size:clamp(20px,5vw,26px)}
- #ok .card #inbox{font-size:12px;min-height:32px;gap:5px;padding:3px 4px 3px 8px}
- #ok .card #inbox::after{font-size:11px;padding:4px 6px}
- #ok header:has(#inbox:not([hidden])) .tag{justify-self:start;line-height:32px}
+ #ok .card :is(#inbox,#game-sound){font-size:12px;min-height:32px;gap:5px;padding:3px 4px 3px 8px}
+ #ok .card :is(#inbox,#game-sound)::after{font-size:11px;padding:4px 6px}
+ #ok header:has(:is(#inbox,#game-sound):not([hidden])) .tag{line-height:32px}
 }
+#ok .card #game-sound{left:0;right:auto}
+@media(max-width:430px){#ok header:has(#game-sound:not([hidden])) .tag{visibility:hidden}}
 #ok .card[data-mode=pick]{width:min(96vw,1110px);padding:clamp(12px,3vmin,30px)}
 #ok .choices.games{grid-template-columns:repeat(8,minmax(0,1fr));gap:clamp(6px,1.1vw,14px)}
 #ok .games .tile{font-size:clamp(15px,2.35vw,22px);padding:clamp(6px,1.6vh,16px) 1px}
@@ -174,7 +177,12 @@ const CSS = `
 }
 @media(max-height:480px){#ok .games .tile small{display:none}#ok .games .tile svg{width:11vh}}
 @media(max-height:620px){#ok .card[data-mode=pick]{padding:10px;gap:6px}#ok [data-mode=pick] #ok-b{gap:10px}#ok .card .solos svg{display:none}}
+@media(max-height:500px) and (min-width:320px){
+ #ok header:has(#game-sound:not([hidden])) .tag{display:none}
+ #ok header:has(#game-sound:not([hidden])) #ok-h{line-height:32px}
+}
 @media(max-height:480px) and (min-width:520px){
+ #ok .card button.recruit:not(.tile){width:calc(50% - 5px);gap:5px;font-size:15px;padding:4px;min-height:38px}
  #ok .games .tile{grid-column:auto;display:grid;font-size:clamp(13px,2.2vw,17px);gap:2px}
  #ok .games .tile em{font-size:12px;padding:2px 4px}
 }
@@ -202,6 +210,16 @@ function ui() {
   el.inbox = button('초대 받기', () => setInbox(!receiving), '', el.card.querySelector('header'));
   el.inbox.id = 'inbox'; el.inbox.hidden = true; el.inbox.setAttribute('role','switch');
   setInbox(receiving);
+  el.sound = button('효과음', () => {
+    toggleSound();
+    el.sound.setAttribute('aria-checked', String(soundOn()));
+  }, '', el.card.querySelector('header'));
+  el.sound.id = 'game-sound'; el.sound.hidden = true;
+  el.sound.setAttribute('role','switch'); el.sound.setAttribute('aria-label','게임 효과음');
+  // A match can start well after the tap that selected or accepted it.
+  el.wrap.addEventListener('click', e => {
+    if (e.target.closest('[data-kind]') || S?.phase === 'asked') unlockSound();
+  }, true);
   el.wrap.onkeydown = (e) => {
     e.stopPropagation(); // 게임 단축키와 방향키·공백 입력이 겹치지 않게
     if (e.key === 'Escape') escapeDuel();
@@ -539,9 +557,15 @@ function end(msg, title = '대결 종료') {
   if (S.phase !== 'play') S.rank = null;
   else cooldown.set(S.op,now()+15000);
   S.memory?.destroy(); S.memory = null;
+  if (S.phase === 'play') {
+    stopSounds();
+    if (typeof S.won === 'boolean') cue(S.won ? 'win' : 'lose');
+    else if (title === '비겼어요!') cue('draw');
+  }
   S.phase = 'over'; S.title = title; S.msg = msg; render();
 }
 function close(tell = true) {
+  if (['play','practice','over'].includes(S?.phase)) stopSounds();
   if (S?.phase === 'asked') inbox.rest(now());
   if (S?.phase === 'practice') tell = false;
   closeBoard();
@@ -557,7 +581,7 @@ function sendMove() {
   sendDirect(S.op,{t:'mv',g:S.g,...S.clock.packet()});
 }
 function place(i) {
-  if (S?.point && S.phase === 'play' && S.point.select(i)) return render();
+  if (S?.point && S.phase === 'play' && S.point.select(i)) { cue('select'); return render(); }
   if (S?.phase !== 'play' || !S.clock || turn() !== S.me || !S.clock.place(i,now())) return;
   sendMove(); after();
 }
@@ -567,7 +591,7 @@ function after() {
   if (loser) return timeout(loser);
   if (w === 3) end('빈자리가 없어요.', '비겼어요!');
   else if (w) completed(w === S.me);
-  else render();
+  else { cue(turn() === S.me ? 'turn' : passed ? 'miss' : 'move'); render(); }
 }
 
 // A missing heartbeat alone cannot identify the disconnected side. Only award
@@ -676,7 +700,7 @@ function sendPoint(packet = S.point.packet()) {
   sendDirect(S.op, { t:'pt', g:S.g, ...packet });
 }
 function confirmPoint() {
-  if (S?.phase === 'play' && S.point?.confirm(now())) { sendPoint(); render(); }
+  if (S?.phase === 'play' && S.point?.confirm(now())) { cue(S.point.locked ? 'move' : 'turn'); sendPoint(); render(); }
 }
 // 기권은 취소·접속 종료와 다른 신호다. 결과창을 닫은 뒤에도 짧게 수신 확인한다.
 let receipt, pointReceipt;
@@ -719,7 +743,9 @@ function receivePoint(m) {
     if (!m.replay) sendPoint({ ...game.previous, replay:true });
     return;
   }
+  const bidding = game.bidding;
   if (game.receive(m,now())) {
+    if (!bidding && game.bidding) cue('turn');
     if (game.dirty) S.rank=null;
     sendPoint(); render();
   }
@@ -735,6 +761,7 @@ function pointChanged(s) {
   if (!game.outcome) {
     if (game.previous && s.sentRound!==game.previous.r) {
       s.sentRound=game.previous.r;
+      cue(game.picking ? 'turn' : 'move');
       sendPoint({...game.previous,replay:true});
     }
     sendPoint(); return render();
@@ -764,6 +791,7 @@ let boardReceipt;
 function practiceBoard(kind) {
   S = {kind,phase:'practice'};
   launchBoard(S);
+  cue('start');
 }
 function launchBoard(s) {
   const solo = s.phase === 'practice';
@@ -854,6 +882,7 @@ function receiveBoard(data,t) {
 
 // ── 종목 시작 ──
 function begin() {
+  cue('start');
   S.seen = now();
   if (['chess','baduk','kingdom'].includes(S.kind)) return launchBoard(S);
   if (S.kind === 'gugu') {
@@ -897,6 +926,7 @@ function judgeGugu() {
 function hand(h) {
   if (!S || S.kind !== 'rps' || S.phase !== 'play' || S.myHand >= 0) return;
   if (now()>=S.until) return;
+  if (S.opHand < 0) cue('select');
   S.myHand = h; sendDirect(S.op, { t: 'rp', g: S.g, r: S.round, h }); judgeRps();
 }
 function judgeRps(timedOut=false) {
@@ -914,7 +944,7 @@ function judgeRps(timedOut=false) {
   const won=rpsResult(S.win,S.lose,S.log.length);
   if (won===null) end('7판을 마쳤어요.', '비겼어요!');
   else if (won!==undefined) completed(won);
-  else render();
+  else { cue(r==='승' ? 'hit' : r==='패' || r===null ? 'miss' : 'draw'); render(); }
 }
 
 // ── 대결 화면 ──
@@ -1007,6 +1037,8 @@ function render() {
   }
   el.b.replaceChildren(); el.extra.replaceChildren();
   el.inbox.hidden = S.phase !== 'pick' || S.op !== undefined;
+  el.sound.hidden = el.inbox.hidden;
+  if (!el.sound.hidden) el.sound.setAttribute('aria-checked', String(soundOn()));
   if (pending()) {
     invitePanel(op);
   } else if (S.phase === 'pick' && S.op !== undefined) {

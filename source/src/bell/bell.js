@@ -1,3 +1,4 @@
+import {cue,sound,soundOn,toggleSound,stopSounds} from '../game-sound.js';
 import {actors} from './actors.js';
 import {Match,duration,goal} from './game.mjs';
 
@@ -19,17 +20,12 @@ export function mountBell(root,table,exitOnline){
   const score=all('.score span');
   $('#cards').innerHTML=names.map((_,i)=>`<button class="card" aria-pressed="false"><span class="face"><em aria-hidden="true">${i+1}</em><strong></strong><span class="badge"><svg viewBox="-100 -115 200 182" aria-hidden="true"><use href="#rabbit" color="${colors[i]}"/></svg></span><svg class="mark" viewBox="-13 -13 26 26" aria-hidden="true"><use href="#paw"/></svg></span><svg class="back" viewBox="-105 -75 210 150" aria-hidden="true"><use href="#deckArt"/></svg></button>`).join('');
   const tiles=all('.card');
-  let audio, muted=false;
-  function sound(hz,d=.12,delay=0,gain=.055){
-    if(muted||!window.AudioContext)return;
-    audio??=new AudioContext();if(audio.state==='suspended') audio.resume();
-    const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+delay;
-    o.frequency.value=hz;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(gain,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);
-    o.connect(g).connect(audio.destination);o.start(t);o.stop(t+d+.02);
+  function soundIcon(){
+    $('#sound use').setAttribute('href',soundOn()?'#loud':'#quiet');
+    $('#sound').setAttribute('aria-label',soundOn()?'소리 끄기':'소리 켜기');
   }
-  $('#sound').onclick=()=>{
-    muted=!muted;$('#sound use').setAttribute('href',muted?'#quiet':'#loud');$('#sound').setAttribute('aria-label',muted?'소리 켜기':'소리 끄기');if(muted){audio?.close();audio=null;}else sound(660);
-  };
+  soundIcon();
+  $('#sound').onclick=()=>{toggleSound();soundIcon();};
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function celebrate(){
     if(reduced.matches)return;
@@ -65,17 +61,17 @@ export function mountBell(root,table,exitOnline){
   function renderEvent(ev,t){
     if(!ev)return;
     if(ev.type==='finish'){end=true;show(true);return;}
-    if(ev.type==='deal'){paintCards(ev.replace);sound(275,.08,0,.016);update(t);return;}
+    if(ev.type==='deal'){paintCards(ev.replace);if(ev.first)cue('start');else sound(275,.08,0,.024);update(t);return;}
     const {player,pair}=ev;
     if(!reduced.matches)react(player,ev.type==='miss'?'miss':'win');
     if(ev.type==='miss'){
       wrong=pair;wrongUntil=t+370;lockNote=`${pair.map(i=>game.cards[i].value).join(' ≠ ')} · ${lockNote} · 종이 잠시 쉬어요!`;
-      sound(250,.14);sound(180,.24,.1);
+      cue('miss');
     }else{
       wrongUntil=0;
       note=`${names[player]} +1　${pair.map(i=>text(game.cards[i])).join(' = ')} = ${game.cards[pair[0]].value}`;
-      sound(988,.8);sound(1984,.48,0,.022);sound(1480,.72,.045,.023);
-      if(!player)celebrate();
+      if(player){sound(494,.42);sound(740,.32,.035,.025);}
+      else {sound(988,.8);sound(1984,.48,0,.022);sound(1480,.72,.045,.023);celebrate();}
     }
     selection=[];bell.classList.remove('ding');void bell.offsetWidth;bell.classList.add('ding');update(t);
   }
@@ -107,7 +103,7 @@ export function mountBell(root,table,exitOnline){
         game=view;shown=game.version;pending=null;
         const replace=[0,1,2,3].filter(i=>!old||text(old[i])!==text(game.cards[i]));
         $('main').classList.remove('waiting');
-        renderEvent({type:'deal',replace},clock());
+        renderEvent({type:'deal',replace,first:!old},clock());
         if(game.answer)renderEvent(game.answer,clock());
       }
     }else if(dialog.open)return;
@@ -121,6 +117,7 @@ export function mountBell(root,table,exitOnline){
     }
   }
   function start(){
+    if(game){stopSounds();cue('start');}
     if(dialog.open)dialog.close();end=false;offset=0;game=new Match();paintCards([0,1,2,3]);update(clock());tick();
   }
   function show(done=false){
@@ -130,7 +127,7 @@ export function mountBell(root,table,exitOnline){
     $('dialog h2').textContent=done?(game.answer.player?`${names[game.answer.player]} 승리!`:'내가 이겼어요!'):'잠깐 쉬어 가요';
     $('#info').innerHTML=done?names.map((n,i)=>`${n}　${game.scores[i]}점`).join('<br>'):'첫 짝은 혼자 천천히 찾아요. 그다음부터 연습 토끼 세 마리와 겨뤄요.<br><br>같은 답 두 장을 고르고 종을 치면 1점! 틀리면 1점이 줄고 2초 동안 종을 칠 수 없어요.<br>6초 동안 정답이 안 나오면 한 장이 바뀌어요. 먼저 15점을 모으면 승리!';
     $('#back').textContent=done?'한 판 더':'이어서 하기';$('#restart').hidden=done;dialog.showModal();
-    if(done)[523,659,784,1046].forEach((n,i)=>sound(n,.36,i*.115));
+    if(done)cue(game.answer.player?'lose':'win');else stopSounds();
   }
   function resume(){if(end)return start();offset+=performance.now()-pausedAt;dialog.close();tick();}
   $('#back').onclick=resume;$('#restart').onclick=start;$('#pause').onclick=()=>show();
@@ -171,7 +168,7 @@ export function mountBell(root,table,exitOnline){
       const title=win?(winner===0?'내가 이겼어요!':`${names[winner]} 승리!`):'대결이 종료됐어요';
       const summary=win?view.scores.map((v,i)=>`${names[i]}　${v}점`).join('\n'):data==='left'?'대결 인원이 부족하거나 연결이 끊겼어요.':'방장과 연결이 끊어졌어요. 다시 모여 주세요.';
       notice(title,summary,'다시 모집',()=>exitOnline(true));
-      if(win)sound(880,.7);return;
+      if(win)cue(winner===0?'win':'lose');return;
     }
     const s=data,me=s.players.findIndex(x=>x.id===table.id);
     const order=[me,...s.players.map((_,i)=>i).filter(i=>i!==me)];
@@ -213,5 +210,5 @@ export function mountBell(root,table,exitOnline){
     $('dialog a').onclick=e=>{e.preventDefault();exitOnline();};
   }else start();
   const timer=setInterval(tick,40);
-  return {display,close(){clearInterval(timer);dialog.close();react.close?.();audio?.close();}};
+  return {display,close(){clearInterval(timer);dialog.close();react.close?.();stopSounds();}};
 }

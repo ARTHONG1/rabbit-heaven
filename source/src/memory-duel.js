@@ -1,5 +1,6 @@
 import { MemoryGame, MEMORY_MS, memoryTime } from './memory-game.js';
 import { faces, paw } from './memory-art.js';
+import { cue } from './game-sound.js';
 
 // 같은 g로 양쪽에서 같은 순서로 섞는다. 0도 유효한 시드다 (Mulberry32).
 function seeded(g) {
@@ -94,6 +95,7 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout, onPass, o
     // 직전 턴이 유실돼 늦게 복구된 경우에도 새 주인에게 온전한 25초를 준다.
     // 실제로 카드를 선택할 수 있게 된 시각을 게임 시작 기준으로 한 번만 동기화한다.
     if (turn() === me && !flips.length) {
+      if (Date.now() < endAt) cue('turn');
       outgoing = { g, round, flips: [], ready: Date.now() - start };
       sync();
     }
@@ -215,6 +217,7 @@ export function createMemoryDuel({ el, me, g, send, finish, onTimeout, onPass, o
     timer = null;
     if (shown === flips.length) return;
     const result = flip(flips[shown++]);
+    if (turn() === me) cue(result === 'first' ? 'select' : result === 'miss' ? 'miss' : 'hit');
     // 첫 장은 기존 시계를 유지하고, 두 장이 모이면 연출이 끝난 뒤부터 새 25초다.
     if (result !== 'first' || shown < flips.length) turnEnd = Infinity;
     if (result === 'miss') {

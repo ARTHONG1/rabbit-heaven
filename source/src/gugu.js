@@ -3,6 +3,7 @@ import { icons } from './expression-art.js';
 import { mathIcon } from './game-ui.js';
 import { P } from './player.js';
 import { fate } from './fate.js';
+import { cue, stopSounds } from './game-sound.js';
 // 대결 모드: 같은 시드로 같은 문제, 끝나면 점수를 콜백으로 (승패·세계 이동은 battle 쪽에서)
 let VS = null, rnd = Math.random;
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -13,7 +14,7 @@ export function guguBattle(seed, title, onEnd, {onSubmit, onResign} = {}) {
 }
 export function stopGuguBattle() {
   if(!VS) return;
-  VS=null; rnd=Math.random; close();
+  close(); VS=null; rnd=Math.random;
 }
 
 const LIVES = 3, TIME = 150, HINT_MS = 30000;
@@ -109,10 +110,14 @@ function start() {
     if(k==='ok') submit(); else if(k==='del') el.in.value=el.in.value.slice(0,-1); else if(el.in.value.length<3) el.in.value+=k;
     if(G) el.in.focus({preventScroll:true});
   };
-  el.x.onclick=()=>{ if(VS) askResign(); else if(playing()) finish('이번 도전 기록'); };
+  el.x.onclick=()=>{
+    if(VS) askResign();
+    else if(playing()){ stopSounds(); finish('이번 도전 기록'); }
+  };
   const t0=performance.now();
   G={t0, deadline:t0+TIME*1000, hintAt:t0+HINT_MS, lives:LIVES, score:0, ok:0, streak:0, peak:0, a:0, b:0, wait:false};
   next(); hud(); tick();
+  if(!VS) cue('start');
 }
 function next() {
   const top=Math.min(19,9+Math.floor(G.ok/2));
@@ -145,6 +150,7 @@ function submit() {
     if(G!==round) return; // 제출 직후 상대의 확정 점수를 앞서서 대결이 끝날 수 있다.
     if(!G.lives) return finish('목숨을 다 썼어요',false);
   }
+  cue(correct?'hit':'miss');
   tick(now);
   if(correct) return next();
   if(!G.lives) el.x.disabled=true;
@@ -163,7 +169,7 @@ function hud() {
 function playing(now=performance.now()) {
   if(!G||!G.lives) return false;
   if(now<G.deadline) return true;
-  if(!VS&&!G.ok) finish('정답이 없어요. 다시 도전해요!');
+  if(!VS&&!G.ok){ cue('lose'); finish('정답이 없어요. 다시 도전해요!'); }
   else finish(`${TIME}초 도전 성공!`,true);
   return false;
 }
@@ -200,6 +206,7 @@ function finish(why,win) {
   const g=G;
   if(VS){ const end=VS.onEnd; stopGuguBattle(); end(g.score); return; }
   reset();
+  if(typeof win==='boolean') cue(win?'win':'lose');
   const message=typeof win==='boolean'?fate(win):'';
   const rec=g.score>best(); if(rec) try{ localStorage.setItem(KEY,g.score); } catch{}
   summary(icons[win===false?6:8],why,[['점수',g.score+'점'],['정답',g.ok+'개'],['최장 연속',g.peak+'개']],
@@ -207,6 +214,7 @@ function finish(why,win) {
 }
 function reset(){ clearTimeout(clock); clearTimeout(G?.feedback); G=null; }
 function close(){
+  if(!VS) stopSounds();
   reset();
   if(el.confirm.open) el.confirm.close();
   show(false);
