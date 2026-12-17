@@ -69,6 +69,21 @@ function simulate(t) {
   return {enter,run,rooms,clients,sockets,timers,player};
 }
 
+test('only bell rings loop back through the garden inbox for the referee',async t=>{
+  const sim=simulate(t);
+  await sim.enter(1); sim.run(3000);
+  const [client]=sim.clients, [socket]=sim.sockets, received=[];
+  client.onDirect(m=>received.push(m));
+  const send=t.mock.method(socket,'send',()=>{});
+  for(const [type,kind] of [['bell','join'],['other','ring'],['bell','ring']]){
+    client.sendDirect(client.NET.id,{t:type,data:{kind,pair:[0,2],version:1,seq:1}});
+    const [packet]=send.mock.calls.at(-1).arguments;
+    socket.onmessage({data:packet.buffer});
+  }
+  assert.deepEqual(received,[{from:client.NET.id,t:'bell',data:{kind:'ring',pair:[0,2],version:1,seq:1}}]);
+  client.netStop();
+});
+
 test('an interrupted session retries its original broker once, then fails over',async t=>{
   const sim=simulate(t);
   await sim.enter(1); sim.run(3000);

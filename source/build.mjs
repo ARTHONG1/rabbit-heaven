@@ -9,7 +9,14 @@ const r = await build({
   minify: !readable, target: 'es2022', legalComments: 'none',
 });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-const tpl = readFileSync('template.html', 'utf8');
+// 연습과 정원 대결은 동일한 카드·종·토끼 화면을 쓴다. 정원에선 경기 시작 때만 마운트한다.
+const bellTemplate = readFileSync('src/bell/page.html', 'utf8')
+  .replace('__STYLE__', () => readFileSync('src/bell/bell.css', 'utf8'))
+  .replace('__SHAPES__', () => readFileSync('src/bell/shapes.svg', 'utf8'));
+const board = bellTemplate.slice(bellTemplate.indexOf('<style>'),bellTemplate.indexOf('<script>'))
+  .replace('<body>', '<div class="bell-page online">') + '</div>';
+const tpl = readFileSync('template.html', 'utf8').replace('<!--SCRIPT-->',
+  () => `<template id="bell-template">${board}</template>\n<!--SCRIPT-->`);
 const html = tpl.replace('<!--SCRIPT-->', () => `<script type="module">${js}</script>`);
 const out = readable ? '../index.readable.html' : '../index.html';
 writeFileSync(out, html);
@@ -18,14 +25,12 @@ writeFileSync('../dev.html', tpl.replace('<!--SCRIPT-->', '<script type="module"
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
 console.log(`${out}: ${kb(Buffer.byteLength(html))} (gzip ${kb(gzipSync(html).length)})`);
 
-// 연습판은 별도 주소로 열어 정원에선 카드와 렌더러를 추가로 내려받지 않는다.
+// 단독 연습판은 정원 통신 코드 없이 실행한다.
 const bell = await build({
-  entryPoints: ['src/bell/bell.js'], bundle: true, write: false,
+  entryPoints: ['src/bell/solo.js'], bundle: true, write: false,
   minify: true, target: 'es2022', legalComments: 'none',
 });
-const bellPage = readFileSync('src/bell/page.html', 'utf8')
-  .replace('__STYLE__', () => readFileSync('src/bell/bell.css', 'utf8'))
-  .replace('__SHAPES__', () => readFileSync('src/bell/shapes.svg', 'utf8'))
+const bellPage = bellTemplate
   .replace('__CODE__', () => bell.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'));
 writeFileSync('../halli-galli/index.html', bellPage);
 console.log(`../halli-galli/index.html: ${kb(Buffer.byteLength(bellPage))}`);

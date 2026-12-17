@@ -1,4 +1,4 @@
-import { groups } from './match.js';
+import { groups, bellGroups } from './match.js';
 import { byId } from './schools.js';
 // 닉네임 = 접속 번호: 처음 들어온 브라우저마다 공용 카운터를 1 올려 받은 번호 ("12번 토끼"), 브라우저에 저장
 import { icons, titles } from './expression-art.js';
@@ -26,7 +26,10 @@ const waitTitles = new Map([
 for (const [key,{role,n,cap}] of groups) {
   waitTitles.set(key,`${role==='host'?'👑 ':''}🥕 무거운 13 ${n}/${cap}\n${'●'.repeat(n)}${'○'.repeat(cap-n)}${n+1===cap?' 한 명만 더!':''}`);
 }
-const matches = (game,mine) => game === mine || (mine==='carrot' && groups.get(game)?.open);
+for (const [key,{role,n}] of bellGroups) {
+  waitTitles.set(key,`${role==='host'?'👑 ':''}🔔 할리갈리 ${n}/4\n${'●'.repeat(n)}${'○'.repeat(4-n)}`);
+}
+const matches = (game,mine) => game === mine || (bellGroups.has(mine) && bellGroups.get(game)?.open) || (mine==='carrot' && groups.get(game)?.open);
 // 내 표시는 별도. 나머지는 이번 화면에서 같은 게임 우선, 그 안에서는 가까운 순.
 const nearest = new Array(10);
 let waitCount = 0, myWait = '';
@@ -63,10 +66,11 @@ export function createLabels(n) {
 .nm .wait-badge[data-game=baduk]{--pill:#ffe2a9;--text:#473121}
 .nm .wait-badge[data-game=chess]{--pill:#c9ebe9;--text:#114847}
 .nm .wait-badge[data-game=memory]{--pill:#ffe0ee;--text:#962659}
+.nm .wait-badge[data-game=bell]{--pill:#a3f4df;--text:#123d3b}
 .nm .wait-badge:is([data-game=carrot],[data-game=group]){--pill:#ffdaac;--text:#7b370c}
-.nm .wait-badge[data-game=group]{white-space:pre;text-align:center;height:auto;line-height:1.24;padding:4px 8px;border-radius:15px}
-.nm .wait-badge[data-game=group]::after{display:none}
-.nm .wait-badge[data-game=group]:not([hidden]) + .ex-bubble{bottom:calc(100% + 53px)}
+.nm .wait-badge:is([data-game=group],[data-game=bell]){white-space:pre;text-align:center;height:auto;line-height:1.24;padding:4px 8px;border-radius:15px}
+.nm .wait-badge:is([data-game=group],[data-game=bell])::after{display:none}
+.nm .wait-badge:is([data-game=group],[data-game=bell]):not([hidden]) + .ex-bubble{bottom:calc(100% + 53px)}
 .nm .wait-badge.almost{--pill:#ffe65d}
 @media(prefers-reduced-motion:no-preference){.nm .wait-badge.almost{animation:goldenSpot 1s ease-in-out alternate infinite}}
 @keyframes goldenSpot{to{filter:drop-shadow(0 0 6px #ffd53b) brightness(1.1)}}
@@ -136,7 +140,7 @@ export function finishLabels(count) {
       L.game = game;
       L.pill.hidden = !game;
       const group = groups.get(game);
-      L.pill.dataset.game = group ? 'group' : game;
+      L.pill.dataset.game = group ? 'group' : bellGroups.has(game) ? 'bell' : game;
       L.pill.classList.toggle('almost',!!group && group.n+1===group.cap);
       L.pill.textContent = waitTitles.get(game) || '';
     }

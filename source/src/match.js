@@ -10,6 +10,13 @@ for (const role of ['host','member']) for (let cap=3;cap<=8;cap++) {
 }
 // 기존 게임과 모집 인원 번호를 유지한다.
 kinds.push('chess','baduk','kingdom');
+// 무거운 13의 고정 정원 모집과 구분한다. 한 팀당 대표 한 명만 모집 수에 포함.
+export const bellGroups = new Map();
+for (const role of ['host','member']) for (let n=1;n<=4;n++) {
+  const key = `bell:${role}:${n}`;
+  bellGroups.set(key,{role,n,open:role==='host' && n<4});
+  kinds.push(key);
+}
 export function packNick(nick, kind) {
   return nick + Math.max(0,kinds.indexOf(kind)) * 10000000;
 }

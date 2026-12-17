@@ -1,24 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Table,Referee} from '../src/bell/online.mjs';
+import {Table,Referee,session} from '../src/bell/online.mjs';
 import {pairs} from '../src/bell/deck.mjs';
 const person=i=>({id:(i+1).toString(16).padStart(16,'0'),nick:i+20,look:i+3});
+const local=i=>({...person(i),id:i,channel:'h1',ticket:{order:i+1,nonce:i+123}});
 function room(n,delay=62500){
   let now=0;const events=[],queue=[],clients=[];
   function add(){
     const i=clients.length;
-    const c=new Table(person(i),(m,to)=>{queue.push({m:structuredClone(m),to,from:c.id});return true},(kind,data)=>events.push({i,kind,data}));
+    const c=new Table(local(i),(id,m)=>{
+      assert.equal(id,parseInt(m.to.slice(0,8),16));
+      queue.push({...structuredClone(m),from:i});return true;
+    },(kind,data)=>events.push({i,kind,data}));
     clients.push(c);c.status(true,now);return c;
   }
   for(let i=0;i<n;i++)add();
+  function players(){
+    return clients.map(c=>({...c.local,alive:c.online,wait:c.wait,seen:now,ticket:{...c.local.ticket,seen:now}}));
+  }
   function flush(){
     while(queue.length){
-      const {m,to,from}=queue.shift();
-      for(const c of clients)if(to?c.id===to:c.id!==from)c.receive(m,from,now);
+      const packet=queue.shift();
+      clients.find(c=>c.id===packet.to)?.receive(packet,now,players());
     }
   }
   function advance(ms){
-    for(let i=0;i<ms;i+=40){now+=Math.min(40,ms-i);for(const c of clients)c.tick(now);flush();}
+    for(let i=0;i<ms;i+=40){
+      now+=Math.min(40,ms-i);
+      const list=players();for(const c of clients)c.tick(now,list);flush();
+    }
   }
   advance(delay);
   return {clients,advance,flush,events,queue,add,get now(){return now}};
@@ -88,6 +98,21 @@ test('remaining two keep countdown when any waiting player leaves',()=>{
 });
 test('deadline rejects late arrivals and disconnected participants cannot start a solo match',()=>{
   const r=room(2,10000),[a,b]=r.clients;
-  a.receive({kind:'join',person:person(2)},person(2).id,a.until);assert.equal(a.members.size,1);
+  const late=local(2),source=session(late);
+  a.receive({from:late.id,source,to:a.id,channel:'h1',data:{kind:'join',person:{...late,id:source}}},a.until,
+    [{...late,alive:true,wait:'bell:member:1',seen:a.until,ticket:{...late.ticket,seen:a.until}}]);
+  assert.equal(a.members.size,1);
   b.status(false,r.now);r.advance(62000);assert(!a.active);assert.equal(a.until,0);
+});
+
+test('garden ticket order wins over id, and only a current invitation in this room can join',()=>{
+  const me=local(8), guest=local(0);guest.ticket.order=10;
+  const host=new Table(me,()=>true,()=>{}),source=session(guest);
+  const r={...guest,alive:true,wait:'bell:host:1',ticket:{...guest.ticket,seen:0},seen:0};
+  host.status(true,0);host.tick(1500,[r]);assert.equal(host.host,'');
+  const msg={from:r.id,source,to:host.id,channel:me.channel,data:{kind:'join',person:{...guest,id:source}}};
+  for(const patch of [{channel:'h2'},{from:7},{to:source}])host.receive({...msg,...patch},1500,[r]);
+  for(const patch of [{wait:'host:1:3'},{seen:-5000},{ticket:{...r.ticket,nonce:42}}])host.receive(msg,1500,[{...r,...patch}]);
+  assert.equal(host.count,1);host.receive(msg,1500,[r]);assert.equal(host.count,2);
+  assert.equal(host.wait,'bell:host:2');
 });

@@ -106,7 +106,11 @@ function onPacket(t, body) {
     if (tl && k === tl) {
       const pb = body.subarray(2 + tl + (hasId ? 2 : 0));
       if (hasId) send(pkt(0x40, body.subarray(2 + tl, 4 + tl))); // PUBACK
-      try { const m = JSON.parse(new TextDecoder().decode(pb)); if (m && onMsg && m.from !== NET.id) onMsg(m); } catch {}
+      try {
+        const m = JSON.parse(new TextDecoder().decode(pb));
+        // 판정 담당 토끼도 다른 참가자와 동일한 수신 순서로 종을 친다.
+        if (m && (m.from !== NET.id || (m.t==='bell' && m.data?.kind==='ring'))) onMsg?.(m);
+      } catch {}
       return;
     }
     const p = body.subarray(2 + tl);

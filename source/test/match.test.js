@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {packNick,waitKind,Search,ticket,elapsed} from '../src/match.js';
+import {packNick,waitKind,Search,ticket,elapsed,bellGroups,groups} from '../src/match.js';
 
 test('kingdom follows every legacy game and recruitment code without renumbering',()=>{
   const kinds = ['', 'omok','gugu','rps','point','memory','carrot'];
@@ -55,3 +55,11 @@ for (const kind of ['omok','gugu','rps','point','memory','chess','baduk','kingdo
     assert.equal(second.focus([group,a],cooldown,1500),a);
   });
 }
+
+test('bell wait codes never open a carrot party or renumber a duel',()=>{
+  for(const [code,g] of bellGroups){
+    const packed=packNick(9999999,code);
+    assert(packed>packNick(9999999,'kingdom'));assert.equal(waitKind(packed),code);
+    assert(!groups.has(code));assert.equal(g.open,g.role==='host'&&g.n<4);
+  }
+});

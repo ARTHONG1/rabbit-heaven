@@ -37,7 +37,7 @@ export function actors(canvas,slots,look=localLook(),onlineLooks=null){
   if(!gl)return ()=>{};
   const looks=onlineLooks??[look,67,71,70];
   if(!onlineLooks&&looks.slice(1).includes(64+(look&7)))looks[looks.indexOf(64+(look&7),1)]=65;
-  const bell=document.getElementById('bell');
+  const bell=canvas.getRootNode().getElementById('bell');
   const moves=slots.map(()=>null);
   let frame=0,scene;
   const queue=()=>{if(scene&&!frame)frame=requestAnimationFrame(paint);};
@@ -90,5 +90,12 @@ export function actors(canvas,slots,look=localLook(),onlineLooks=null){
   window.addEventListener('resize',queue);
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();scene=null;canvas.classList.remove('rendered');});
   canvas.addEventListener('webglcontextrestored',init);init();
-  return (index,kind)=>{moves[index]={win:kind==='win',t:performance.now()};queue();};
+  const react=(index,kind)=>{moves[index]={win:kind==='win',t:performance.now()};queue();};
+  react.close=()=>{
+    observer.disconnect();window.removeEventListener('resize',queue);
+    cancelAnimationFrame(frame);scene=null;
+    canvas.removeEventListener('webglcontextrestored',init);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  };
+  return react;
 }

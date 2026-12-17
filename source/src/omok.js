@@ -1,4 +1,5 @@
 import { nearby, InviteLimit, INVITE_MS } from './invite.js';
+import { initBell } from './bell/garden.js';
 import { initCarrot } from './carrot.js';
 import { carrotBadge } from './carrot-art.js';
 import { ChessGame, RECOVERY } from './chess-game.js';
@@ -10,7 +11,7 @@ import { openBaduk } from './baduk-ui.js';
 import { scoreText } from './baduk-rules.js';
 import { art, HANDS, chessBadge, badukBadge, kingdomBadge } from './game-art.js';
 import { memoryBadge } from './memory-art.js';
-import { Search, queued, groups, elapsed, ticket } from './match.js';
+import { Search, queued, groups, bellGroups, elapsed, ticket } from './match.js';
 import { createMemoryDuel } from './memory-duel.js';
 import { notify } from './game-ui.js';
 // 마지막 차례의 번호와 입력을 주기적으로 다시 보내 유실을 복구한다.
@@ -28,7 +29,7 @@ import { openTable } from './omok-controls.js';
 import { omokCSS } from './omok-style.js';
 const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스', baduk: '바둑', kingdom: '그레이트 킹덤' };
 const DUELS = Object.keys(KINDS).filter(kind => kind !== 'carrot');
-const RULES = { omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 90초 · 배분 90초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '한 수 90초' };
+const RULES = { bell: '2~4인 · 15점 선취', omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 90초 · 배분 90초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '한 수 90초' };
 const VERSION = 3, HAND_MS = 15000;
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
 const version = kind => kind==='point' ? 6 : ['chess','baduk','kingdom','omok'].includes(kind) ? 5 : VERSION;
@@ -36,7 +37,7 @@ const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
 let receiving = true; // 예전 OFF 저장값과 무관하게 접속할 때마다 켠다.
 let exileSince=null;
-let carrot, S = null, search = null;
+let carrot, bell, S = null, search = null;
 let el = {}, lastHb = 0, lastNear = 0;
 const now = () => performance.now();
 const name = (n) => nickText(n) || '친구 토끼';
@@ -184,7 +185,7 @@ function ui() {
   el.near = document.createElement('div'); el.near.id = 'ok-near'; el.near.style.display = 'none';
   el.status = document.createElement('span'); el.near.appendChild(el.status);
   button('변경', openGames, '', el.near);
-  button('취소', () => carrot.active ? carrot.stop() : cancelSearch(), '', el.near).setAttribute('aria-label','친구 찾기 취소');
+  button('취소', () => bell.active ? bell.stop() : carrot.active ? carrot.stop() : cancelSearch(), '', el.near).setAttribute('aria-label','친구 찾기 취소');
   document.body.appendChild(el.near);
   el.invite = button('', openInvite, '', document.body); el.invite.id = 'ok-invite';
   el.invite.style.display = 'none'; el.invite.setAttribute('aria-haspopup','dialog');
@@ -247,6 +248,7 @@ function show(on) {
   if (on) el.invite.style.display = el.near.style.display = 'none';
 }
 function escapeDuel() {
+  if (bell.active && !bell.playing) return bell.stop();
   if (!S && carrot.active) return carrot.escape();
   if (!S) return;
   if (S.phase === 'play') {
@@ -264,11 +266,11 @@ function updateCounts(t) {
     return;
   }
   const solo = NET.state === '혼자 모드';
-  const hint = solo ? '혼자 모드예요. 아래에서 연습하거나 한 기기로 둘이 즐겨요.' : '대기 중인 친구가 있으면 바로 매칭돼요. 없으면 돌아다니며 기다려요!';
+  const hint = solo ? '혼자 모드예요. 아래에서 연습하거나 한 기기로 둘이 즐겨요.' : '게임을 고르고 정원을 돌아다니며 친구를 기다려요!';
   if (el.p.textContent !== hint) el.p.textContent = hint;
   for (const b of el.b.querySelectorAll('[data-kind]')) {
-    const group = b.dataset.kind === 'carrot';
-    const n = REMOTE.filter(r => group ? groups.get(r.wait)?.open && queued(r,r.wait,t) : queued(r,b.dataset.kind,t) && !(cooldown.get(r.id) > t)).length;
+    const group = b.dataset.kind === 'carrot' ? groups : b.dataset.kind === 'bell' ? bellGroups : null;
+    const n = REMOTE.filter(r => group ? group.get(r.wait)?.open && queued(r,r.wait,t) : queued(r,b.dataset.kind,t) && !(cooldown.get(r.id) > t)).length;
     const count = b.querySelector('em'), text = group ? `모집 ${n}팀` : `대기 ${n}명`;
     if (count.textContent !== text) {
       count.textContent = text; count.classList.toggle('busy', n > 0);
@@ -278,13 +280,15 @@ function updateCounts(t) {
   }
 }
 export function duelGuide() {
+  if (bell?.playing) return 'busy';
   if (!S && carrot?.active) return carrot.guide;
   if (!S || S.phase === 'pick') return '';
-  if (S.phase === 'practice') return S.kind==='bell'?'busy':S.kind;
+  if (S.phase === 'practice') return S.kind;
   return S.phase === 'play' && S.kind !== 'gugu' ? S.kind : 'busy';
 }
 function openGames() {
-  if (S || blocked()) return;
+  if (S || bell.playing || blocked()) return;
+  if (bell.active) bell.stop();
   if (carrot.active) return carrot.edit();
   S = { phase: 'pick' };
   render();
@@ -296,13 +300,14 @@ function pick(kind) {
   if (S?.phase === 'pick' && S.op !== undefined) return ask(kind);
   if (P.out || NET.state === '혼자 모드') return;
   close();
+  if (kind === 'bell') { cancelSearch(); return bell.begin(); }
   if (kind === 'carrot') { cancelSearch(); return carrot.setup(); }
   search = new Search(kind,now());
   updateSearch(now());
 }
 // 직접 신청은 자동 대기 신호를 내보내지 않는다. 수락 이후부터 같은 대결 준비 절차를 쓴다.
 const pending = () => S?.phase === 'asked' || S?.phase === 'asking';
-const free = () => !S && !search && !P.lock && !blocked() && !document.hidden && netOnline();
+const free = () => !S && !bell.active && !search && !P.lock && !blocked() && !document.hidden && netOnline();
 function setInbox(on) {
   receiving = on;
   el.inbox.setAttribute('aria-checked',String(on));
@@ -591,6 +596,7 @@ function pointRecovery(t) {
   return true;
 }
 onDirect((m) => {
+  if (m.t === 'bell') return bell?.receive(m);
   if (m.t === 'garden') return carrot?.receive(m);
   // 대결 안내와 결과에도 상대가 보낸 문자열을 표시하지 않는다.
   if (!Number.isInteger(m.from) || !Number.isInteger(m.g)) return;
@@ -755,23 +761,6 @@ function result(win, extra = '') {
 }
 // ── 체스·바둑·그레이트 킹덤: 독립 화면을 띄우되 대결 잠금과 도감, 기권 확인은 그대로 쓴다. ──
 let boardReceipt;
-function launchBell(url) {
-  cancelSearch(); close(); clearInput(); show(true);
-  el.wrap.classList.add('table-open'); el.wrap.inert=true; el.card.hidden=true;
-  const modal=document.createElement('dialog'), frame=document.createElement('iframe');
-  modal.style.cssText='width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:#221a40';
-  frame.style.cssText='display:block;width:100%;height:100%;border:0';
-  frame.title='할리갈리 온라인 대결'; frame.src=url+'?online&v=2';
-  const receive=e=>{
-    if(e.source===frame.contentWindow && e.origin===location.origin && e.data==='ace:bell-close')close(false);
-  };
-  S={kind:'bell',phase:'practice',screen:{close(){
-    removeEventListener('message',receive); modal.close(); modal.remove();
-  }}};
-  modal.oncancel=e=>{e.preventDefault();close(false);};
-  addEventListener('message',receive);
-  modal.append(frame); document.body.append(modal); modal.showModal(); frame.focus();
-}
 function practiceBoard(kind) {
   S = {kind,phase:'practice'};
   launchBoard(S);
@@ -1027,13 +1016,12 @@ function render() {
     button('닫기', close);
   } else if (S.phase === 'pick') {
     el.tag.textContent = '게임하기';
-    el.h.textContent = '함께 하기 · 2인 대결';
+    el.h.textContent = '함께 하기';
     choices(false);
     const recruit = button(KINDS.carrot, () => pick('carrot'), 'recruit');
     recruit.dataset.kind = 'carrot';
     recruit.setAttribute('aria-label', KINDS.carrot);
     recruit.innerHTML = `${carrotBadge}<span>${KINDS.carrot}</span><small>3~8인 모집</small><em></em>`;
-    updateCounts(now());
     const solos = document.createElement('div'); solos.className = 'solos'; el.b.append(solos);
     const bellBadge = `<svg viewBox="0 0 100 100" aria-hidden="true" stroke="#64352a" stroke-width="5" stroke-linejoin="round">
       <path fill="#e69539" d="M50 37V19m-9 0h18" stroke-linecap="round"/><path fill="#ffbe3e" d="M12 68a38 38 0 0 1 76 0Z"/>
@@ -1041,12 +1029,12 @@ function render() {
       <rect x="6" y="67" width="88" height="16" rx="8" fill="#a45b49"/></svg>`;
     const bellURL = location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/halli-galli/' : './halli-galli/';
     const openBell = () => location.assign(bellURL);
-    const onlineBell = button('할리갈리 온라인 대결', () => {
-      launchBell(bellURL);
-    }, 'recruit bell-online');
-    onlineBell.innerHTML = `${bellBadge}<span>할리갈리</span><small>2~4인 온라인 대결</small>`;
-    onlineBell.disabled = NET.state === '혼자 모드' || location.protocol === 'file:';
+    const onlineBell = button('할리갈리', () => pick('bell'), 'recruit bell-online');
+    onlineBell.dataset.kind = 'bell';
+    onlineBell.setAttribute('aria-label','할리갈리 온라인 대결');
+    onlineBell.innerHTML = `${bellBadge}<span>할리갈리</span><small>2~4인 모집</small><em></em>`;
     solos.before(onlineBell);
+    updateCounts(now());
     for (const [title, icon, style, launch] of [['할리갈리',bellBadge,'bell',openBell],['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',()=>practiceBoard('chess')],['바둑 연습',badukBadge(),'baduk',()=>practiceBoard('baduk')]]) {
       const b = button(title, () => { cancelSearch(); close(); launch(); }, style, solos);
       b.innerHTML = `${icon}<span><small>혼자 하기</small> ${title}</span>`;
@@ -1160,6 +1148,7 @@ function playTick(t) {
 export function omokUpdate(t) {
   if (CUR.W.NAME==='exile') exileSince ??= t;
   else exileSince=null;
+  if (bell?.active) return bell.tick(t);
   if (carrot?.active) {
     carrot.tick(t);
     if (pending()) return inviteTick(t);
@@ -1179,7 +1168,7 @@ export function omokUpdate(t) {
   for (const [id,until] of cooldown) if (t >= until) cooldown.delete(id);
 }
 export function initOmok(solo, memory) {
-  ui(); carrot = initCarrot(el,show,openGames); el.solo = solo; el.memory = memory;
+  ui(); bell = initBell(el,show); carrot = initCarrot(el,show,openGames); el.solo = solo; el.memory = memory;
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !e.ctrlKey) openGames();
     if (e.code === 'Escape' && !e.defaultPrevented && !e.repeat && !el.confirm.open) {
@@ -1193,6 +1182,7 @@ export function initOmok(solo, memory) {
   });
   addEventListener('pagehide', () => {
     if (pending() || S?.phase === 'practice') close();
+    if (bell.active) bell.stop();
     if (carrot.active) carrot.stop();
     cancelSearch();
     if (!S || S.phase === 'pick' || S.phase === 'over') return;

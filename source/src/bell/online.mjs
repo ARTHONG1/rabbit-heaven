@@ -1,4 +1,5 @@
 import {Match, duration, goal} from './game.mjs';
+import {bellGroups, earlier, queued} from '../match.js';
 import {deal} from './deck.mjs';
 
 const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
@@ -9,9 +10,12 @@ const card=c=>c && typeof c.op==='string' && [c.a,c.b,c.value].every(v=>int(v,1,
   ({'+':c.a+c.b,'−':c.a-c.b,'×':c.a*c.b,'÷':c.a/c.b})[c.op]===c.value;
 export const RECRUIT_MS=60000;
 const grace=10000, reveal=450;
-export const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>v.toString(16).padStart(2,'0')).join('');
+// 같은 토끼가 모집을 취소하고 다시 눌러도 이전 신청의 메시지를 받지 않는다.
+const hex=n=>n.toString(16).padStart(8,'0');
+export const session=r=>hex(r.id)+hex(r.ticket.nonce);
+const address=id=>parseInt(id.slice(0,8),16);
 
-// 한 명만 카드를 만들고 판정한다. 방장도 같은 중계 수신함을 거친 순서로 참가한다.
+// 한 명만 카드를 만들고 판정한다. 방장도 같은 정원 수신함을 거친 순서로 참가한다.
 export class Referee {
   constructor(players,now){
     this.players=players;
@@ -50,12 +54,26 @@ function validState(s,host,me){
     (a===null||(a?.type==='hit'&&int(a.player,0,p.length-1)&&pair(a.pair)&&a.final===(s.scores[a.player]===goal)));
 }
 
-// Lobby beacons contain no board or private selections. Games use per-session inboxes.
+// 모집 상대는 정원 대기표에서만 고른다. 카드는 참가자 개인 수신함으로만 보낸다.
 export class Table {
-  constructor(me,send,display){
-    Object.assign(this,{me,send,display});
-    this.peers=new Map();this.members=new Map();this.host='';this.phase='wait';
+  constructor(local,sendDirect,display){
+    this.local=local;
+    this.me={id:session(local),nick:local.nick,look:local.look};
+    this.display=display;
+    this.send=(data,to)=>sendDirect(address(to),{t:'bell',channel:local.channel,to,source:this.id,data});
+    this.members=new Map();this.host='';this.phase='wait';
     this.seq=0;this.online=false;this.next=0;this.until=0;this.last=0;this.rtt=Infinity;
+  }
+  get count(){return this.leader?1+this.members.size:1+(this.standby?.length??0);}
+  get wait(){return this.phase==='wait' && this.online ? `bell:${!this.host||this.leader?'host':'member'}:${this.count}` : '';}
+  choose(players,t){
+    let best,size=0;
+    for(const r of players){
+      const g=bellGroups.get(r.wait);
+      if(r.id===this.local.id||!g?.open||!queued(r,r.wait,t)||(g.n===1&&!earlier(r,this.local)))continue;
+      if(g.n>size||(g.n===size&&earlier(r,best))){best=r;size=g.n;}
+    }
+    if(best){this.host=session(best);this.last=t;}
   }
   status(up,t){
     this.online=up;this.next=0;this.readyAt=t+950;
@@ -65,22 +83,20 @@ export class Table {
   get id(){return this.me.id;}
   get active(){return this.phase==='play'&&this.online&&!this.offline;}
   broadcast(m){for(const id of this.members.keys())this.send(m,id);}
-  waiting(n,ms){this.display('wait',{n,ms,online:this.online});}
   advertise(t){
-    if(!this.host||this.leader)this.send({kind:'find',n:1+this.members.size});
     if(this.leader){
-      const ms=Math.max(0,this.until-t), n=1+this.members.size;
-      this.broadcast({kind:'lobby',roster:this.roster(),ms});this.waiting(n,ms);
+      const ms=Math.max(0,this.until-t);
+      this.broadcast({kind:'lobby',roster:this.roster(),ms});
     }else if(this.host){
       this.send({kind:'join',person:this.me,stamp:t},this.host);
-    }else this.waiting(1,0);
+    }
   }
   roster(){return Array.from(this.members.values(),x=>x.person);}
   // 모집 중 대표가 빠지면 다음 참가자가 남은 시간만 이어받는다.
   changeHost(t){
-    this.peers.delete(this.host);this.host='';this.next=0;this.rtt=Infinity;this.delta=undefined;
+    this.host='';this.next=0;this.rtt=Infinity;this.delta=undefined;
     const roster=this.standby;this.standby=null;
-    if(!roster||roster.length<2){this.until=0;this.waiting(1,0);return;}
+    if(!roster||roster.length<2){this.until=0;return;}
     this.host=roster[0].id;this.last=t;
     if(this.leader){
       for(const person of roster.slice(1))this.members.set(person.id,{person,seen:t,confirm:true});
@@ -106,8 +122,10 @@ export class Table {
     if(!this.active||!this.state||!pair(indices))return false;
     return this.send({kind:'ring',pair:indices,version:this.state.version,seq:++this.seq},this.host);
   }
-  receive(m,from,t){
-    if(!this.online||!key(from)||!m||typeof m!=='object'||this.phase==='done')return;
+  receive(packet,t,players){
+    const {source:from,data:m}=packet;
+    if(!this.online||packet.channel!==this.local.channel||packet.to!==this.id||!key(from)||address(from)!==packet.from||
+      !m||typeof m!=='object'||this.phase==='done')return;
     const member=this.members.get(from);
     if(m.kind==='leave'){
       if(from===this.host&&!this.leader){
@@ -117,8 +135,12 @@ export class Table {
       return;
     }
     if(m.kind==='ping'||m.kind==='join'){
-      if(m.kind==='join'&&this.phase==='wait'&&profile(m.person)&&m.person.id===from&&from!==this.id&&
-        (!this.host&&this.id<from||this.leader)&&(member||this.members.size<3&&(!this.until||t<this.until))){
+      if(m.kind==='join'&&this.phase==='wait'){
+        const r=players.find(r=>r.id===packet.from&&bellGroups.has(r.wait)&&queued(r,r.wait,t));
+        if(!r||session(r)!==from||!profile(m.person)||m.person.id!==from||from===this.id||
+          !(this.leader||(!this.host&&earlier(this.local,r))))return;
+      }
+      if(m.kind==='join'&&this.phase==='wait'&&(member||this.members.size<3&&(!this.until||t<this.until))){
         this.host=this.id;
         this.members.set(from,{person:{id:from,nick:m.person.nick,look:m.person.look},seen:t});
         if(!member){this.until ||= t+RECRUIT_MS;this.next=0;}
@@ -135,18 +157,12 @@ export class Table {
       if(m.kind==='lobby'&&this.phase==='wait'&&Array.isArray(m.roster)&&int(m.roster.length,1,3)&&
         m.roster.every(p=>profile(p)&&p.id!==from)&&m.roster.some(p=>p.id===this.id)&&
         new Set(m.roster.map(p=>p.id)).size===m.roster.length&&Number.isFinite(m.ms)&&m.ms>=0&&m.ms<=RECRUIT_MS){
-        this.standby=m.roster;this.until=t+m.ms;this.last=t;this.waiting(m.roster.length+1,m.ms);
+        this.standby=m.roster;this.until=t+m.ms;this.last=t;
       }
     }
-    if(this.phase==='wait'){
-      if(m.kind==='find'&&from!==this.id&&int(m.n,1,4)&&this.peers.size<256){
-        this.peers.set(from,{seen:t,n:m.n});
-      }
-    }else if(this.leader){
-      if(m.kind==='ring'){
-        const i=this.ref.players.findIndex(x=>x.id===from);
-        if(this.ref.receive(i,m,t))this.publish(t);
-      }
+    if(this.phase==='play'&&this.leader&&m.kind==='ring'){
+      const i=this.ref.players.findIndex(x=>x.id===from);
+      if(this.ref.receive(i,m,t))this.publish(t);
     }
   }
   depart(id,t){
@@ -156,16 +172,16 @@ export class Table {
       if(!this.members.size)return this.finish('left');
       this.ref.gone[this.ref.players.findIndex(x=>x.id===id)]=true;this.publish(t);
     }else{
-      this.next=0;this.peers.delete(id);
+      this.next=0;
       if(!this.members.size){this.host='';this.until=0;}
     }
   }
-  tick(t){
+  tick(t,players){
     this.now=t;
     if(this.phase==='done')return;
     if(this.state?.answer?.final&&t+this.delta>=this.state.until)return this.finish('win');
     if(this.phase==='play'&&t-this.last>grace)return this.finish('closed');
-    if(!this.online){if(this.phase==='wait')this.waiting(1,0);return;}
+    if(!this.online)return;
     if(this.leader){
       for(const [id,p] of this.members)if(t-p.seen>(this.phase==='wait'?3600:grace))this.depart(id,t);
       if(this.phase==='done')return;
@@ -175,12 +191,7 @@ export class Table {
       if(this.host&&!this.leader&&t-this.last>3500)this.changeHost(t);
       if(t<this.next)return;
       this.next=t+620;
-      for(const [id,p] of this.peers)if(t-p.seen>2000)this.peers.delete(id);
-      if(!this.host&&t>=this.readyAt){
-        const options=[...this.peers].filter(([id,p])=>p.n<4&&(p.n>1||id<this.id));
-        options.sort(([a,x],[b,y])=>y.n-x.n||a.localeCompare(b));
-        if(options.length){this.host=options[0][0];this.last=t;}
-      }
+      if(!this.host&&t>=this.readyAt)this.choose(players,t);
       this.advertise(t);
     }else if(this.leader){
       if(this.ref.tick(t)||t>=this.next)this.publish(t);
@@ -193,7 +204,7 @@ export class Table {
     if(this.phase==='done')return;
     if(reason!=='win'){
       if(this.leader){
-        if(this.phase==='wait')this.broadcast({kind:'lobby',roster:this.roster(),ms:Math.max(0,this.until-this.now)});
+        if(this.phase==='wait')this.broadcast({kind:'lobby',roster:this.roster(),ms:Math.max(0,this.until-(this.now??0))});
         this.broadcast({kind:'leave'});
       }
       else if(this.host)this.send({kind:'leave'},this.host);
