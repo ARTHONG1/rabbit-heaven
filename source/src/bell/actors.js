@@ -32,11 +32,11 @@ const metal={shade:`if(m==12){
   gold+=vec3(.62,.66,.61)*glow+vec3(.38,.24,.13)*band;
   frag=vec4(gold*(.79+.21*vis),1.);return;
 }`};
-export function actors(canvas,slots,look=localLook()){
+export function actors(canvas,slots,look=localLook(),onlineLooks=null){
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:true});
   if(!gl)return ()=>{};
-  const looks=[look,67,71,70];
-  if(looks.slice(1).includes(64+(look&7)))looks[looks.indexOf(64+(look&7),1)]=65;
+  const looks=onlineLooks??[look,67,71,70];
+  if(!onlineLooks&&looks.slice(1).includes(64+(look&7)))looks[looks.indexOf(64+(look&7),1)]=65;
   const bell=document.getElementById('bell');
   const moves=slots.map(()=>null);
   let frame=0,scene;
@@ -67,6 +67,7 @@ export function actors(canvas,slots,look=localLook()){
     const [bx,bz,size]=anchor(bell),bs=size*.468;
     let push=0;
     const poses=slots.map((slot,i)=>{
+      if(slot.parentElement.hidden)return ()=>{};
       const [x,z,diameter]=anchor(slot),yaw=Math.atan2(bx-x,bz-z);
       const pad=diameter/1.56, scale=pad*.92*rabbitScale(looks[i],0);
       const action=moves[i], f=action?Math.min(1,(t-action.t)/660):1;

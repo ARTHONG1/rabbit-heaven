@@ -34,3 +34,10 @@ dialog{color:#452842;background:linear-gradient(#fffcf0,#ffe7c2);border:4px soli
 @media(max-aspect-ratio:1/1){#table{inset:7cqw 0}.place svg{filter:drop-shadow(0 1cqw .7cqw #08283299)}.card em{line-height:1.5}.tools span{word-break:keep-all}}
 
 dialog a{display:inline-block;color:#224f54;padding:.75em;font-size:.93em}
+.online .seat[hidden],.online .score small{display:none}
+.online .score{gap:.45em;white-space:nowrap;font-size:1.45cqw}
+.online #info{white-space:pre-line}
+.online main.waiting #cards{visibility:hidden}
+dialog a[hidden]{display:none}
+.online dialog h2{font-size:1.25em;font-variant-numeric:tabular-nums;word-break:keep-all}
+@media(max-aspect-ratio:1/1){.online .score{font-size:2.7cqw}}

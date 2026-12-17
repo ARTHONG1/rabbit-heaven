@@ -1,7 +1,8 @@
 import {deal,pairs,timeoutIndex} from './deck.mjs';
 export const goal=15, duration=6000;
 export class Match {
-  constructor(random=Math.random){
+  constructor(random=Math.random,bots=true){
+    this.bots=bots;
     this.random=random;
     this.scores=[0,0,0,0];this.unlock=[0,0,0,0];this.opening=true;
     this.cards=[{a:8,op:'+',b:4,value:12},{a:27,op:'−',b:8,value:19},{a:6,op:'×',b:2,value:12},{a:45,op:'÷',b:5,value:9}];
@@ -26,7 +27,7 @@ export class Match {
       this.cards=deal(this.cards,replace,this.random);
       this.version++;this.answer=null;this.opening=false;
       this.until=now+duration;
-      this.botAt=now+3500+this.random()*3100;
+      this.botAt=this.bots?now+3500+this.random()*3100:Infinity;
       return {type:'deal',replace};
     }
     if(!this.answer&&now>=this.botAt){

@@ -75,6 +75,8 @@ const CSS = `
 #ok .tile:disabled:not(.selected){filter:saturate(.3);opacity:.58}
 #ok .card .recruit{display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,16px);width:100%;color:#442e21;background:linear-gradient(#ffebbb,#ffce83);border:2px solid #fff2d5;box-shadow:0 4px #c77a3d,0 6px #201b3e}
 #ok .recruit svg{width:clamp(24px,5vmin,42px);flex:none}
+#ok .card .bell-online{background:linear-gradient(#c5fff1,#83e8d4);color:#133f46;border-color:#e5fff6;box-shadow:0 4px #448e8b,0 6px #201b3e}
+@media(min-width:720px){#ok .card .recruit{width:calc(50% - 7px)}}
 #ok .recruit small{font-size:.85em}
 #ok .recruit:disabled{opacity:.58;cursor:default}
 #ok .card .local-play{background:#e5ddff;color:#352652;border:2px solid #fff;box-shadow:0 4px #8375b2,0 6px #201b3e}
@@ -278,7 +280,7 @@ function updateCounts(t) {
 export function duelGuide() {
   if (!S && carrot?.active) return carrot.guide;
   if (!S || S.phase === 'pick') return '';
-  if (S.phase === 'practice') return S.kind;
+  if (S.phase === 'practice') return S.kind==='bell'?'busy':S.kind;
   return S.phase === 'play' && S.kind !== 'gugu' ? S.kind : 'busy';
 }
 function openGames() {
@@ -753,6 +755,23 @@ function result(win, extra = '') {
 }
 // ── 체스·바둑·그레이트 킹덤: 독립 화면을 띄우되 대결 잠금과 도감, 기권 확인은 그대로 쓴다. ──
 let boardReceipt;
+function launchBell(url) {
+  cancelSearch(); close(); clearInput(); show(true);
+  el.wrap.classList.add('table-open'); el.wrap.inert=true; el.card.hidden=true;
+  const modal=document.createElement('dialog'), frame=document.createElement('iframe');
+  modal.style.cssText='width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:#221a40';
+  frame.style.cssText='display:block;width:100%;height:100%;border:0';
+  frame.title='할리갈리 온라인 대결'; frame.src=url+'?online&v=2';
+  const receive=e=>{
+    if(e.source===frame.contentWindow && e.origin===location.origin && e.data==='ace:bell-close')close(false);
+  };
+  S={kind:'bell',phase:'practice',screen:{close(){
+    removeEventListener('message',receive); modal.close(); modal.remove();
+  }}};
+  modal.oncancel=e=>{e.preventDefault();close(false);};
+  addEventListener('message',receive);
+  modal.append(frame); document.body.append(modal); modal.showModal(); frame.focus();
+}
 function practiceBoard(kind) {
   S = {kind,phase:'practice'};
   launchBoard(S);
@@ -1020,7 +1039,14 @@ function render() {
       <path fill="#e69539" d="M50 37V19m-9 0h18" stroke-linecap="round"/><path fill="#ffbe3e" d="M12 68a38 38 0 0 1 76 0Z"/>
       <path d="M27 54Q32 43 43 42" fill="none" stroke="#fffbd7" stroke-width="8" stroke-linecap="round"/>
       <rect x="6" y="67" width="88" height="16" rx="8" fill="#a45b49"/></svg>`;
-    const openBell = () => location.assign(location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/halli-galli/' : './halli-galli/');
+    const bellURL = location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/halli-galli/' : './halli-galli/';
+    const openBell = () => location.assign(bellURL);
+    const onlineBell = button('할리갈리 온라인 대결', () => {
+      launchBell(bellURL);
+    }, 'recruit bell-online');
+    onlineBell.innerHTML = `${bellBadge}<span>할리갈리</span><small>2~4인 온라인 대결</small>`;
+    onlineBell.disabled = NET.state === '혼자 모드' || location.protocol === 'file:';
+    solos.before(onlineBell);
     for (const [title, icon, style, launch] of [['할리갈리',bellBadge,'bell',openBell],['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',()=>practiceBoard('chess')],['바둑 연습',badukBadge(),'baduk',()=>practiceBoard('baduk')]]) {
       const b = button(title, () => { cancelSearch(); close(); launch(); }, style, solos);
       b.innerHTML = `${icon}<span><small>혼자 하기</small> ${title}</span>`;
