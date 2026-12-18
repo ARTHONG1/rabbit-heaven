@@ -4,9 +4,9 @@ import {games, matching, outcome} from '../src/guide-pages.js';
 import {carrotBadge} from '../src/carrot-art.js';
 import {badukBadge, chessBadge} from '../src/game-art.js';
 
-test('all eight duels use automatic matching alongside direct invitations', () => {
+test('all nine duels use automatic matching alongside direct invitations', () => {
   const duels = Object.keys(games).filter(id => games[id].players.includes('2인'));
-  assert.deepEqual(duels.sort(), ['baduk','chess','gugu','kingdom','memory','omok','point','rps']);
+  assert.deepEqual(duels.sort(), ['baduk','baseball','chess','gugu','kingdom','memory','omok','point','rps']);
   const text = matching.join(' ');
   assert.match(text, /왕관.*연승.*1단계 오르고.*지면.*0단계.*비기면 연승이 유지.*크기와 이동 속도.*50%.*10단계면 6배.*금빛/);
   assert.match(text, /게임하기\(E\).*함께 하기.*대기 인원.*혼자 하기/);
@@ -33,7 +33,7 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
 test('game rules and examples only mention their current timers', () => {
   const limits = {
     kingdom:['90초'], baduk:['90초'], chess:['90초'], omok:['60초'], point:['90초','15초'], rps:['15초'],
-    gugu:['150초','30초'], memory:['25초','5분'], carrot:['3초','5분','25초'], magic:['8분']
+    gugu:['150초','30초'], memory:['25초','5분'], carrot:['3초','5분','25초'], magic:['8분'], baseball:['25초','45초']
   };
   for (const [id, expected] of Object.entries(limits)) {
     const game = games[id];
@@ -207,7 +207,7 @@ test('baduk illustrations preview the last liberty before removing both white st
 test('carrot recruitment is distinct from duel matching', () => {
   const game = games.carrot, rules = game.rules.map(([,text])=>text).join(' ');
   assert.equal(game.players,'3~8인');
-  assert.match(matching.join(' '), /2인 대결 8종.*3~8인.*무거운 13.*모집 시작.*모집 중인 게임 찾기.*자동 합류.*방장.*5분.*3초/);
+  assert.match(matching.join(' '), /2인 대결 9종.*3~8인.*무거운 13.*모집 시작.*모집 중인 게임 찾기.*자동 합류.*방장.*5분.*3초/);
   assert.match(rules, /기본 5명.*모집 시작.*모집 중인 게임 찾기.*자동 합류/);
   assert.match(rules, /내보낼 수 없.*방장이 나가면.*방장을 맡/);
   assert.equal(game.art,carrotBadge);

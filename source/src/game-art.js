@@ -82,3 +82,13 @@ export const kingdomBadge = `<svg aria-hidden="true" viewBox="0 0 48 36" stroke=
       <path fill="#ff9036" d="M24 11V4h5v4h4V4h5v4h4V4h5v7l-3 4 2 15H25l2-15Z"/>
       <path fill="#4d9afb" d="M1 16V8h6v4h4V8h6v4h4V8h6v8l-3 4 2 14H2l2-14Z"/>
       <path fill="#fff" d="M10 34v-6a4 4 0 0 1 8 0v6Z"/></svg>`;
+
+export function baseballBadge() {
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false" stroke="#241b40" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 82L70 18Q76 11 83 17Q89 23 82 30L28 84Q21 89 16 82Z" fill="#f0b668"/>
+    <path d="M16 82L30 67L35 72L22 86Z" fill="#3a325c"/>
+    <circle cx="62" cy="60" r="24" fill="#fffdf6"/>
+    <path d="M46 44Q55 60 46 76M78 44Q69 60 78 76" fill="none" stroke="#e44252" stroke-width="3.2" stroke-dasharray="5 4"/>
+    <path d="M22 14L25 22L33 25L25 28L22 36L19 28L11 25L19 22Z" fill="#ffeb8a" stroke-width="2.2"/>
+  </svg>`;
+}

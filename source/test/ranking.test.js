@@ -60,5 +60,13 @@ test('chess and baduk accept a confirmed inter-school ticket only once',async t=
   assert.equal(await reportWin({...kingdom,reason:'capture'}),true);
   assert.equal(await reportWin({...kingdom,reason:'capture'}),false);
   assert.equal(fetch.mock.callCount(),4);
+  const baseball={...match,op:'e'.repeat(28),kind:'baseball',match:crypto.randomUUID()};
+  expected=baseball.op;
+  for (const reason of ['forfeit','idle','resign','draw_hr','draw_9','void',undefined]) {
+    assert.equal(await reportWin({...baseball,reason}),false);
+  }
+  assert.equal(await reportWin({...baseball,reason:'homerun'}),true);
+  assert.equal(await reportWin({...baseball,reason:'homerun'}),false);
+  assert.equal(fetch.mock.callCount(),5);
   setSchool(0,false);
 });

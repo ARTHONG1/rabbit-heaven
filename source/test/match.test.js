@@ -41,7 +41,7 @@ test('expired, stale, incompatible and cooling peers cannot match; rejoining inv
   assert.equal(elapsed(12999),'00:12');assert.equal(elapsed(65000),'01:05');
 });
 
-for (const kind of ['omok','gugu','rps','point','memory','chess','baduk','kingdom']) {
+for (const kind of ['omok','gugu','rps','point','memory','chess','baduk','kingdom','baseball']) {
   test(`${kind}: existing and later applicants match while moving, not with a group`,()=>{
     const first = new Search(kind,0), second = new Search(kind,1000), cooldown = new Map();
     const a = {...player(1,1),wait:kind}, b = {...player(2,2),wait:kind};
@@ -62,4 +62,7 @@ test('bell wait codes never open a carrot party or renumber a duel',()=>{
     assert(packed>packNick(9999999,'kingdom'));assert.equal(waitKind(packed),code);
     assert(!groups.has(code));assert.equal(g.open,g.role==='host'&&g.n<4);
   }
+  const bb = packNick(9999999,'baseball');
+  assert(bb > packNick(9999999,'bell:member:4'));
+  assert.equal(waitKind(bb),'baseball');
 });

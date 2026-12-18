@@ -17,6 +17,7 @@ for (const role of ['host','member']) for (let n=1;n<=4;n++) {
   bellGroups.set(key,{role,n,open:role==='host' && n<4});
   kinds.push(key);
 }
+kinds.push('baseball');
 export function packNick(nick, kind) {
   return nick + Math.max(0,kinds.indexOf(kind)) * 10000000;
 }
