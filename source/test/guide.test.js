@@ -33,7 +33,7 @@ test('duel guide distinguishes cancellations, forfeit losses, void games and sch
 test('game rules and examples only mention their current timers', () => {
   const limits = {
     kingdom:['90초'], baduk:['90초'], chess:['90초'], omok:['60초'], point:['90초','15초'], rps:['15초'],
-    gugu:['150초','30초'], memory:['25초','5분'], carrot:['3초','5분','25초'], magic:['8분'], baseball:['25초','45초']
+    gugu:['150초','30초'], memory:['25초','5분'], carrot:['3초','5분','25초'], magic:['8분'], baseball:['25초','100초']
   };
   for (const [id, expected] of Object.entries(limits)) {
     const game = games[id];

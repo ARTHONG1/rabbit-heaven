@@ -32,10 +32,10 @@ import { openTable } from './omok-controls.js';
 import { omokCSS } from './omok-style.js';
 const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스', baduk: '바둑', kingdom: '그레이트 킹덤', baseball: '숫자 야구' };
 const DUELS = Object.keys(KINDS).filter(kind => kind !== 'carrot');
-const RULES = { bell: '2~4인 · 15점 선취', omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 90초 · 배분 90초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '한 수 90초', baseball: '3자리 · 한 턴 45초' };
+const RULES = { bell: '2~4인 · 15점 선취', omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 90초 · 배분 90초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '한 수 90초', baseball: '4자리 · 한 턴 100초' };
 const VERSION = 3, HAND_MS = 15000;
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
-const version = kind => kind==='point' ? 6 : ['chess','baduk','kingdom','omok','baseball'].includes(kind) ? 5 : VERSION;
+const version = kind => ['point','baseball'].includes(kind) ? 6 : ['chess','baduk','kingdom','omok'].includes(kind) ? 5 : VERSION;
 const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
 let receiving = true; // 예전 OFF 저장값과 무관하게 접속할 때마다 켠다.

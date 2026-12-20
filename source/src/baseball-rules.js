@@ -4,12 +4,12 @@ export const PRESETS = {
   intro2: { id: 'intro2', label: '2자리', digits: 2, pool: [0,1,2,3,4,5,6,7,8,9], maxInnings: 9 },
   easy6: { id: 'easy6', label: '1~6 (3자리)', digits: 3, pool: [1,2,3,4,5,6], maxInnings: 9 },
   std3: { id: 'std3', label: '3자리 (0~9)', digits: 3, pool: [0,1,2,3,4,5,6,7,8,9], maxInnings: 9 },
-  hard4: { id: 'hard4', label: '4자리', digits: 4, pool: [0,1,2,3,4,5,6,7,8,9], maxInnings: 10 },
+  hard4: { id: 'hard4', label: '4자리', digits: 4, pool: [0,1,2,3,4,5,6,7,8,9], maxInnings: 9 },
 };
 
-export const STD = PRESETS.std3;
+export const STD = PRESETS.hard4;
 
-export function getPreset(id = 'std3') {
+export function getPreset(id = STD.id) {
   return PRESETS[id] || STD;
 }
 

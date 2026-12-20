@@ -1,4 +1,4 @@
-// 온라인 2인 숫자 야구 상태 머신: 비밀 설정 25초 → 번갈아 공수 교대(45초) + 말공격 + SHA-256 커밋-리빌 검증
+// 온라인 2인 숫자 야구 상태 머신: 비밀 설정 25초 → 번갈아 공수 교대(100초) + 말공격 + SHA-256 커밋-리빌 검증
 import {
   STD, validDigits, evaluate, formatScore, scoreKind,
   randomSecret, randomSalt, commitSecret, verifyReveal,
@@ -6,8 +6,8 @@ import {
 import { GRACE } from './duel-clock.js';
 
 export const SETUP_MS = 25_000;
-export const TURN_MS = 45_000;
-export const MAX_INNINGS = 9;
+export const TURN_MS = 100_000;
+export const MAX_INNINGS = STD.maxInnings;
 export const RECOVERY = 15_000;
 
 export class BaseballDuel {
@@ -141,7 +141,7 @@ export class BaseballDuel {
   }
 
   guess(digits, t) {
-    if (!this.mine || !validDigits(digits, STD)) return false;
+    if (!this.mine || t - this.turnStarted >= TURN_MS || !validDigits(digits, STD)) return false;
     this.pending = { ply: this.ply, attacker: this.side, guess: digits.slice(), timeout: false };
     this.onChange('guess');
     return true;

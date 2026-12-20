@@ -1,6 +1,6 @@
 // 정원 통합 숫자 야구 화면: 온라인 2인 대결 + 혼자 연습 (외형 꾸미기 없음, 매칭 즉시 진행)
 import {
-  PRESETS, STD, getPreset, evaluate, formatScore, scoreKind,
+  STD, getPreset, evaluate, formatScore, scoreKind,
   randomSecret, allCandidates, filterCandidates, chooseAiGuess,
 } from './baseball-rules.js';
 import { createStadiumStage } from './baseball-stadium.js';
@@ -23,11 +23,10 @@ const CSS = `
 #baseball .sb-cell span{font-size:10px;color:#9ea8da}
 #baseball .sb-cell b{font-size:14px;font-weight:900;color:#ffda75;font-variant-numeric:tabular-nums}
 #baseball .sb-cell.urgent b{color:#ff8093}
-#baseball .lights{display:flex;gap:3px;justify-content:center}
-#baseball .lights em{font-style:normal;font-size:10px;font-weight:900;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;background:#232844;color:#6c7399;border:1px solid #3c456e}
-#baseball .lights em.on.s{background:#ffda75;color:#241905;border-color:#fff2b3}
-#baseball .lights em.on.b{background:#80f4d1;color:#0b2d27;border-color:#d6fff4}
-#baseball .lights em.on.o{background:#ff8093;color:#360711;border-color:#ffd1d8}
+#baseball .lights{display:flex;gap:4px;justify-content:center;font-size:16px;font-weight:950;white-space:nowrap}
+#baseball .lights em{font-style:normal;border-radius:6px;padding:0 5px;background:#232844;color:#cbc9eb}
+#baseball .lights .s{color:#ffda75}#baseball .lights .b{color:#80f4d1}#baseball .lights .o{color:#ffadbb}
+#baseball .sb-cell .v-time{font-size:18px;white-space:nowrap}
 #baseball nav{display:flex;align-items:center;gap:5px;flex:none}
 #baseball .chip{border:1px solid #8c82d855;background:#25204c;color:#fff9ec;border-radius:999px;padding:6px 10px;font:800 12.5px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 #baseball .chip:hover:enabled{background:#322c64}
@@ -60,7 +59,7 @@ const CSS = `
   background:#1a143ae8;border:1.5px solid #80f4d1;border-radius:999px;padding:6px 14px;font-size:12.5px;max-width:92%;text-align:center}
 #baseball .banner.warn{border-color:#ff8093;color:#ffd9df}
 
-#baseball .setup{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;background:#0d0a22b8;backdrop-filter:blur(2px)}
+#baseball .setup{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;overflow:auto;background:#0d0a22b8;backdrop-filter:blur(2px)}
 #baseball .setup-card{width:min(440px,100%);background:linear-gradient(165deg,#272052f5,#181438f5);border:2px solid #a99ce866;
   border-radius:22px;padding:16px 18px;text-align:center;display:grid;gap:10px;box-shadow:0 18px 46px #060417cc}
 #baseball .setup-card h2{margin:0;font-size:20px;font-weight:950}
@@ -71,7 +70,7 @@ const CSS = `
 #baseball .setup-actions .go{background:linear-gradient(180deg,#91f9dc,#5cd8bf);color:#1b1734;border-color:#d5fff3;box-shadow:0 4px #2e8b87}
 #baseball .setup-actions button:disabled{opacity:.42;cursor:default;box-shadow:none}
 
-#baseball .panel{display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:7px;padding:9px 10px 10px;
+#baseball .panel{display:grid;min-width:0;overflow-y:auto;grid-template-rows:minmax(180px,1fr) auto auto;gap:7px;padding:9px 10px 10px;
   background:linear-gradient(180deg,#1d1841,#14112e);border-left:1.5px solid #8a80d038;min-height:0}
 #baseball .box{background:#120f2bd9;border:1px solid #8479c938;border-radius:16px;padding:8px 9px}
 #baseball .hist-box{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;gap:6px}
@@ -84,16 +83,27 @@ const CSS = `
 #baseball .hint.wait{color:#ffda75}
 #baseball .list{overflow-y:auto;display:flex;flex-direction:column;gap:5px}
 #baseball .empty{margin:auto;text-align:center;font-size:12.5px;color:#9e96c7;padding:12px 6px;line-height:1.5}
-#baseball .row{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:7px;background:#1c173d;border:1px solid #756ac236;border-radius:11px;padding:6px 9px}
-#baseball .row.homerun{border-color:#ffda75;background:#2c2159}#baseball .row.out{border-color:#ff809355}
-#baseball .row .inn{font-size:11.5px;color:#aba3d6}
-#baseball .row .digs{display:flex;gap:4px}
-#baseball .row .digs span{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:#0f0d24;border:1px solid #6c62b555;font-size:15px;font-weight:900}
-#baseball .badge{font-size:12px;font-weight:900;padding:3px 9px;border-radius:999px}
-#baseball .badge.homerun{background:#ffda75;color:#261904}
-#baseball .badge.strike{background:#362e6e;color:#ffda75;border:1px solid #ffda7566}
-#baseball .badge.ball{background:#163d44;color:#80f4d1;border:1px solid #80f4d166}
-#baseball .badge.out{background:#4b1d30;color:#ffb3be;border:1px solid #ff809366}
+#baseball .row{display:grid;flex:none;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;background:#1c173d;border:1px solid #756ac24d;border-radius:12px;padding:6px 8px}
+#baseball .row:first-child{border-color:#9587e0;background:#292255;padding:8px;grid-template-columns:auto 1fr}
+#baseball .row.homerun{border-color:#ffda75}#baseball .row.out{border-color:#ff809377}
+#baseball .row .inn{font-size:13px;color:#d6d0ff;white-space:nowrap}
+#baseball .digs{display:flex;gap:3px;justify-content:center}
+#baseball .digs span{width:28px;height:30px;border-radius:7px;display:grid;place-items:center;background:#0f0d24;font-size:18px;font-weight:900}
+#baseball .row:first-child .digs{justify-content:flex-end}
+#baseball .row:first-child .digs span{width:36px;height:34px;font-size:22px}
+#baseball .score{display:flex;gap:5px;font-size:19px;font-weight:950;white-space:nowrap}
+#baseball .score>span{display:flex;align-items:center;justify-content:center;gap:7px;padding:3px 7px;border-radius:8px}
+#baseball .score .s{background:#46321a;color:#ffdc79}
+#baseball .score .b{background:#103d3c;color:#82f9d4}
+#baseball .score .o{background:#502136;color:#ffb4c1}
+#baseball .row:first-child .score{grid-column:1/-1}
+#baseball .row:first-child .score>span{flex:1;font-size:23px;min-height:50px;padding:4px}
+#baseball .row:first-child .score .s{background:#ffda75;color:#352405}
+#baseball .row:first-child .score .b{background:#80f4d1;color:#0b332b}
+#baseball .row:first-child .score .o{background:#ffafbb;color:#4a0f23}
+#baseball .score strong{font-size:32px;line-height:1}
+#baseball .score b{font-size:15px;line-height:1.2}
+#baseball .score small{display:block;font-size:12px;font-weight:750;margin-top:2px}
 
 #baseball .memo-box{display:grid;gap:5px}
 #baseball .memo-tools{display:flex;gap:4px}
@@ -127,7 +137,8 @@ const CSS = `
   #baseball header{flex-wrap:wrap;padding:5px 8px;gap:5px}
   #baseball .sub{display:none}
   #baseball .sb{order:3;width:100%;justify-content:space-between}
-  #baseball .main{grid-template-columns:1fr;grid-template-rows:minmax(195px,36dvh) minmax(0,1fr)}
+  #baseball .main{grid-template-columns:1fr;grid-template-rows:clamp(140px,100dvh - 535px,36dvh) minmax(0,1fr)}
+  #baseball .setup{position:fixed;top:86px}
   #baseball .panel{border-left:0;border-top:1.5px solid #8a80d038;padding:6px 8px 8px;gap:5px}
   #baseball .box{padding:6px 7px;border-radius:13px}
   #baseball .slot{width:38px;height:39px;font-size:19px}
@@ -136,8 +147,33 @@ const CSS = `
   #baseball .banner{bottom:5px;padding:4px 10px;font-size:11.5px}
   #baseball .vs,#baseball .secret-pill{padding:3px 9px;font-size:11.5px}
 }
+@media(max-width:370px){
+  #baseball .chip{padding:5px 7px;font-size:12px}
+  #baseball .sb,#baseball .sb-cell{padding:2px;gap:2px}
+  #baseball .digs span{width:23px}
+  #baseball .score>span{padding:3px 4px}
+  #baseball .score b{font-size:14px}
+}
+@media(max-width:519px) and (max-height:680px){
+  #baseball .panel{padding:3px 6px 6px;gap:3px;grid-template-rows:minmax(158px,1fr) auto auto}
+  #baseball .memo-box .head small{display:none}
+  #baseball .box{padding:4px 6px}
+  #baseball .hint{font-size:11px}
+}
 @media(max-height:500px) and (min-width:520px){
-  #baseball .main{grid-template-columns:1.1fr 1fr;grid-template-rows:1fr}
+  #baseball header{flex-wrap:nowrap;padding:3px 6px}
+  #baseball .sb{order:0;width:auto;gap:3px;padding:2px 4px}
+  #baseball .sb-cell{padding:0 3px}
+  #baseball .sub,#baseball .memo-box .head small{display:none}
+  #baseball .panel{grid-template-rows:minmax(145px,1fr) auto auto;padding:3px 6px 6px;gap:3px}
+  #baseball .box{padding:3px 6px;gap:3px}
+  #baseball .row:first-child{padding:4px;gap:3px}
+  #baseball .row:first-child .digs span{height:28px;font-size:19px}
+  #baseball .row:first-child .score>span{min-height:44px}
+  #baseball .mchip{padding:1px 0}
+  #baseball .setup{position:absolute;top:0;padding:4px;align-items:safe center}
+  #baseball .setup-card{padding:6px;gap:4px}
+  #baseball .main{grid-template-columns:minmax(0,1.1fr) minmax(300px,1fr);grid-template-rows:1fr}
   #baseball .kbtn{height:31px;font-size:14px}#baseball .slot{width:34px;height:34px;font-size:17px}#baseball .swing{height:34px;font-size:13px}
 }
 `;
@@ -162,7 +198,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
       <div class="sb">
         <div class="sb-cell"><span>이닝</span><b class="v-inn">1회초</b></div>
         <div class="sb-cell"><span>역할</span><b class="v-role">비밀 설정</b></div>
-        <div class="sb-cell"><span>최근 판정</span><div class="lights"><em class="s">S</em><em class="b">B</em><em class="o">O</em></div></div>
+        <div class="sb-cell"><span class="last-title">최근 판정</span><div class="lights" role="status">—</div></div>
         <div class="sb-cell v-tcell"><span>남은 시간</span><b class="v-time">25초</b></div>
       </div>
       <nav>
@@ -184,7 +220,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
           <button type="button" class="chip" data-smode="ai">AI 토끼 대결</button>
           <button type="button" class="chip" data-spreset="intro2">2자리</button>
           <button type="button" class="chip" data-spreset="easy6">1~6</button>
-          <button type="button" class="chip active" data-spreset="std3">3자리</button>
+          <button type="button" class="chip" data-spreset="std3">3자리</button>
           <button type="button" class="chip" data-spreset="hard4">4자리</button>
           <button type="button" class="chip v-restart">새 판</button>
         </div>
@@ -193,7 +229,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
         <div class="setup" hidden>
           <div class="setup-card">
             <h2>내 비밀 숫자를 정해요!</h2>
-            <p class="setup-msg">상대가 맞힐 서로 다른 숫자 <b>3개</b>를 고르세요.</p>
+            <p class="setup-msg">상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요.</p>
             <div class="slots setup-slots"></div>
             <div class="pad setup-pad"></div>
             <div class="setup-actions">
@@ -239,7 +275,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
   const stage = createStadiumStage(q('canvas'));
   const el = {
     inn: q('.v-inn'), role: q('.v-role'), tcell: q('.v-tcell'), time: q('.v-time'),
-    lights: root.querySelectorAll('.lights em'),
+    lights: q('.lights'), lastTitle: q('.last-title'),
     vsP: q('.vs .p'), vsB: q('.vs .b'), secretPill: q('.secret-pill'), secretVal: q('.v-secret'),
     callout: q('.callout'), cg: q('.cg'), cr: q('.cr'), cd: q('.cd'), banner: q('.banner'),
     setup: q('.setup'), setupMsg: q('.setup-msg'), setupSlots: q('.setup-slots'), setupPad: q('.setup-pad'),
@@ -258,7 +294,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
   // 혼자 연습 로컬 상태
   const practice = {
     mode: 'solo', // solo | ai
-    presetId: 'std3',
+    presetId: STD.id,
     secret: [],
     mySecret: null,
     aiCandidates: [],
@@ -290,12 +326,13 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
     el.callout.hidden = false;
     calloutTimer = setTimeout(() => { el.callout.hidden = true; }, kind === 'homerun' ? 2000 : 1400);
   }
-  function setLights(res) {
-    el.lights.forEach(d => d.classList.remove('on'));
-    if (!res) return;
-    if (res.strikes > 0) el.lights[0].classList.add('on');
-    if (res.balls > 0) el.lights[1].classList.add('on');
-    if (res.out) el.lights[2].classList.add('on');
+  function setLights(entry, mine = true) {
+    el.lastTitle.textContent = !entry ? '최근 판정' : mine ? '최근 내 공격' : '최근 상대 공격';
+    if (!entry) { el.lights.textContent = '—'; return; }
+    const { strikes, balls, out, homerun } = entry.result;
+    el.lights.innerHTML = out ? `<em class="o">${entry.timeout ? '시간 초과' : '아웃'}</em>`
+      : homerun ? `<em class="s">${strikes}S 홈런</em>`
+      : `<em class="s">${strikes}S</em><em class="b">${balls}B</em>`;
   }
   function syncPlayers(batterIsPlayer) {
     const enemy = solo ? '연습 토끼' : opName;
@@ -428,6 +465,15 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
     el.btnRand.disabled = locked;
     el.btnOk.disabled = locked || setupInput.length !== preset.digits;
   }
+  function scoreMarkup(entry, latest) {
+    const { strikes, balls, out, homerun } = entry.result;
+    if (entry.timeout) return '<span class="o">시간 초과</span>';
+    if (out) return `<span class="o">아웃${latest ? '<small>일치하는 숫자 없음</small>' : ''}</span>`;
+    if (homerun) return `<span class="s">${strikes}S 홈런!</span>`;
+    if (!latest) return `<span class="s">${strikes}S</span><span class="b">${balls}B</span>`;
+    return `<span class="s"><strong>${strikes}</strong><b>스트라이크<small>자리까지 일치</small></b></span>
+            <span class="b"><strong>${balls}</strong><b>볼<small>숫자만 일치</small></b></span>`;
+  }
   function drawHistory(myList, opList, isDuel) {
     el.tabOp.hidden = !isDuel;
     el.cMe.textContent = String(myList.length);
@@ -442,13 +488,16 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
       return;
     }
     el.list.innerHTML = '';
+    el.list.scrollTop = 0;
     for (let i = list.length - 1; i >= 0; i--) {
       const it = list[i];
       const row = document.createElement('div');
       row.className = `row ${it.kind}`;
       const inn = isDuel ? `${it.inning}회${it.half==='top'?'초':'말'}` : `${it.inning}회`;
-      const digs = it.guess ? it.guess.map(d => `<span>${d}</span>`).join('') : '<span>-</span><span>-</span><span>-</span>';
-      row.innerHTML = `<span class="inn">${inn}</span><div class="digs">${digs}</div><span class="badge ${it.kind}">${it.text}</span>`;
+      const latest = i === list.length - 1;
+      const digs = (it.guess ?? Array(curPreset().digits).fill('–')).map(d => `<span>${d}</span>`).join('');
+      row.innerHTML = `<span class="inn">${latest ? '최근 · ' : ''}${inn}</span><div class="digs">${digs}</div>
+        <div class="score">${scoreMarkup(it, latest)}</div>`;
       el.list.append(row);
     }
   }
@@ -512,7 +561,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
     stage.playPitch(entry.kind, {
       onImpact: () => {
         playResultSound(entry.kind);
-        setLights(res);
+        setLights(entry);
         showCallout(guess, entry.text, res.homerun ? '담장을 넘기는 완벽한 홈런!' : res.out ? 'OUT! 메모판에서 ❌로 지워 보세요.' : '좋은 추리예요!', entry.kind);
         histTab = 'me';
         refreshPractice();
@@ -552,7 +601,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
     stage.playPitch(entry.kind, {
       onImpact: () => {
         playResultSound(entry.kind);
-        setLights(res);
+        setLights(entry, false);
         showCallout(guess, entry.text, '연습 토끼의 공격 결과', entry.kind);
         histTab = 'op';
         refreshPractice();
@@ -702,7 +751,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
           stage.playPitch(entry.kind, {
             onImpact: () => {
               playResultSound(entry.kind);
-              setLights(entry.result);
+              setLights(entry, isMe);
               const desc = entry.timeout
                 ? (isMe ? '시간이 지나 아웃! 다음 차례엔 꼭 입력해요.' : '상대가 시간 초과로 아웃됐어요.')
                 : entry.result.homerun ? '담장을 넘기는 완벽한 홈런!' : isMe ? '내 공격 결과' : `${opName}의 공격 결과`;
@@ -740,10 +789,10 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
         el.setup.hidden = false;
         el.setupMsg.innerHTML = view.myReady
           ? `내 비밀 숫자 <b>${view.mySecret.join(' ')}</b> 확정! ${opName}가 정할 때까지 기다려요.`
-          : `상대가 맞힐 서로 다른 숫자 <b>3개</b>를 고르세요. (${sec}초)`;
+          : `상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. (${sec}초)`;
         if (view.mySecret && !setupInput.length) setupInput = view.mySecret.slice();
         drawSetupPad();
-        el.hint.textContent = view.myReady ? '상대 준비 대기 중…' : '비밀 숫자 3개를 정해 주세요';
+        el.hint.textContent = view.myReady ? '상대 준비 대기 중…' : `비밀 숫자 ${STD.digits}개를 정해 주세요`;
         el.hint.className = 'hint wait';
       } else {
         el.setup.hidden = true;
@@ -767,7 +816,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
           if (prev?.phase === 'setup' || (prev && prev.attacker !== view.side)) {
             if (view.topSolved && view.half === 'bottom') setBanner('상대가 홈런! 이번 말공격에 맞히면 무승부예요!', true);
             else if (view.missed[view.side]) setBanner('이번에도 놓치면 져요! 숫자를 입력해 주세요.', true);
-            else setBanner(`${view.inningLabel} 내 공격! 45초 안에 숫자를 쳐 보세요.`, false, 2600);
+            else setBanner(`${view.inningLabel} 내 공격! ${view.limit / 1000}초 안에 숫자를 쳐 보세요.`, false, 2600);
             if (!busy) { histTab = 'me'; drawHistory(view.myHistory, view.peerHistory, true); }
           }
         } else {
