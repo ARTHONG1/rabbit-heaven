@@ -7,7 +7,7 @@ import { lodgeGL } from './shaders/lodge-shading.js';
 import { vistas } from './overlook.js';
 import { lanternField } from './lantern-field.js';
 import { blossomAtlas } from './blossom-atlas.js';
-import { cherryLevels, cherryLod, contactField } from './cherry.js';
+import { flora, cherryLod, contactField } from './cherry.js';
 
 const common = `#version 300 es
 precision highp float;
@@ -84,7 +84,7 @@ void main(){
     if(mat==3 || mat==8) p.x+=.008*pos.y*pos.y*sin(eye.w*1.5+p.z*.31);
     if(realm==0 && mat==28){
       float breeze=sin(eye.w*1.68+dot(p.xz,vec2(1.11,.52))+.48*sin(eye.w*2.8+p.y));
-      p.xz+=vec2(.071,.032)*breeze*(1.-fract(data.y*2.));
+      p.xz+=vec2(.034,.016)*breeze*(1.-fract(data.y*4.));
     }
   }
   albedo=c; world=p; norm=normalize(n);
@@ -169,15 +169,15 @@ vec3 gardenFloor(vec2 p, float pixel, float slope){
   }
   return base;
 }
-vec3 cherryBark(vec3 p, float pixel){
-  if(pixel>=.09) return albedo*.79;
-  vec2 uv=vec2(p.x+.67*p.z,p.y);
-  float bend=vnoise(uv*vec2(6.,1.7));
-  uv.x+=.062*bend;
-  float ridge=vnoise(uv*vec2(35.,4.));
+// c = 둘레(0~1), 길이(m), 둘레 무늬 칸 수. 벚나무는 가로 껍질눈, 침엽수는 세로 골.
+vec3 treeBark(vec3 c, float pixel, bool pine){
+  float cells=max(3.,floor(c.z+.5)), x=abs(c.x-.5)*2.*cells;
   float detail=1.-smoothstep(.009,.056,pixel);
-  float scar=smoothstep(.72,.88,vnoise(uv*vec2(9.,81.)));
-  return albedo*(.53+.51*bend+detail*(.87*(ridge-.5)+.63*scar));
+  float broad=vnoise(vec2(x,c.y*2.3));
+  float groove=1.-smoothstep(.03,.3,abs(vnoise(vec2(x*1.5+1.5*broad,c.y*(pine?4.4:2.1)))-.5)*2.);
+  if(pine) return mix(vec3(.21,.14,.105),vec3(.46,.30,.21),.5*broad+.5*vnoise(vec2(x*3.,c.y*13.)))*(1.-.62*groove*detail);
+  float scar=smoothstep(.62,.8,vnoise(vec2(x*1.5+broad,c.y*46.)))*detail;
+  return mix(vec3(.17,.105,.10),vec3(.37,.27,.25),broad)*(1.-.5*groove*smoothstep(4.,9.,cells))+vec3(.17,.12,.08)*scar;
 }
 // WebGPU의 goldStars와 같은 털 좌표와 점멸 주기.
 vec3 goldStars(vec2 uv,float t){
@@ -234,14 +234,14 @@ void main(){
     vec4 spray=texture(blossoms,albedo.xy);
     if(spray.a<.36 || dist<.58) discard;
     vec3 petal=spray.rgb/spray.a;
-    float facing=dot(n,v)<0. ? -dot(n,sun.xyz) : dot(n,sun.xyz);
-    float through=max(0.,dot(-v,sun.xyz));
-    through*=through*through;
-    float sunlit=.22+.78*max(facing,0.)+.63*max(-facing,0.)+.44*through*through;
-    vec3 sky=vec3(.68,.39,.55)*(.79+.21*abs(n.y));
-    c=petal*petal*albedo.z*(sky+vec3(1.28,.92,.78)*sunlit);
-  }else if(realm==0 && mat==29){
-    c=cherryBark(world,pixel)*light;
+    bool green=albedo.y>.75 || (albedo.y>.5 && albedo.x>.5);
+    float deep=clamp(albedo.z,0.,1.1), l=dot(n,sun.xyz);
+    float through=max(0.,dot(-v,sun.xyz)); through*=through; through*=through;
+    float sunlit=(.95*clamp((l+.3)/1.3,0.,1.)+(.16+.7*through)*max(.25,.35-l))*(.42+.58*deep);
+    vec3 sky=mix(vec3(.34,.27,.27),vec3(.55,.62,.82),.5+.5*n.y)*(.2+.8*deep*deep)+(green?vec3(.05,.08,.02):vec3(.24,.13,.17));
+    c=petal*petal*(green?vec3(1.05,1.04,.95):vec3(1.))*(sky+vec3(1.55,1.18,.88)*sunlit);
+  }else if(realm==0 && (mat==29 || mat==30)){
+    c=treeBark(albedo,pixel,mat==30)*light;
   }else if(mat==-1){
     vec2 xz=world.xz;
     if(realm==0){
@@ -510,7 +510,7 @@ export function createGL(canvas) {
   function uploadBlossoms() {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,blossomAtlas());
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,blossomAtlas(1024));
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -555,7 +555,7 @@ export function createGL(canvas) {
     const lanterns=S.name==='hell' && lanternField(protos,W.HF);
     if (heaven) {
       uploadBlossoms();
-      protos=cherryLevels(protos);
+      protos=flora(protos,true);
     }
     const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W,contact,lanterns)), protos:[] };
     for (const {name,mesh,inst,lod} of protos) {

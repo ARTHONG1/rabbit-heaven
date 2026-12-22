@@ -41,10 +41,12 @@ ${ALB}
   let grassy = (1.0 - i.m.x) * (1.0 - i.m.y) * (1.0 - i.m.z) * smoothstep(0.75, 0.9, n.y);
   var ao = 1.0 - 0.35 * grassy;
   if (REALM == 0.0) { ao *= 1.0 - 0.32 * i.m.w * (1.0 - i.m.y); }
-  // 토끼 발밑 둥근 그림자 (구운 그림자는 정적 물체만)
+  // 토끼가 하늘빛을 가리는 만큼의 부드러운 음영. 햇빛 그림자는 가까운 그림자 지도가 맡는다.
   let pd = length(i.wp.xz - F.player.xz);
   let blob = smoothstep(0.75, 0.1, pd) * smoothstep(3.0, 0.0, abs(i.wp.y - F.player.y));
-  var c = shade(alb, n, i.wp, rough, ao, 0.0, false) * (1.0 - 0.55 * blob);
+  let soft = F.near.w > .5;
+  ao *= 1.0 - select(0.0, 0.6, soft) * blob;
+  var c = shade(alb, n, i.wp, rough, ao, 0.0, false) * (1.0 - select(0.55, 0.12, soft) * blob);
   c += terrainEmit(i.wp, normalize(i.n), i.m);
   c = applyFog(c, i.wp);
   return vec4f(c, 1.0);
@@ -96,6 +98,7 @@ fn heavenGround(wp: vec3f, n: vec3f, m: vec4f, pixel: f32, tilt: ptr<function, v
   let sward = vnoise(p * 0.56);
   let clump = vnoise(p * 1.85 + grove);
   let cliff = smoothstep(0.27, 0.47, 1.0 - n.y + 0.14 * (clump - 0.2));
+  var soil = 0.0; var ledge = 0.0; // 흙과 바위의 높낮이(m)
   var c = vec3f(0.0);
   if (cliff < 1.0) {
     var grit = 0.5;
@@ -114,7 +117,7 @@ fn heavenGround(wp: vec3f, n: vec3f, m: vec4f, pixel: f32, tilt: ptr<function, v
                    clamp(0.09 + 0.85 * wear + 0.16 * (m.x - 0.6), 0.0, 1.0));
     c = mix(mix(grass, sand, m.z), dirt, path);
     c *= 1.0 + 0.34 * (clump - 0.5) + 0.43 * (grit - 0.5) + 0.32 * (dust - 0.5);
-    *tilt = vec3f(dust - 0.5, 0.0, grit - 0.5) * 0.34;
+    soil = 0.024 * (grit - 0.5) + 0.0075 * (dust - 0.5);
     if (detail > 0.0 && wp.y > 0.0) {
       // 길섶과 나무 아래에는 꽃잎이 더 많이 쌓인다.
       let verge = 4.0 * m.x * (1.0 - m.x);
@@ -136,8 +139,9 @@ fn heavenGround(wp: vec3f, n: vec3f, m: vec4f, pixel: f32, tilt: ptr<function, v
     rock *= (0.75 + 0.50 * grain) * (1.0 - 0.39 * fissure);
     let moss = smoothstep(0.51, 0.82, n.y + 0.35 * (grain - 0.5)) * smoothstep(0.35, 0.72, sward);
     c = mix(c, mix(rock, vec3f(0.14, 0.21, 0.054), moss), cliff);
-    *tilt = mix(*tilt, vec3f(blockTone - 0.5, grain - 0.5, clump - 0.5) * 0.45, cliff);
+    ledge = 0.30 * (blockTone - 0.5) + 0.075 * (grain - 0.5) - 0.045 * fissure * (1.0 - smoothstep(0.03, 0.12, pixel));
   }
+  *tilt = bump(n, wp, mix(soil, ledge, cliff), 1.0 - smoothstep(0.12, 0.5, pixel)) - n;
   return c * (1.0 - 0.12 * m.w);
 }
 
@@ -207,9 +211,15 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
 
   // 육각 타일 경사(살짝 볼록)와 줄눈 홈
   let tileTilt = (vec2f(hash12(hc.xy + 3.0), hash12(hc.xy + 7.0)) - 0.5) * 0.08 * m.y;
-  let bump = tilt * (1.0 - m.y) + vec3f(tileTilt.x, 0.0, tileTilt.y);
-  let nn = normalize(n + bump);
+  let lean = tilt * (1.0 - m.y) + vec3f(tileTilt.x, 0.0, tileTilt.y);
+  let nn = normalize(n + lean);
   *nOut = normalize(mix(nn, n, grout));
+  if (REALM == 0.0) {
+    // 줄눈은 실제로 패이고, 돌 표면은 닳은 정도가 조금씩 다르다.
+    let px = length(fwidth(xz));
+    *nOut = bump(*nOut, wp, 0.012 * grout * m.y, 1.0 - smoothstep(0.012, 0.05, px));
+    *roughOut += 0.16 * m.y * (vnoise(xz * 1.7 + hc.w * 5.0) - 0.3 * grout);
+  }
   return mix(c, plazaCol, m.y);
 }
 

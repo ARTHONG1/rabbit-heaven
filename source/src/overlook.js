@@ -1,6 +1,6 @@
 // 섬 사이의 구름/용암 틈. 같은 카메라에서 아래 세계의 좌표계로 옮겨 그린다.
 import { GLASS } from './lodge-world.js';
-import { device, buf, ubuf } from './gpu.js';
+import { device, buf, ubuf, FRAME } from './gpu.js';
 import { lookAt, mul, invert } from './math.js';
 
 export const vistas = {
@@ -26,16 +26,14 @@ export function overlookCamera(cam, v, aspect) {
 
 // 전망용 위치 버퍼는 최초 한 번만 업로드한다. 플레이 중인 세계의 컬링/그림자와 분리.
 function prepare(R, K) {
-  const u = ubuf(272);
-  const bg = device.createBindGroup({layout:R.frameBGL, entries:[
-    {binding:0,resource:{buffer:u}}, {binding:1,resource:R.shadowTex.createView()}, {binding:2,resource:R.cmpSmp},
-  ]});
+  const u = ubuf(FRAME*4);
+  const bg = R.bindFrame(u);
   const omitted = new Set(['wire','cage','bars','cctv','drum','pallet','chain','rack','drain']);
   const parts = K.protos.filter(p=>!omitted.has(p.name)).map(p=>({p, instances:buf(p.src,GPUBufferUsage.VERTEX)}));
   return {u,bg,parts};
 }
-const frame = new Float32Array(68), view = new Float32Array(16);
-const lowerVP = frame.subarray(0,16), inverse = frame.subarray(16,32);
+let frame, lowerVP, inverse;
+const view = new Float32Array(16);
 
 export function drawBelow(R, pass, cam, proj, main, visible) {
   const v = vistas[R.realm.name];
@@ -56,6 +54,7 @@ export function drawBelow(R, pass, cam, proj, main, visible) {
   const y0=Math.max(0,Math.floor((1+top)*R.h/2)-2), y1=Math.min(R.h,Math.ceil((1+bottom)*R.h/2)+2);
   if (x0>=x1 || y0>=y1) return;
   pass.setScissorRect(x0,y0,x1-x0,y1-y0);
+  if (!frame) { frame = new Float32Array(FRAME); lowerVP = frame.subarray(0,16); inverse = frame.subarray(16,32); }
   const K = R.realms[v.below];
   const B = K.preview ||= prepare(R,K);
   const x=(cam.x-v.target[0])/v.scale, y=(cam.y-v.target[1])/v.scale, z=(cam.z-v.target[2])/v.scale+v.centerZ;

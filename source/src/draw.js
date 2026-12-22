@@ -1,7 +1,7 @@
 import { cherryLod } from './cherry.js';
 // 프레임 그리기: 렌더 타깃, 컬링, 그림자 → 장면 → 물 → 블룸 → 톤매핑
-import { device, ctx, buf, ubuf, uploadMesh } from './gpu.js';
-import { HDR, DEPTH, SAMPLES, SHADOW } from './renderer.js';
+import { device, ctx, buf, ubuf, uploadMesh, FRAME } from './gpu.js';
+import { HDR, DEPTH, SAMPLES, SHADOW, NEAR } from './renderer.js';
 import { drawBelow } from './overlook.js';
 import { drawFX } from './fx-setup.js';
 import { perspectiveRZ, ortho, lookAt, mul, invert } from './math.js';
@@ -23,7 +23,8 @@ export function resize(R, w, h) {
   for (const t of R.targets || []) t.destroy();
   const mk = (ww, hh, fmt, usage, samples = 1) => device.createTexture({ size: [ww, hh], format: fmt, usage, sampleCount: samples });
   const msCol = mk(w, h, HDR, T.RENDER_ATTACHMENT, SAMPLES);
-  const msDep = mk(w, h, DEPTH, T.RENDER_ATTACHMENT, SAMPLES);
+  const msDep = mk(w, h, DEPTH, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING, SAMPLES);
+  const ao = mk(Math.max(1, w >> 1), Math.max(1, h >> 1), 'rg16float', T.RENDER_ATTACHMENT | T.TEXTURE_BINDING);
   const hdr = mk(w, h, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING);
   const scene = mk(w, h, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING);
   const blooms = [];
@@ -32,19 +33,19 @@ export function resize(R, w, h) {
     bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
     blooms.push({ t: mk(bw, bh, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING), w: bw, h: bh });
   }
-  R.targets = [msCol, msDep, hdr, scene, ...blooms.map((b) => b.t)];
+  R.targets = [msCol, msDep, ao, hdr, scene, ...blooms.map((b) => b.t)];
   R.w = w; R.h = h;
   const hdrV = hdr.createView();
   R.sceneV = scene.createView();
   R.waterBG = R.water && device.createBindGroup({ layout: R.waterBGL, entries: [
     { binding: 0, resource: R.sceneV }, { binding: 1, resource: R.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
   // 후처리 패스 목록 (유니폼은 패스마다 따로)
-  const post = (srcV, srcW, srcH, dstV, pipe, mode, bloomV = hdrV) => {
+  const post = (srcV, srcW, srcH, dstV, pipe, mode, bloomV = hdrV, aoV = R.noAO.createView()) => {
     const u = ubuf(16);
     const data = new Float32Array([1 / srcW, 1 / srcH, 1, mode]);
     device.queue.writeBuffer(u, 0, data);
     const bg = device.createBindGroup({ layout: R.postBGL, entries: [
-      { binding: 0, resource: srcV }, { binding: 1, resource: R.linSmp }, { binding: 2, resource: bloomV }, { binding: 3, resource: { buffer: u } }] });
+      { binding: 0, resource: srcV }, { binding: 1, resource: R.linSmp }, { binding: 2, resource: bloomV }, { binding: 3, resource: { buffer: u } }, { binding: 4, resource: aoV }] });
     const desc = { colorAttachments: [{ view: dstV, loadOp: pipe === R.pUp ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] };
     return { pipe, bg, desc, u, data };
   };
@@ -53,7 +54,12 @@ export function resize(R, w, h) {
   R.postPasses.push(post(hdrV, w, h, bv[0], R.pDown, 1));
   for (let i = 1; i < BLOOM_LV; i++) R.postPasses.push(post(bv[i - 1], blooms[i - 1].w, blooms[i - 1].h, bv[i], R.pDown, 0));
   for (let i = BLOOM_LV - 1; i > 0; i--) R.postPasses.push(post(bv[i], blooms[i].w, blooms[i].h, bv[i - 1], R.pUp, 0));
+  const aoV = ao.createView();
   R.tone = post(hdrV, w, h, null, R.pTone, 0, bv[0]);
+  R.tone.withAO = device.createBindGroup({ layout: R.postBGL, entries: [
+    { binding: 0, resource: hdrV }, { binding: 1, resource: R.linSmp }, { binding: 2, resource: bv[0] }, { binding: 3, resource: { buffer: R.tone.u } }, { binding: 4, resource: aoV }] });
+  R.aoBG = device.createBindGroup({ layout: R.aoBGL, entries: [{ binding: 0, resource: msDep.createView() }, { binding: 1, resource: { buffer: R.aoU } }] });
+  R.aoDesc = { colorAttachments: [{ view: aoV, loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 0] }] };
   const msV = msCol.createView(), dV = msDep.createView();
   // 굴절이 필요한 프레임만 원본을 scene에 직접 resolve한다. 나머지는
   // MSAA 색상·깊이를 보관하지 않고 최종 HDR로 바로 resolve한다.
@@ -77,8 +83,33 @@ const proj = new Float32Array(16), view = new Float32Array(16);
 export const vp = new Float32Array(16); // 이름표 투영에도 사용
 const ivp = new Float32Array(16);
 const lview = new Float32Array(16), lproj = new Float32Array(16), lvp = new Float32Array(16);
-const FU = new Float32Array(68), planes = new Float32Array(20);
+let FU, NU; // 프레임 상수와, 투영만 가까운 그림자용으로 바꾼 사본
+const AU = new Float32Array(8), nvp = new Float32Array(16), planes = new Float32Array(20);
 const SH_HALF = 132, SH_CX = -6, SH_CZ = -40; // 고정 태양: 섬 전체를 한 번 굽는 그림자
+// 가까운 그림자: 해가 낮아 바닥에서는 세로 축이 약 3배 늘어난다. 그만큼 좁게 잡아 해상도를 맞춘다.
+const NEAR_X = 18, NEAR_Y = 10, NEAR_DEPTH = 600;
+let nearOn = false, nearCx = 0, nearCy = 0, nearCz = 0;
+function fitNear(R, cam, player) {
+  const W = R.realm.W;
+  nearOn = R.quality > 0.7 && !W.INDOORS;
+  if (!nearOn) return;
+  let fx = cam.tx - cam.x, fz = cam.tz - cam.z; const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l;
+  let x = cam.x + fx * 12, y = player[1], z = cam.z + fz * 12;
+  if (Math.hypot(player[0] - cam.x, player[2] - cam.z) > 16) {
+    const { half, res, n } = W.HF, gx = Math.round((x + half) / res), gz = Math.round((z + half) / res);
+    y = gx >= 0 && gz >= 0 && gx < n && gz < n ? W.HGRID[gz * n + gx] : y;
+  }
+  if (Math.abs(cam.y - y) > 45) { nearOn = false; return; } // 높은 전망에서는 전체 그림자로 충분하다
+  // 텍셀 단위로 맞춰 카메라가 움직여도 그림자 가장자리가 떨리지 않게 한다.
+  const sx = 2 * NEAR_X / NEAR, sy = 2 * NEAR_Y / NEAR;
+  nearCx = Math.round((lview[0] * x + lview[4] * y + lview[8] * z + lview[12]) / sx) * sx;
+  nearCy = Math.round((lview[1] * x + lview[5] * y + lview[9] * z + lview[13]) / sy) * sy;
+  nearCz = z;
+}
+function castsNear(x, y, z, r) {
+  return Math.abs(lview[0] * x + lview[4] * y + lview[8] * z + lview[12] - nearCx) < NEAR_X + r
+    && Math.abs(lview[1] * x + lview[5] * y + lview[9] * z + lview[13] - nearCy) < NEAR_Y + r;
+}
 
 function extractPlanes(m) {
   // 왼/오/아래/위/가까운 평면 (역 Z 무한 원근이므로 먼 평면 없음)
@@ -126,6 +157,50 @@ function inFrustum(x, y, z, r) {
   return true;
 }
 
+// 해 쪽으로 이어진 기둥 안의 물체와 토끼만 다시 그린다.
+function drawNear(R, enc, ts) {
+  const D = R.nearDesc ||= { colorAttachments: [], depthStencilAttachment: { view: R.nearTex.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } };
+  D.timestampWrites = ts ? { querySet: R.tsBegin.querySet, beginningOfPassWriteIndex: 0 } : undefined;
+  const pass = enc.beginRenderPass(D);
+  pass.setBindGroup(0, R.nearBG);
+  const { half, res, n } = R.realm.W.HF, rows = R.terrain.rows;
+  const a = Math.max(0, Math.min(n - 1, Math.floor((nearCz - 130 + half) / res))), b = Math.max(a, Math.min(n - 1, Math.ceil((nearCz + 45 + half) / res)));
+  if (rows[b] > rows[a]) {
+    pass.setPipeline(R.pTerrain.sh);
+    pass.setVertexBuffer(0, R.terrain.vb); pass.setIndexBuffer(R.terrain.ib, 'uint32');
+    pass.drawIndexed(rows[b] - rows[a], 1, rows[a]);
+  }
+  const parts = (list, inst, count) => {
+    for (const p of list) {
+      if (!p[count] || p.lod !== undefined) continue;
+      pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p[inst]); pass.setIndexBuffer(p.ib, 'uint32');
+      pass.drawIndexed(p.n, p[count]);
+    }
+  };
+  pass.setPipeline(R.pObject.sh);
+  parts(R.protos, 'near', 'nNear');
+  parts(R.dyn, 'ib2', 'count');
+  if (R.realm.grove) {
+    drawGrove(R, pass, 'sh', 'near', 'nNear');
+  }
+  pass.end();
+}
+
+// 껍질을 모두 그린 뒤 잎과 꽃을 그린다. 가까운 등급부터 그려 먼 것을 가린다.
+function drawGrove(R, pass, kind, inst, count) {
+  const { grove } = R.realm;
+  pass.setBindGroup(1, grove.bg);
+  for (const leaf of [false, true]) {
+    pass.setPipeline((leaf ? grove : grove.wood)[kind]);
+    for (let lod = 0; lod < 3; lod++) for (const p of R.protos) {
+      const n = leaf ? p.n - p.nWood : p.nWood;
+      if (p.lod !== lod || !p[count] || n <= 0) continue;
+      pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p[inst]); pass.setIndexBuffer(p.ib, 'uint32');
+      pass.drawIndexed(n, p[count], leaf ? p.nWood : 0);
+    }
+  }
+}
+
 // cam: {x,y,z, tx,ty,tz, fov}, sun: [x,y,z,intensity], player: [x,y,z,speed]
 export function drawFrame(R, cam, sun, player, time, exposure) {
   const w = R.w, h = R.h;
@@ -140,6 +215,12 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   const cz = lview[2] * SH_CX + lview[10] * SH_CZ + lview[14];
   ortho(lproj, cx - SH_HALF, cx + SH_HALF, cy - SH_HALF, cy + SH_HALF, -cz - 300, -cz + 300);
   mul(lvp, lproj, lview);
+  fitNear(R, cam, player);
+  if (nearOn) {
+    ortho(lproj, nearCx - NEAR_X, nearCx + NEAR_X, nearCy - NEAR_Y, nearCy + NEAR_Y, -cz - NEAR_DEPTH / 2, -cz + NEAR_DEPTH / 2);
+    mul(nvp, lproj, lview);
+  }
+  if (!FU) { FU = new Float32Array(FRAME); NU = new Float32Array(FRAME); }
 
   FU.set(vp, 0); FU.set(ivp, 16); FU.set(lvp, 32);
   FU[48] = cam.x; FU[49] = cam.y; FU[50] = cam.z; FU[51] = time;
@@ -147,24 +228,29 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   FU[56] = w; FU[57] = h; FU[58] = 1 / w; FU[59] = 1 / h;
   FU[60] = px; FU[61] = py; FU[62] = pz; FU[63] = player[3];
   FU[64] = exposure; FU[65] = 1 / SHADOW; FU[66] = R.quality; FU[67] = 0;
+  FU.set(nvp, 68);
+  FU[84] = 0.5 / NEAR_X; FU[85] = 0.5 / NEAR_Y; FU[86] = R.quality > 0.95 ? 1 : 0; FU[87] = nearOn ? 1 : 0;
   device.queue.writeBuffer(R.frameU, 0, FU);
+  if (nearOn) { NU.set(FU); NU.set(nvp, 32); device.queue.writeBuffer(R.nearU, 0, NU); }
 
   // 컬링
   extractPlanes(vp);
   let tris = 0;
   for (let pi = 0; pi < R.protos.length; pi++) { const p = R.protos[pi];
-    const s = p.src; let nm = 0, ns = 0;
+    const s = p.src; let nm = 0, ns = 0, nn = 0;
     for (let k = 0; k < s.length; k += 8) {
       const x = s[k], y = s[k + 1], z = s[k + 2], sc = Math.max(s[k + 4], s[k + 5], s[k + 6]), r = p.rad * sc;
       const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, d2 = dx * dx + dy * dy + dz * dz;
       const far = 45 + r * 70 * R.quality;
       if ((p.lod === undefined || p.lod === cherryLod(d2, R.quality)) && d2 < far * far && inFrustum(x, y, z, r)) { for (let j = 0; j < 8; j++) p.mainArr[nm * 8 + j] = s[k + j]; nm++; }
+      if (nearOn && p.near && castsNear(x, y, z, r)) { for (let j = 0; j < 8; j++) p.nearArr[nn * 8 + j] = s[k + j]; nn++; }
       if (R.shadowDirty && p.shadow) { for (let j = 0; j < 8; j++) p.shArr[ns * 8 + j] = s[k + j]; ns++; }
     }
     p.nMain = nm; tris += nm * p.n / 3;
     if (nm) device.queue.writeBuffer(p.main, 0, p.mainArr, 0, nm * 8);
     if (ns) device.queue.writeBuffer(p.sh, 0, p.shArr, 0, ns * 8);
     if (R.shadowDirty) p.nSh = ns;
+    p.nNear = nn; if (nn) device.queue.writeBuffer(p.near, 0, p.nearArr, 0, nn * 8);
   }
   for (let di = 0; di < R.dyn.length; di++) { const d = R.dyn[di]; if (d.count) device.queue.writeBuffer(d.ib2, 0, d.arr, 0, d.count * 8); }
   R.stats.tris = tris;
@@ -187,23 +273,20 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
     pass.drawIndexed(p.n, p.nSh);
   }
   if (R.realm.grove) {
-    pass.setPipeline(R.realm.grove.sh);
-    pass.setBindGroup(1,R.realm.grove.bg);
-    for (const p of R.protos) {
-      if (p.lod === undefined || !p.nSh) continue;
-      pass.setVertexBuffer(0,p.vb); pass.setVertexBuffer(1,p.sh); pass.setIndexBuffer(p.ib,'uint32');
-      pass.drawIndexed(p.n,p.nSh);
-    }
+    drawGrove(R, pass, 'sh', 'sh', 'nSh');
   }
   pass.end();
   }
+  if (nearOn) drawNear(R, enc, ts);
 
   // ── 장면 ──
   // 물 셰이더의 정점은 평면 그대로다. 파문은 픽셀 색만 바꾸므로
   // 사각형 전체가 한 시야 평면 바깥일 때만 굴절 패스를 생략한다.
   const waterVisible = R.water && pondInView(R.realm.W);
   const sceneDesc = waterVisible ? R.mainDesc : R.directDesc;
-  sceneDesc.timestampWrites = ts ? R.tsBegin : undefined;
+  const useAO = R.quality > 0.95 && !R.noContact;
+  R.directDesc.depthStencilAttachment.depthStoreOp = R.waterDesc.depthStencilAttachment.depthStoreOp = useAO ? 'store' : 'discard';
+  sceneDesc.timestampWrites = ts && !nearOn ? R.tsBegin : undefined;
   pass = enc.beginRenderPass(sceneDesc);
   pass.setBindGroup(0, R.frameBG);
   pass.setPipeline(R.pTerrain.main);
@@ -216,13 +299,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
     pass.drawIndexed(p.n, p.nMain);
   }
   if (R.realm.grove) {
-    pass.setPipeline(R.realm.grove.main);
-    pass.setBindGroup(1,R.realm.grove.bg);
-    for (const p of R.protos) {
-      if (p.lod === undefined || !p.nMain) continue;
-      pass.setVertexBuffer(0,p.vb); pass.setVertexBuffer(1,p.main); pass.setIndexBuffer(p.ib,'uint32');
-      pass.drawIndexed(p.n,p.nMain);
-    }
+    drawGrove(R, pass, 'main', 'main', 'nMain');
   }
   pass.setPipeline(R.pObject.main);
   for (let di = 0; di < R.dyn.length; di++) { const d = R.dyn[di]; if (!d.count) continue;
@@ -245,6 +322,13 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   if (R.pFX) drawFX(R, pass);
   pass.end();
 
+  // ── 접촉 음영 ──
+  if (useAO) {
+    AU[0] = 1 / proj[0]; AU[1] = 1 / proj[5]; AU[2] = proj[14]; AU[3] = R.realm.W.INDOORS ? 0.45 : 0.7; AU[4] = w; AU[5] = h;
+    device.queue.writeBuffer(R.aoU, 0, AU);
+    pass = enc.beginRenderPass(R.aoDesc);
+    pass.setPipeline(R.pAO); pass.setBindGroup(0, R.aoBG); pass.draw(3); pass.end();
+  }
   // ── 블룸 ──
   for (let k = 0; k < R.postPasses.length; k++) { const pp = R.postPasses[k];
     // 끝 타임스탬프는 마지막 블룸 패스에 (캔버스 대기 시간 제외)
@@ -257,7 +341,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   if (R.tone.data[2] !== exposure || R.tone.data[3] !== pm) { R.tone.data[2] = exposure; R.tone.data[3] = pm; device.queue.writeBuffer(R.tone.u, 0, R.tone.data); }
   R.tone.desc.colorAttachments[0].view = ctx.getCurrentTexture().createView();
   pass = enc.beginRenderPass(R.tone.desc);
-  pass.setPipeline(R.tone.pipe); pass.setBindGroup(0, R.tone.bg); pass.draw(3); pass.end();
+  pass.setPipeline(R.tone.pipe); pass.setBindGroup(0, useAO ? R.tone.withAO : R.tone.bg); pass.draw(3); pass.end();
   if (ts) R.resolveTiming(enc);
   device.queue.submit([enc.finish()]);
   if (ts) R.readTiming();

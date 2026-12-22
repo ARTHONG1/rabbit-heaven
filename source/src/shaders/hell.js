@@ -198,8 +198,12 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   let blue = vec3f(.046,.125,.31)*(1.-smoothstep(3.,8.4,radius));
   basaltGlow = lamp + blue + embers + vec3f(2.8,.393,.021)*lava + m.z*pool;
   let chips = vec2f(grain,(vnoise(uv*6.4+4.2)-.5)*close);
-  let bump = chips*(.47+.36*face)+vec2f(.45,-.27)*seam*close;
-  *nOut = normalize(n+vec3f(bump.x,0.,bump.y));
+  // 현무암 알갱이와 절리의 실제 높낮이. 용암이 비치는 틈은 안쪽으로 패인다.
+  let coarse = .017*(grit-.5)*close+.02*chips.y;
+  let sand = .0022*(flecks-.5)*(1.-smoothstep(.006,.02,px));
+  let rise = (coarse+sand)*(1.+.5*face)-.022*seam*close+.10*mottling;
+  *nOut = bump(n, wp, rise, 1.-smoothstep(.1,.4,px));
+  col *= 1.05; // 요철이 가린 만큼의 밝기 보정
   *roughOut = mix(.83,.35,smoothstep(.71,.94,dust)*.74+.22*m.y);
   return col;
 }

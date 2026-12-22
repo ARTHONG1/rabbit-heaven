@@ -1,21 +1,24 @@
 // 렌더러: 자원 생성과 파이프라인
-import { device, format, buf, ubuf, shader, MESH_LAYOUT, INST_LAYOUT, uploadMesh } from './gpu.js';
+import { device, format, buf, ubuf, shader, MESH_LAYOUT, INST_LAYOUT, uploadMesh, FRAME } from './gpu.js';
 import { lanternField } from './lantern-field.js';
 import { TERRAIN } from './shaders/terrain.js';
 import { blossomAtlas } from './blossom-atlas.js';
-import { cherryLevels, contactField } from './cherry.js';
+import { flora, contactField } from './cherry.js';
 import { OBJECT, CHERRY } from './shaders/object.js';
 import { SKY, GRASS } from './shaders/sky-grass.js';
 import { WATER, POST } from './shaders/water-post.js';
+import { AO } from './shaders/ao.js';
 
-export const HDR = 'rgba16float', DEPTH = 'depth32float', SAMPLES = 4, SHADOW = matchMedia('(pointer:coarse)').matches ? 2048 : 4096;
+export const HDR = 'rgba16float', DEPTH = 'depth32float', SAMPLES = 4, SHADOW = matchMedia('(pointer:coarse)').matches ? 2048 : 4096, NEAR = SHADOW / 2;
 const { GPUBufferUsage: U, GPUTextureUsage: T } = globalThis;
 
 // 두 세계가 함께 쓰는 자원 (그림자 텍스처, 프레임 유니폼, 레이아웃, 후처리)
 export function createRenderer(quality) {
   const R = { quality, quality0: quality, shadowDirty: true, realms: {} };
-  R.frameU = ubuf(272);
+  R.frameU = ubuf(FRAME * 4); R.nearU = ubuf(FRAME * 4);
   R.shadowTex = device.createTexture({ size: [SHADOW, SHADOW], format: DEPTH, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
+  // 플레이어 둘레만 촘촘히, 매 프레임 다시 그리는 그림자 (움직이는 토끼와 흔들리는 가지 포함)
+  R.nearTex = device.createTexture({ size: [NEAR, NEAR], format: DEPTH, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
   R.cmpSmp = device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
   R.linSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
 
@@ -24,11 +27,15 @@ export function createRenderer(quality) {
     { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} },
     { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
     { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+    { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
   ] });
   // 그림자 패스용: 그림자 텍스처를 묶을 수 없으므로 더미 깊이 텍스처
   const dummy = device.createTexture({ size: [1, 1], format: DEPTH, usage: T.TEXTURE_BINDING });
-  R.frameBG = device.createBindGroup({ layout: frameBGL, entries: [{ binding: 0, resource: { buffer: R.frameU } }, { binding: 1, resource: R.shadowTex.createView() }, { binding: 2, resource: R.cmpSmp }] });
-  R.frameBGsh = device.createBindGroup({ layout: frameBGL, entries: [{ binding: 0, resource: { buffer: R.frameU } }, { binding: 1, resource: dummy.createView() }, { binding: 2, resource: R.cmpSmp }] });
+  R.bindFrame = (buffer, map = R.shadowTex, near = R.nearTex) => device.createBindGroup({ layout: frameBGL, entries: [
+    { binding: 0, resource: { buffer } }, { binding: 1, resource: map.createView() }, { binding: 2, resource: R.cmpSmp }, { binding: 3, resource: near.createView() }] });
+  R.frameBG = R.bindFrame(R.frameU);
+  R.frameBGsh = R.bindFrame(R.frameU, dummy, dummy);
+  R.nearBG = R.bindFrame(R.nearU, dummy, dummy);
 
   const texBGL = (entries) => device.createBindGroupLayout({ entries });
   const ft = (b) => ({ binding: b, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } });
@@ -47,7 +54,7 @@ export function createRenderer(quality) {
     const mod = shader(code, label), p = { main: null, sh: null };
     const main = device.createRenderPipelineAsync({
       label, layout, vertex: { module: mod, entryPoint: 'vs', buffers },
-      fragment: { module: mod, entryPoint: 'fs', targets: opts.targets || tgt },
+      fragment: { module: mod, entryPoint: opts.fs || 'fs', targets: opts.targets || tgt },
       primitive: { topology: opts.topo || 'triangle-list', cullMode: opts.cull || 'none', stripIndexFormat: undefined },
       depthStencil: opts.ds || dsMain, multisample: ms,
     });
@@ -67,27 +74,53 @@ export function createRenderer(quality) {
 
   // 후처리
   const postBGL = texBGL([{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-    { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: {} }]);
+    { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: {} },
+    { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }]);
+  // 접촉 음영: 다중 샘플 깊이를 절반 해상도로 읽는다
+  R.aoBGL = texBGL([{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled: true } },
+    { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: {} }]);
+  R.aoU = ubuf(32);
+  R.noAO = device.createTexture({ size: [1, 1], format: 'rg16float', usage: T.TEXTURE_BINDING | T.COPY_DST });
+  device.queue.writeTexture({ texture: R.noAO }, new Uint16Array([0x3c00, 0]), { bytesPerRow: 4 }, [1, 1]);
+  const am = shader(AO, 'ao');
+  const aoPipe = device.createRenderPipelineAsync({ label: 'ao', layout: lay(R.aoBGL), vertex: { module: am, entryPoint: 'vs' },
+    fragment: { module: am, entryPoint: 'fs', targets: [{ format: 'rg16float' }] }, primitive: { topology: 'triangle-list' } });
   const pm = shader(POST, 'post');
   const pp = (entry, fmt, blend) => device.createRenderPipelineAsync({ layout: lay(postBGL), vertex: { module: pm, entryPoint: 'vs' },
     fragment: { module: pm, entryPoint: entry, targets: [{ format: fmt, blend }] }, primitive: { topology: 'triangle-list' } });
   const add = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
-  R.ready = Promise.all([pp('down', HDR), pp('up', HDR, add), pp('tonemap', format)]).then(([d, u, t]) => { R.pDown = d; R.pUp = u; R.pTone = t; });
+  R.ready = Promise.all([pp('down', HDR), pp('up', HDR, add), pp('tonemap', format), aoPipe]).then(([d, u, t, a]) => { R.pDown = d; R.pUp = u; R.pTone = t; R.pAO = a; });
   R.ready.catch(() => {});
   R.postBGL = postBGL;
   return R;
 }
 
+// 색인을 껍질, 잎 순서로 모으고 껍질 색인 수를 돌려준다.
+function woodFirst(mesh) {
+  const wood = [], leaf = [], { v, i } = mesh;
+  for (let t = 0; t < i.length; t += 3) (v[i[t] * 10 + 9] === 28 ? leaf : wood).push(i[t], i[t + 1], i[t + 2]);
+  mesh.i = wood.concat(leaf);
+  return wood.length;
+}
+
 // Generated once per heaven realm. Downsample with premultiplied alpha before reading back
 // straight RGBA, so transparent borders don't darken the pink petals at a distance.
 function createGrove(R, common) {
-  let image = blossomAtlas();
+  let image = blossomAtlas(), covered = 0;
+  const coverage = (data, gain) => { let n=0; for (let k=3;k<data.length;k+=4) n+=data[k]*gain>102; return n/(data.length/4); };
   const mipLevelCount = 1 + Math.log2(image.width);
   const texture = device.createTexture({ size:[image.width,image.height], mipLevelCount,
     format:'rgba8unorm', usage:T.TEXTURE_BINDING | T.COPY_DST });
   for (let mipLevel=0; mipLevel<mipLevelCount; mipLevel++) {
     const w=image.width;
     const data=image.getContext('2d').getImageData(0,0,w,w).data;
+    // 멀어질수록 가는 가지와 꽃이 사라지지 않도록, 줄일 때마다 덮인 넓이를 처음 값에 맞춘다.
+    if (!mipLevel) covered=coverage(data,1);
+    else if (w>=32) {
+      let lo=1, hi=4;
+      for (let k=0;k<9;k++) { const mid=(lo+hi)/2; if (coverage(data,mid)<covered) lo=mid; else hi=mid; }
+      if (coverage(data,1)<covered) for (let k=3;k<data.length;k+=4) data[k]=Math.min(255,data[k]*hi);
+    }
     device.queue.writeTexture({texture,mipLevel},data,{bytesPerRow:w*4},[w,w]);
     if(w===1) break;
     const half=document.createElement('canvas');
@@ -99,11 +132,12 @@ function createGrove(R, common) {
     {binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{}},
     {binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{}},
   ]});
-  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear'});
+  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',maxAnisotropy:4});
   const bg=device.createBindGroup({layout,entries:[{binding:0,resource:texture.createView()},{binding:1,resource:sampler}]});
   const pipelineLayout=device.createPipelineLayout({bindGroupLayouts:[R.frameBGL,layout]});
   // 파이프라인은 나중에 채워지므로 복사하지 않고 같은 객체에 묶음만 붙인다.
   const p=R.mk(CHERRY(common),'cherry',pipelineLayout,[MESH_LAYOUT,INST_LAYOUT],{cutout:true});
+  p.wood=R.mk(CHERRY(common),'cherry-wood',pipelineLayout,[MESH_LAYOUT,INST_LAYOUT],{fs:'fsWood'});
   p.bg=bg;
   return p;
 }
@@ -140,13 +174,15 @@ export function createRealm(R, W, protos, S) {
   const used = heaven ? null : new Uint8Array(n * n);
   const ti = new Uint32Array((n - 1) * (n - 1) * 6);
   let p = 0;
-  const HG = W.HGRID, cut = W.CLOUD_Y - 3;
+  const HG = W.HGRID, cut = W.CLOUD_Y - 3, rows = new Uint32Array(n);
   for (let gz = 0; gz < n - 1; gz++) for (let gx = 0; gx < n - 1; gx++) {
+    if (!gx) rows[gz] = p; // 가까운 그림자는 필요한 행만 그린다
     const a = gz * n + gx, b = a + 1, c = a + n, d = c + 1;
     if (Math.max(HG[a], HG[b], HG[c], HG[d]) < cut) continue; // 구름 아래 칸 생략
     if (used) used[a] = used[b] = used[c] = used[d] = 1;
     ti[p++] = a; ti[p++] = c; ti[p++] = b; ti[p++] = b; ti[p++] = c; ti[p++] = d;
   }
+  rows[n - 1] = p;
   const tv = new Float32Array(n * n * 10);
   for (let gz = 0; gz < n; gz++) for (let gx = 0; gx < n; gx++) {
     if (used && !used[gz * n + gx]) continue;
@@ -185,20 +221,21 @@ export function createRealm(R, W, protos, S) {
     const P = W.POND, wx0 = P.x - P.rx * 1.4, wx1 = P.x + P.rx * 1.4, wz0 = P.z - P.rz * 1.4, wz1 = P.z + P.rz * 1.4;
     K.water = buf(new Float32Array([wx0, W.WATER_Y, wz0, wx1, W.WATER_Y, wz0, wx0, W.WATER_Y, wz1, wx1, W.WATER_Y, wz0, wx1, W.WATER_Y, wz1, wx0, W.WATER_Y, wz1]), U.VERTEX);
   }
-  K.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.subarray(0, p), U.INDEX), n: p };
+  K.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.subarray(0, p), U.INDEX), n: p, rows };
 
   // ── 인스턴스 원형 ──
   if (heaven) K.grove = createGrove(R,S.common);
-  for (const pr of heaven ? cherryLevels(protos) : protos) {
-    const g = uploadMesh(pr.mesh);
+  for (const pr of heaven ? flora(protos) : protos) {
+    const nWood = pr.lod === undefined ? 0 : woodFirst(pr.mesh), g = uploadMesh(pr.mesh);
     const cnt = pr.inst.length / 8;
     // 경계 반지름 (컬링용)
     let rad = 0; for (let k = 0; k < pr.mesh.v.length; k += 10) rad = Math.max(rad, Math.hypot(pr.mesh.v[k], pr.mesh.v[k + 1], pr.mesh.v[k + 2]));
     K.protos.push({
-      ...g, lod: pr.lod, name: pr.name, src: pr.inst, cnt, rad, shadow: pr.shadow,
+      ...g, nWood, lod: pr.lod, name: pr.name, src: pr.inst, cnt, rad, shadow: pr.shadow,
       main: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
       sh: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }),
-      mainArr: new Float32Array(pr.inst.length), shArr: new Float32Array(pr.inst.length), nMain: 0, nSh: 0,
+      mainArr: new Float32Array(pr.inst.length), shArr: new Float32Array(pr.inst.length), nMain: 0, nSh: 0, nNear: 0,
+      ...(pr.shadow && { near: device.createBuffer({ size: pr.inst.byteLength, usage: U.VERTEX | U.COPY_DST }), nearArr: new Float32Array(pr.inst.length) }),
     });
   }
 
@@ -222,7 +259,7 @@ export function createRealm(R, W, protos, S) {
 // 세계를 그리는 데 필요한 파이프라인이 모두 준비될 때까지 기다린다.
 export function realmReady(R, K) {
   if (R.gl || !K) return Promise.resolve();
-  return Promise.all([R.ready, K.pTerrain, K.pObject, K.pSky, K.pGrass, K.pWater, K.grove, K.pFX].map((p) => p && (p.ready || p)));
+  return Promise.all([R.ready, K.pTerrain, K.pObject, K.pSky, K.pGrass, K.pWater, K.grove, K.grove?.wood, K.pFX].map((p) => p && (p.ready || p)));
 }
 
 // 활성 세계 전환: 그리기 경로가 보는 포인터만 바꾼다

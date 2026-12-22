@@ -136,6 +136,7 @@ export const POST = /* wgsl */ `
 @group(0) @binding(2) var bloomTex: texture_2d<f32>;
 struct P { texel: vec2f, exposure: f32, mode: f32 };
 @group(0) @binding(3) var<uniform> U: P;
+@group(0) @binding(4) var contact: texture_2d<f32>;   // ao.js
 
 struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
@@ -181,6 +182,22 @@ fn aces(x: vec3f) -> vec3f {
   return clamp(m2 * (a / b), vec3f(0.0), vec3f(1.0));
 }
 
+// 4×4 평균. 거리가 다른 물체의 음영은 섞지 않아 윤곽 둘레에 띠가 생기지 않는다.
+fn contactAt(uv: vec2f) -> f32 {
+  let dim = vec2i(textureDimensions(contact));
+  if (dim.x < 2) { return 1.0; }
+  let p = vec2i(uv * vec2f(dim));
+  let z = textureLoad(contact, clamp(p, vec2i(0), dim - 1), 0).g;
+  if (z > 60.0) { return 1.0; }
+  var sum = 0.0; var total = 0.0;
+  for (var i = 0; i < 16; i++) {
+    let s = textureLoad(contact, clamp(p + vec2i(i % 4 - 2, i / 4 - 2), vec2i(0), dim - 1), 0).rg;
+    let w = max(0.001, 1.0 - abs(s.g - z) / (0.12 + 0.03 * z));
+    sum += s.r * w; total += w;
+  }
+  return sum / total;
+}
+
 // 세계별 색보정 + 렌즈 효과. U.mode = 세계(0 천국, 1 지옥, 2 유배지, 3 생활동) + 4×가벼움 단계
 @fragment fn tonemap(i: VO) -> @location(0) vec4f {
   let realm = U.mode - 4.0 * floor(U.mode / 4.0);
@@ -196,6 +213,8 @@ fn aces(x: vec3f) -> vec3f {
               + textureSampleLevel(src, smp, i.uv + vec2f(0.0, t.y), 0.0).rgb + textureSampleLevel(src, smp, i.uv - vec2f(0.0, t.y), 0.0).rgb) * 0.25;
     c = max(c + (c - blur) * 0.35, vec3f(0.0));
   }
+  // 햇빛을 바로 받아 밝은 면은 덜, 하늘빛만 받는 그늘은 온전히 어둡게 한다.
+  c *= mix(contactAt(i.uv), 1.0, 0.6 * smoothstep(0.3, 1.5, dot(c, vec3f(0.2126, 0.7152, 0.0722))));
   let b = textureSampleLevel(bloomTex, smp, i.uv, 0.0).rgb;
   // 원본 장면의 밝기 배율은 유지하고, 화면 중심으로 끌어 늘리지 않은 국소 블룸만 더한다.
   var base = 0.90;

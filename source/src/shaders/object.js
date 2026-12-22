@@ -110,28 +110,39 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   var n = normalize(i.n);
   if (!ff && i.mat != 6u && i.mat < 14u) { n = -n; }
   if (REALM == 2.0 && i.mat >= 30u && i.mat <= 35u) {
-    return vec4f(exileLight(i32(i.mat),i.c,i.wp,n,F.player.xyz,F.cam.w,pixel),1.0);
+    var hall = exileLight(i32(i.mat),i.c,i.wp,n,F.player.xyz,F.cam.w,pixel);
+    if (F.misc.z > .7 && (i.mat <= 31u || i.mat == 35u)) {
+      // 석실의 사암: 얼룩과 줄눈을 높낮이로 읽어 가운데 천장 쪽 빛에 비춘다.
+      let height = .012*dot(hall,vec3f(1.0))/max(dot(i.c,vec3f(1.0)),.02);
+      let carved = bump(n,i.wp,height,1.0-smoothstep(.02,.09,pixel));
+      hall *= clamp(1.0+.7*dot(carved-n,normalize(vec3f(0.0,8.0,30.0)-i.wp)),.6,1.35);
+    }
+    return vec4f(hall,1.0);
   }
   var alb = i.c;
   var rough = 0.85;
   var sss = 0.0;
   var emit = vec3f(0.0);
   var ao = 1.0;
+  var relief = 0.0; // 표면 높낮이(m)
   let lp = i.lp;
   let tint = 0.88 + 0.24 * fract(i.seed * 7.31);
   switch (i.mat) {
     case 1u: { // 나무: 결
       let g = sin(lp.y * 3.0 + vnoise(lp.xz * 6.0 + lp.y) * 6.0) * 0.5 + 0.5;
       alb *= (0.75 + 0.35 * g) * tint; rough = 0.7;
+      relief = .004*g;
       if (REALM == 1.0) {
         let charred = vnoise(lp.xz*vec2f(1.8,34.)+.59*g);
         alb *= vec3f(1.5,1.41,1.48)*(.72+.55*charred);
         emit = vec3f(.095,.027,.008)*(.4+g)*(1.-n.y);
+        relief += .009*charred*(1.0-smoothstep(.008,.04,pixel));
       }
       if (REALM == 0.0 && pixel < .065) {
         let uv = vec2f(lp.x+lp.z,lp.y+.32*lp.z);
         let streak = vnoise(uv*vec2f(5.0,84.0)+g*2.0);
         alb *= 1.0 + (.28*streak-.18)*(1.0-smoothstep(.012,.065,pixel));
+        relief += .0024*streak*(1.0-smoothstep(.004,.016,pixel));
       }
     }
     case 2u: { // 돌: 얼룩, 이끼
@@ -140,16 +151,21 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       let moss = smoothstep(0.5, 0.9, n.y + 0.4 * fbm2(i.wp.xz * 1.7, 3));
       alb = mix(alb, vec3f(0.98, 0.86, 0.62), moss * 0.25); // 금빛 먼지
       rough = 0.45;
+      relief = .022*st;
       if (REALM == 1.0) {
         let fluting = vnoise(lp.xz*9.3 + lp.y*.23 + .34*st);
         alb = mix(i.c.rgb*(.53+.91*fluting),vec3f(.43,.37,.385)*(.61+.74*st),moss*.82)*tint;
         rough = .76;
+        relief = .05*st + .016*fluting*(1.0-smoothstep(.03,.12,pixel));
       }
       if (REALM == 0.0 && pixel < .08) {
         let split = i.wp.xz + vec2f(.42,1.3)*i.wp.y;
         let vein = 1.0-smoothstep(.01,.051,abs(vnoise(split*2.3+st*.6)-.41));
         let fleck = vnoise(split*56.0)-.5;
         alb *= 1.0+(.29*fleck-.16*vein)*(1.0-smoothstep(.012,.08,pixel));
+        relief += (.0022*fleck-.003*vein)*(1.0-smoothstep(.005,.02,pixel));
+        // 결이 드러난 자리는 덜 반들거린다.
+        rough += (.16*vein+.12*st)*(1.0-smoothstep(.02,.08,pixel));
       }
       if (REALM == 2.0) { // 유배지 콘크리트: 거푸집 줄, 볼트 구멍, 빗물 자국, 밑동 때, 관공서 투톤 페인트
         let wy = i.wp.y;
@@ -164,6 +180,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
         base = mix(base, vec3f(0.62, 0.55, 0.2), smoothstep(0.06, 0.0, abs(wy - 3.25)) * (1.0 - abs(n.y)));
         alb = i.c / 0.45 * base * (1.0 - 0.35 * board - 0.6 * tie) * (1.0 - 0.45 * streak) * (1.0 - 0.4 * grime);
         rough = 0.9 - 0.4 * grime;
+        relief = .03*st - (.012*board + .018*tie)*(1.0-smoothstep(.015,.06,pixel));
       }
     }
     case 3u: { // 잎
@@ -174,6 +191,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     case 4u: { // 기와: 골
       let rib = 0.75 + 0.25 * abs(sin(atan2(lp.z, lp.x) * 40.0));
       alb *= rib * tint; rough = 0.45;
+      relief = .11*rib*(1.0-smoothstep(.03,.12,pixel));
     }
     case 5u: { // 등불
       emit = i.c * 8.0 * (0.9 + 0.1 * sin(F.cam.w * 2.0 + i.seed * 6.0)); alb = i.c * 0.2;
@@ -193,6 +211,9 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
         emit = vec3f(.12,.026,.012)*edge*max(0.0,-dot(normalize(view),F.sun.xyz));
       }
       alb *= i.c.r * (1.0+grain);
+      // 털 뭉치의 결을 따라 빛이 갈라지고, 안쪽 골에는 하늘빛이 덜 든다.
+      relief = .013*grain;
+      ao = 1.0 + 1.5*min(grain,0.0);
       // 천국도의 직사광에서 흰 털이 블룸에 날아가지 않도록 입사각에 따라 노출을 낮춘다.
       if (REALM < .5) { alb *= .86/(1.0 + 1.25*max(0.0,dot(n,F.sun.xyz))); }
       rough = .98; sss = .19 + .17*edge;
@@ -227,6 +248,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
         let rust = smoothstep(0.55, 0.75, rn + smoothstep(3.0, 0.0, i.wp.y - 2.0) * 0.2);
         alb = mix(alb, vec3f(0.3, 0.14, 0.07) * (0.7 + 0.6 * vnoise(i.wp.xz * 20.0 + i.wp.y * 9.0)), rust);
         rough = mix(0.45, 0.95, rust);
+        relief = .004*rust + .012*rn;
       }
     }
     case 8u: { // 꽃잎
@@ -234,13 +256,17 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     }
     case 9u: { // 나무껍질
       let bark = vnoise(vec2f(atan2(lp.z, lp.x) * 6.0, lp.y * 1.2));
-      alb *= (0.6 + 0.5 * bark) * tint; rough = 0.9;
+      let furrow = vnoise(vec2f(atan2(lp.z, lp.x) * 17.0 + bark * 2.0, lp.y * 4.6)) - .5;
+      let near = 1.0-smoothstep(.012,.05,pixel);
+      alb *= (0.6 + 0.5 * bark + .3 * furrow * near) * tint; rough = 0.9;
+      relief = .016*bark + .009*furrow*near;
     }
     case 10u: { // 목도리: 접속자마다 다른 색
       let h = f32((u32(round(i.seed)) >> 3u) & 7u) / 8.0 + 0.02;
       alb = clamp(abs(fract(h + vec3f(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0)) * 0.75 + 0.08;
       let stitch = sin(atan2(lp.x,lp.z-.25)*116.0 + sin(lp.y*291.0));
       alb *= i.c.r*(.94+.09*stitch); rough = .92; sss = .14;
+      relief = .0008*stitch*(1.0-smoothstep(.002,.006,pixel));
     }
     case 11u: { // 흑요석: 매끈한 검은 유리
       rough = 0.12; alb *= tint;
@@ -279,11 +305,17 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     case 21u, 22u, 23u, 24u, 25u, 26u, 27u: {
       let v = normalize(F.cam.xyz-i.wp);
       let paint = lodgeSurface(i32(i.mat),alb,i.wp,n,v,pixel);
+      // 호두나무 결, 벨벳 올, 석재 표면을 색의 짙고 옅음에서 높낮이로 옮긴다.
+      let tone = dot(paint.rgb,vec3f(1.0))/max(dot(alb,vec3f(1.0)),.02);
+      if (i.mat == 21u) { relief = .0035*tone; }
+      if (i.mat == 23u) { relief = .0045*tone; }
       alb = paint.rgb; rough = 1.0-paint.a;
       if (i.mat == 25u) { emit = alb; alb = vec3f(0.0); rough = 1.0; }
     }
     default: { alb *= tint; }
   }
+  // 가벼움 단계에서는 생략한다.
+  if (F.misc.z > .7) { n = bump(n, i.wp, relief, 1.0-smoothstep(.06,.2,pixel)); }
   // 0승은 털과 목도리의 조명 반사·테두리광도 끈다. 눈은 별도 재질이다.
   let matte = i.glow == 0.0 && (i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 16u));
   if (matte) { rough = 1.0; }
@@ -335,6 +367,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
 `;
 
 // Independent tree pipeline: no rabbit, building or indoor material work in the layered sprays.
+// 재질 28은 잔가지 카드(c = uv, 안쪽 그늘), 29는 벚나무 껍질, 30은 침엽수 껍질(c = 둘레, 길이 m, 무늬 칸 수).
 export const CHERRY = common => common + /* wgsl */ `
 @group(1) @binding(0) var flowers: texture_2d<f32>;
 @group(1) @binding(1) var flowerSampler: sampler;
@@ -345,19 +378,28 @@ struct Twig {
   @location(2) c: vec3f,
   @location(3) @interpolate(flat) mat: u32,
   @location(4) lp: vec3f,
+  @location(5) @interpolate(flat) seed: f32,
 };
 fn turn(p: vec3f, a: f32) -> vec3f {
   return vec3f(p.x*cos(a)+p.z*sin(a),p.y,p.z*cos(a)-p.x*sin(a));
 }
+// 줄기는 천천히 휘고, 가지가 따라 흔들리고, 잔가지 끝이 가장 빨리 떨린다.
+fn sway(wp: vec3f, h: f32, tip: f32) -> vec3f {
+  let t = F.cam.w; let q = wp.x*.11+wp.z*.07;
+  let gust = .55+.45*sin(t*.37+q*.6);
+  let trunk = sin(t*.9+q)*.0011*h*h;
+  let limb = sin(t*1.7+wp.x*.6+wp.y*.5+wp.z*.43)*.0042*h;
+  let leaf = (sin(t*3.7+wp.x*2.3+wp.y*1.7)+.5*sin(t*6.1+wp.z*3.9))*.02*tip;
+  return vec3f(.86,.0,.51)*(trunk+limb)*gust+vec3f(.6,.55,-.58)*leaf*gust;
+}
+fn plant(p: vec3f, c: vec3f, m: f32, pr: vec4f, ss: vec4f) -> vec3f {
+  let wp = turn(p*ss.xyz,pr.w)+pr.xyz;
+  return wp+sway(wp,max(p.y,0.0)*ss.y,select(0.0,1.0-fract(c.y*4.0),m == 28.0));
+}
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec3f, @location(3) m: f32,
               @location(4) pr: vec4f, @location(5) ss: vec4f) -> Twig {
-  var wp = turn(p*ss.xyz,pr.w) + pr.xyz;
-  if (m == 28.0) {
-    let tip = 1.0 - fract(c.y*2.0);
-    let breeze = sin(F.cam.w*1.3+wp.x*.52+wp.z*.29)+.35*sin(F.cam.w*2.4+wp.z*1.23);
-    wp += vec3f(.034,.009,.019)*breeze*tip*ss.y;
-  }
-  return Twig(F.vp*vec4f(wp,1.0),wp,turn(n/ss.xyz,pr.w),c,u32(m),p);
+  let wp = plant(p,c,m,pr,ss);
+  return Twig(F.vp*vec4f(wp,1.0),wp,turn(n/ss.xyz,pr.w),c,u32(m),p,ss.w);
 }
 struct Silhouette {
   @builtin(position) pos: vec4f,
@@ -366,44 +408,93 @@ struct Silhouette {
 };
 @vertex fn vsShadow(@location(0) p: vec3f, @location(2) c: vec3f, @location(3) m: f32,
                     @location(4) pr: vec4f, @location(5) ss: vec4f) -> Silhouette {
-  let wp = turn(p*ss.xyz,pr.w)+pr.xyz;
-  return Silhouette(F.lvp*vec4f(wp,1.0),c.xy,u32(m));
+  return Silhouette(F.lvp*vec4f(plant(p,c,m,pr,ss),1.0),c.xy,u32(m));
 }
 @fragment fn fsShadow(i: Silhouette) {
-  if (i.mat == 28u && textureSampleLevel(flowers,flowerSampler,i.uv,4.0).a < .44) { discard; }
+  if (i.mat == 28u && textureSampleLevel(flowers,flowerSampler,i.uv,3.0).a < .42) { discard; }
 }
-@fragment fn fs(i: Twig, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
-  let dx = dpdx(i.c.xy); let dy = dpdy(i.c.xy);
+// 둘레 방향으로 이음매 없이 되풀이되는 잡음
+fn ring(p: vec2f, period: f32) -> f32 {
+  let i = floor(p); let f = fract(p); let u = f*f*(3.0-2.0*f);
+  let x0 = i.x-period*floor(i.x/period); let x1 = i.x+1.0-period*floor((i.x+1.0)/period);
+  return mix(mix(hash12(vec2f(x0,i.y)),hash12(vec2f(x1,i.y)),u.x),
+             mix(hash12(vec2f(x0,i.y+1.0)),hash12(vec2f(x1,i.y+1.0)),u.x),u.y);
+}
+struct Lit { @location(0) c: vec4f, @builtin(sample_mask) mask: u32 };
+@fragment fn fs(i: Twig) -> Lit {
+  let f = textureSampleGrad(flowers,flowerSampler,i.c.xy,dpdx(i.c.xy)*.75,dpdy(i.c.xy)*.75);
+  let edge = max(fwidth(f.a),.02);
+  let face = normalize(cross(dpdx(i.wp),dpdy(i.wp))+vec3f(0.0,1e-9,0.0));
+  let sd = normalize(F.sun.xyz);
+  let toEye = F.cam.xyz-i.wp; let dist = length(toEye); let v = toEye/dist;
+  var n = normalize(i.n);
+  // 잎 가장자리를 화소 네 조각으로 나눠 덮어, 톱니와 반짝임 없이 얇은 윤곽을 남긴다.
+  let cover = clamp((f.a-.4)/edge+.5,0.0,1.0)*smoothstep(.6,1.5,dist);
+  let k = u32(round(cover*4.0));
+  if (k == 0u) { discard; }
+  let bits = array<u32,5>(0u,1u,9u,11u,15u);
+  let green = i.c.y > .75 || (i.c.y > .5 && i.c.x > .5);
+  n = normalize(n+face*select(-.42,.42,dot(face,n) > 0.0));
+  let ndl = dot(n,sd);
+  let shadow = petalShadow(i.wp);
+  let deep = clamp(i.c.z,0.0,1.1);
+  // 해를 마주 볼 때 얇은 꽃잎과 잎을 뚫고 나오는 빛
+  let glow = pow(max(dot(-v,sd),0.0),4.0);
+  var base = mix(f.rgb*f.rgb,f.rgb,select(.55,.05,green));
+  let own = fract(i.seed*7.31);
+  if (green) { base *= mix(vec3f(.82,.96,1.12),vec3f(1.22,1.04,.78),own); }
+  else { base *= mix(vec3f(1.0,.92,.95),vec3f(1.02,1.0,.99),own); }
+  let direct = (clamp((ndl+.3)/1.3,0.0,1.0)*.95+(.16+.95*glow)*max(.25,-ndl+.35))*shadow*(.42+.58*deep);
+  let through = select(vec3f(1.05,.88,.92),vec3f(1.1,1.15,.55),green);
+  let up = .5+.5*n.y;
+  let sky = mix(vec3f(.34,.30,.27),vec3f(.68,.74,.90),up)*select(vec3f(1.10,1.0,.97),vec3f(.92,1.0,.86),green)*(.14+.86*deep*deep);
+  // 서로 비추는 꽃잎은 그늘에서도 분홍빛을 머금는다.
+  let bounce = select(vec3f(.31,.24,.235),vec3f(.05,.085,.02),green)*(.4+.6*deep);
+  var c = base*(sky+bounce+SUNC*F.sun.w*.92*direct*mix(vec3f(1.0),through,glow));
+  let h = normalize(sd+v);
+  c += SUNC*F.sun.w*pow(max(dot(n,h),0.0),22.0)*.035*shadow*deep*select(.35,1.0,green);
+  return Lit(vec4f(applyFog(c,i.wp),1.0),bits[k]);
+}
+// 껍질은 구멍이 없어 따로 그린다. 먼저 깊이를 채우면 뒤에 가려진 꽃잎을 계산하지 않는다.
+@fragment fn fsWood(i: Twig) -> @location(0) vec4f {
   let pixel = length(fwidth(i.wp));
   var n = normalize(i.n);
-  let sd = normalize(F.sun.xyz);
-  if (i.mat == 28u) {
-    let f = textureSampleGrad(flowers,flowerSampler,i.c.xy,dx,dy);
-    let dist = distance(i.wp,F.cam.xyz);
-    if (f.a < .42-.19*smoothstep(12.0,84.0,dist) || dist < .61) { discard; }
-    if (!ff) { n = -n; }
-    let l = dot(sd,n);
-    let proj = F.lvp*vec4f(i.wp+sd*.12,1.0);
-    let shadow = textureSampleCompareLevel(shadowMap,shadowSmp,proj.xy*vec2f(.5,-.5)+.5,proj.z-.0006);
-    let trans = pow(max(dot(normalize(i.wp-F.cam.xyz),sd),0.0),5.0);
-    let sun = (.28 + .77*abs(l) + .45*trans)*shadow;
-    // Pink bounce from nearby petals keeps shadowed flowers luminous under the game tone curve.
-    let sky = vec3f(.91,.78,.83)+vec3f(.085,.11,.145)*n.y;
-    let pigment = mix(f.rgb*f.rgb,f.rgb,.36);
-    let base = (pigment*vec3f(.99,.91,.92)+vec3f(.05,.09,.066)*f.r)*i.c.z;
-    return vec4f(applyFog(base*(sky+SUNC*sun*F.sun.w*.68),i.wp),1.0);
+  let cells = max(3.0,round(i.c.z)); let x = i.c.x*cells; let y = i.c.y;
+  let near = 1.0-smoothstep(.006,.03,pixel);
+  let old = smoothstep(4.0,9.0,cells);
+  var bark: vec3f; var height: f32; var ao: f32;
+  let broad = ring(vec2f(x,y*2.3),cells);
+  let fine = ring(vec2f(x*7.0,y*62.0),cells*7.0)-.5;
+  if (i.mat == 29u) {
+    // 벚나무: 매끈한 적갈색 바탕에 가로로 터진 껍질눈, 밑동은 세로로 갈라진다
+    let row = ring(vec2f(x*1.5+broad,y*46.0),cells*1.5);
+    let lent = smoothstep(.62,.80,row)*smoothstep(.34,.6,ring(vec2f(x*2.0,y*7.0),cells*2.0));
+    let split = abs(ring(vec2f(x*1.5+1.4*broad,y*2.1),cells*1.5)-.5)*2.0;
+    let crack = (1.0-smoothstep(.02,.24,split))*old*(1.0-smoothstep(1.2,3.4,i.lp.y));
+    let peel = smoothstep(.45,.5,fract(y*3.1+broad*1.6))*.5;
+    bark = mix(vec3f(.075,.043,.040),vec3f(.185,.128,.118),broad*.75+peel*.4+fine*.4*near);
+    bark = mix(bark,vec3f(.33,.235,.18),lent*.62*near);
+    bark *= 1.0-.8*crack;
+    height = .010*broad+.006*lent-.026*crack+.003*peel+.0035*fine;
+    ao = 1.0-.55*crack;
+  } else {
+    // 침엽수: 깊은 세로 골 사이로 겹쳐 붙은 비늘 껍질
+    let warp = ring(vec2f(x*.5+3.0,y*3.0),max(2.0,cells*.5));
+    let split = abs(ring(vec2f(x*1.5+1.6*warp,y*4.4),cells*1.5)-.5)*2.0;
+    let groove = 1.0-smoothstep(.03,.34,split);
+    let scale = ring(vec2f(x*3.0,y*13.0),cells*3.0);
+    bark = mix(vec3f(.105,.070,.052),vec3f(.27,.165,.108),scale*.7+broad*.3+fine*.3*near)*(1.0-.78*groove);
+    height = .009*scale-.024*groove+.003*fine;
+    ao = 1.0-.5*groove;
   }
-  let p = i.lp;
-  let uv = vec2f(p.x+.71*p.z,p.y)+vec2f(.28*p.z,.11*p.x);
-  let g = vnoise(uv*vec2f(9.0,2.7));
-  let ridge = vnoise(uv*vec2f(36.0,4.2)+vec2f(1.63*g,0.0));
-  let fine = (vnoise(uv*158.0)-.5)*(1.0-smoothstep(.008,.042,pixel));
-  let crack = smoothstep(.61,.83,ridge);
-  let lent = smoothstep(.68,.9,vnoise(uv*vec2f(14.0,105.0)))*g;
-  var bark = mix(vec3f(.032,.016,.021),i.c,ridge*ridge+.23*g+.18*fine)*(1.0-.76*crack)+vec3f(.16,.12,.08)*lent;
-  let moss = smoothstep(.5,.75,vnoise(uv*3.4)+.16*fine-.33*p.y);
-  bark = mix(bark,vec3f(.071,.129,.03)*(1.0+fine),moss);
-  n=normalize(n+vec3f(ridge-.5,fine,g-.5)*.53);
-  return vec4f(applyFog(shade(bark,n,i.wp,.94,.56+.44*smoothstep(.0,1.4,p.y),.0,false),i.wp),1.0);
+  // 이끼는 밑동과 하늘을 보는 면에 낀다.
+  let patchy = vnoise(i.lp.xz*5.0+i.lp.y*3.1)+.5*fine;
+  let moss = smoothstep(.62,.92,patchy+.42*n.y+.34*exp(-max(i.lp.y,0.0)*1.5)-.12)*old;
+  bark = mix(bark,mix(vec3f(.045,.075,.018),vec3f(.13,.17,.045),.5+fine),moss*.85);
+  height += .008*moss*(.6+fine);
+  n = bump(n,i.wp,height*(.35+.65*old),near);
+  bark *= .82+.36*fract(i.seed*5.17);
+  let shade0 = (.34+.66*smoothstep(-.1,1.1,i.lp.y))*mix(1.0,.62,smoothstep(2.4,5.0,i.lp.y))*ao;
+  return vec4f(applyFog(shade(bark,n,i.wp,.86,shade0,.0,false),i.wp),1.0);
 }
 `;

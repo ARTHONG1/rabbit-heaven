@@ -93,3 +93,5 @@ export function uploadMesh(mesh) {
     n: mesh.i.length,
   };
 }
+// 프레임 공통 값(Frame 구조체)의 float 개수
+export const FRAME = 88;

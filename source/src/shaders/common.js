@@ -1,5 +1,6 @@
 // 공통 WGSL: 프레임 상수, 하늘, 안개, 조명, 그림자
 export const BASE = /* wgsl */ `
+diagnostic(off, derivative_uniformity);
 struct Frame {
   vp: mat4x4f,
   ivp: mat4x4f,
@@ -9,10 +10,13 @@ struct Frame {
   res: vec4f,      // w, h, 1/w, 1/h
   player: vec4f,   // xyz, w = speed
   misc: vec4f,     // x = exposure, y = shadow texel, z = lod scale, w = 아래 세계 전망
+  nvp: mat4x4f,    // 가까운 그림자
+  near: vec4f,     // xy = 1m의 uv 크기, z = 번짐 계산, w = 켜짐
 };
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
 @group(0) @binding(2) var shadowSmp: sampler_comparison;
+@group(0) @binding(3) var nearMap: texture_depth_2d;
 
 const PI = 3.14159265;
 fn hash12(p: vec2f) -> f32 {
@@ -37,25 +41,73 @@ fn fbm2(p0: vec2f, oct: i32) -> f32 {
   return s;
 }
 
+const DISK = array<vec2f, 8>(vec2f(-0.94, -0.40), vec2f(0.95, -0.77), vec2f(-0.09, -0.93), vec2f(0.34, 0.29),
+                             vec2f(-0.82, 0.54), vec2f(0.53, 0.92), vec2f(0.20, -0.42), vec2f(-0.44, 0.04));
+// 가까운 그림자. 가리는 물체와 멀수록 번지고, 발밑처럼 맞닿은 곳은 또렷하다.
+fn nearShadow(uv: vec2f, z: f32, rot: mat2x2f) -> f32 {
+  var radius = 0.035;
+  if (F.near.z > 0.5) {
+    let dim = vec2f(textureDimensions(nearMap));
+    var gap = 0.0; var hits = 0.0;
+    for (var i = 0; i < 8; i++) {
+      let d = z - textureLoad(nearMap, vec2i((uv + rot * DISK[i] * 0.16 * F.near.xy) * dim), 0);
+      if (d > 0.0) { gap += d; hits += 1.0; }
+    }
+    if (hits == 0.0) { return 1.0; }
+    radius = clamp(gap / hits * 600.0 * 0.022, 0.012, 0.16);
+  }
+  var s = 0.0;
+  for (var i = 0; i < 8; i++) {
+    s += textureSampleCompareLevel(nearMap, shadowSmp, uv + rot * DISK[i] * radius * F.near.xy, z);
+  }
+  return s / 8.0;
+}
 fn shadowAt(wp: vec3f, n: vec3f) -> f32 {
   if (F.misc.w > .5) { return 1.0; }
   let sd = normalize(F.sun.xyz);
+  // 회전된 포아송 디스크 PCF
+  let ang = hash12(wp.xz * 13.1 + wp.y * 5.3) * 6.2831;
+  let rot = mat2x2f(cos(ang), sin(ang), -sin(ang), cos(ang));
+  var close = 1.0; var weight = 0.0;
+  if (F.near.w > .5) {
+    let q = F.nvp * vec4f(wp + n * 0.035 + sd * 0.02, 1.0);
+    weight = 1.0 - smoothstep(0.80, 0.97, max(abs(q.x), abs(q.y)));
+    if (weight > 0.0) { close = nearShadow(q.xy * vec2f(0.5, -0.5) + 0.5, q.z - 0.00004, rot); }
+    if (weight >= 1.0) { return close; }
+  }
   let p = wp + n * 0.08 + sd * 0.05;
   let lp = F.lvp * vec4f(p, 1.0);
   let uv = lp.xy * vec2f(0.5, -0.5) + 0.5;
-  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || lp.z > 1.0) { return 1.0; }
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || lp.z > 1.0) { return mix(1.0, close, weight); }
   let ts = F.misc.y;
   var s = 0.0;
-  // 회전된 포아송 디스크 PCF
-  let ang = hash12(wp.xz * 13.1) * 6.2831;
-  let rot = mat2x2f(cos(ang), sin(ang), -sin(ang), cos(ang));
-  let o = array<vec2f, 8>(vec2f(-0.94, -0.40), vec2f(0.95, -0.77), vec2f(-0.09, -0.93), vec2f(0.34, 0.29),
-                          vec2f(-0.82, 0.54), vec2f(0.53, 0.92), vec2f(0.20, -0.42), vec2f(-0.44, 0.04));
   for (var i = 0; i < 8; i++) {
-    s += textureSampleCompareLevel(shadowMap, shadowSmp, uv + rot * o[i] * ts * 1.6, lp.z - 0.0006);
+    s += textureSampleCompareLevel(shadowMap, shadowSmp, uv + rot * DISK[i] * ts * 1.6, lp.z - 0.0006);
   }
   let edge = smoothstep(0.0, 0.06, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
-  return mix(1.0, s / 8.0, edge);
+  return mix(mix(1.0, s / 8.0, edge), close, weight);
+}
+// 겹겹의 꽃잎용 단일 샘플. 가까이에서는 흔들리는 가지 사이로 빛이 새어 든다.
+fn petalShadow(wp: vec3f) -> f32 {
+  let p = vec4f(wp + normalize(F.sun.xyz) * .12, 1.0);
+  if (F.near.w > .5) {
+    let q = F.nvp * p;
+    if (max(abs(q.x), abs(q.y)) < .9) {
+      return textureSampleCompareLevel(nearMap, shadowSmp, q.xy * vec2f(.5, -.5) + .5, q.z - .0004);
+    }
+  }
+  let q = F.lvp * p;
+  return textureSampleCompareLevel(shadowMap, shadowSmp, q.xy * vec2f(.5, -.5) + .5, q.z - .0006);
+}
+// 무늬의 높낮이를 화면 미분으로 법선에 옮긴다. 같은 무늬를 다시 계산하지 않아 싸다.
+fn bump(n: vec3f, wp: vec3f, height: f32, fade: f32) -> vec3f {
+  let dx = dpdxFine(wp); let dy = dpdyFine(wp);
+  let r1 = cross(dy, n); let r2 = cross(n, dx);
+  let det = dot(dx, r1);
+  // 털끝처럼 법선과 면이 어긋난 얇은 삼각형에서는 미분이 튀므로 끈다.
+  let facing = abs(det) / max(length(cross(dx, dy)), 1e-9);
+  let g = (dpdxFine(height) * r1 + dpdyFine(height) * r2) * sign(det) / max(abs(det), 1e-9);
+  return normalize(n - g * fade * smoothstep(0.25, 0.6, facing) / max(1.0, length(g) / 0.9));
 }
 `;
 // 천국 전용 대기. 생활동과 블록 세계는 기존 하늘과 안개를 그대로 쓴다.
@@ -280,7 +332,12 @@ fn shade(albedo: vec3f, n: vec3f, wp: vec3f, rough: f32, ao: f32, sss: f32, matt
   let trans = sss * pow(max(dot(-v, sd), 0.0), 4.0) * 0.8;
   let sunL = SUNC * F.sun.w;
   var c = albedo * (sunL * (diff + wrap * 0.35 + trans) * sh) + sunL * select(spec, 0.0, matte) * sh * diff;
-  let skyAmb = mix(vec3f(0.50, 0.42, 0.55), vec3f(0.55, 0.66, 0.92), n.y * 0.5 + 0.5);
+  // 하늘빛: 머리 위 푸른빛, 해 쪽 수평선의 살굿빛, 반대쪽 옅은 보랏빛, 바닥에서 튀어 오른 흙빛.
+  let level = 1.0 - abs(n.y);
+  let toward = dot(n.xz, normalize(sd.xz)) * 0.5 + 0.5;
+  let skyAmb = vec3f(0.47, 0.59, 0.90) * (0.5 + 0.5 * n.y) * (0.5 + 0.5 * n.y)
+             + mix(vec3f(0.40, 0.40, 0.62), vec3f(0.80, 0.62, 0.50), toward) * (0.42 + 0.30 * level)
+             + vec3f(0.25, 0.20, 0.14) * (0.5 - 0.5 * n.y);
   c += albedo * skyAmb * ao * 1.0;
   // 구름바다 반사광 (아래에서 올라오는 분홍빛)
   c += albedo * vec3f(0.62, 0.50, 0.58) * max(-n.y, 0.0) * 0.7 * ao;

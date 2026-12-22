@@ -191,7 +191,11 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   c = mix(c, vec3f(0.17, 0.17, 0.18), m.z);
   let wet = m.x * (0.55 + 0.45 * pud);
   c *= 1.0 - 0.35 * wet;
-  var nn = n + vec3f(vnoise(xz * 6.0) - 0.5, 0.0, vnoise(xz * 6.0 + 9.0) - 0.5) * 0.12 * (1.0 - pud);
+  // 거친 알갱이, 줄눈, 금의 높낮이. 고인 물은 평평하게 덮는다.
+  let px = length(fwidth(xz));
+  let sharp = 1.0 - smoothstep(0.012, 0.05, px);
+  let rise = 0.022 * fine + 0.0035 * grit * sharp - (0.014 * seam + 0.012 * crack) * sharp * m.x;
+  var nn = bump(n, wp, rise * (1.0 - pud), 1.0 - smoothstep(0.08, 0.3, px));
   if (F.misc.z > 0.6) { let r = ripple(xz * 1.6) + ripple(xz * 1.6 + 17.3); nn += vec3f(r.x, 0.0, r.y) * 0.25 * pud; }
   *nOut = normalize(nn);
   *roughOut = mix(0.85, mix(0.32, 0.03, pud), wet);

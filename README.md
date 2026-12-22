@@ -171,6 +171,7 @@ npm run build:readable
 - game-ui.js / ui-style.js: 코드로 그린 토끼 초상화·세계 진행도·조작 버튼·안내서와 미니게임 공통 스타일
 - world.js: 섬 배치(ISLANDS), 높이, 길, 충돌
 - build-world.js / models.js: 집·나무·달궁·다리 배치와 모델
+- skeleton.js / cherry.js / blossom-atlas.js: 천국도 벚나무·침엽수·덤불의 가지 구조, 거리별 메시, 꽃·잎 그림판
 - renderer.js / draw.js: 파이프라인과 프레임 그리기
 - fx-setup.js / shaders/fx.js: 폭포, 빛기둥, 꽃잎·빛 알갱이
 - quality.js: 품질 단계와 자동 조절

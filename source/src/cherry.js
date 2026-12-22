@@ -1,100 +1,144 @@
 import { Mesh } from './mesh.js';
 import { rng } from './math.js';
+import { add, sub, mix, unit, polar, side, colonize, volume, tube, relax, card } from './skeleton.js';
 
 // Keep the world builder's transforms, seeds and collision proxies; only swap the draw mesh.
-export function cherryLevels(protos) {
+// detail은 거리 단계별로 실제 쓸 메시 등급. 경량판은 가까운 나무도 중간 등급으로 그린다.
+const FULL = [0, 1, 2], LITE = [1, 1, 2];
+function levels(p, make, detail) {
+  const mesh = detail.map((d, i) => i && d === detail[i - 1] ? null : make(d));
+  return [0, 1, 2].map(lod => ({ ...p, lod, shadow: p.shadow && lod === 1, mesh: mesh[lod] || mesh[lod - 1] }));
+}
+export function cherryLevels(protos, detail = FULL) {
   return protos.flatMap(p => {
     const id = /^tree([012])$/.exec(p.name);
-    if (!id) return p;
-    return [0,1,2].map(lod => ({ ...p, lod, shadow: p.shadow && lod === 1,
-      mesh: grow(11 + 13 * Number(id[1]), lod) }));
+    return id ? levels(p, d => cherry(11 + 13 * Number(id[1]), d), detail) : p;
+  });
+}
+// 천국도의 식물 전체: 벚나무, 침엽수, 덤불을 모두 가지와 잎으로 바꾼다.
+export function flora(protos, lite = false) {
+  const detail = lite ? LITE : FULL;
+  return cherryLevels(protos, detail).flatMap(p => {
+    const id = /^(pine|bush)(\d)$/.exec(p.name);
+    if (!id || p.lod !== undefined) return p;
+    const n = Number(id[2]);
+    return levels(p, d => id[1] === 'pine' ? conifer(31 + 17 * n, d) : shrub(3 + n, d), detail);
   });
 }
 export function cherryLod(d2, quality) {
   return d2 < (10 + 10*quality)**2 ? 0 : d2 < (26 + 26*quality)**2 ? 1 : 2;
 }
 
-const {cos,sin,PI} = Math, golden = PI*(3-Math.sqrt(5));
-const add = (a,b,t=1) => a.map((v,i)=>v+b[i]*t);
-const sub = (a,b) => add(a,b,-1);
-const mix = (a,b,t) => add(a,sub(b,a),t);
-const unit = a => { const d=Math.hypot(...a)||1; return a.map(v=>v/d); };
-const cross = ([x,y,z],[u,v,w]) => [y*w-z*v,z*u-x*w,x*v-y*u];
-const up = [0,1,0], polar = (a,y=0) => [cos(a),y,sin(a)];
-function side(d,a) {
-  const u=unit(cross(d,Math.abs(d[1])>.9?[1,0,0]:up)), v=cross(d,u);
-  return u.map((x,i)=>x*cos(a)+v[i]*sin(a));
+const { cos, sin, PI, max, min, floor, exp } = Math, golden = PI * (3 - Math.sqrt(5));
+const CARD = 28, BARK = 29, PINE_BARK = 30;
+const every = (list, n) => list.filter((_, i) => i % n === 0 || i === list.length - 1);
+const once = (make) => { const kept = new Map(); return (k) => kept.get(k) || kept.set(k, make(k)).get(k); };
+
+function wood(m, chains, lod, mat, shape) {
+  const thin = [.009, .032, .06][lod];
+  for (const { points, radii, trunk } of chains) {
+    if (!trunk && radii[0] < thin) continue;
+    const r = radii[0], step = trunk && !lod ? 1 : [r > .05 ? 1 : 2, r > .06 ? 2 : 3, 4][lod];
+    const sides = [r > .15 ? 16 : r > .06 ? 7 : r > .026 ? 5 : 3, r > .15 ? 8 : r > .06 ? 4 : 3, r > .15 ? 6 : 3][lod];
+    const from = m.i.length;
+    tube(m, every(points, step), every(radii, step), sides, mat, trunk ? { shape } : {});
+    if (trunk) relax(m, from, m.i.length);
+  }
 }
 
-function grow(seed,lod) {
-  const m = new Mesh(), R = rng(seed), h=6+3*R();
-  const near=lod===0, far=lod===2;
-  const wood=[.26,.135,.11];
-  function tube(points,radii,sides) {
-    let u;
-    for (let j=0;j<points.length;j++) {
-      const d=unit(sub(points[j+1]||points[j],points[j-1]||points[j]));
-      u=u ? unit(cross(cross(d,u),d)) : side(d,0);
-      const v=cross(d,u), start=m.count;
-      for (let k=0;k<sides;k++) {
-        const a=k*2*PI/sides;
-        const n=u.map((x,i)=>x*cos(a)+v[i]*sin(a));
-        m.vert(add(points[j],n,radii[j]*(1+.064*sin(a*5+j*.6))),n,wood,29);
-        if(j) {
-          const b=start+k, c=start+(k+1)%sides;
-          m.tri(b-sides,c-sides,b); m.tri(b,c-sides,c);
-        }
-      }
-    }
+// 벚나무 뼈대: 낮게 갈라지는 줄기, 구름처럼 층진 꽃 덩어리를 향해 자란 가지.
+const cherryFrame = once((seed) => {
+  const R = rng(seed), h = 6 + 3 * R(), r = rng(seed * 31 + 7), goals = [];
+  const lean = r() * 2 * PI, trunk = [];
+  for (let i = 0; i < 9; i++) {
+    const y = -.38 + i * .3, b = max(0, y);
+    trunk.push(add([0, y, 0], polar(lean + b * .8), .085 * b * b * .6 + .05 * sin(b * 2.4 + seed)));
   }
-  function spray(base,d,size,light,r) {
-    const w=side(d,2*PI*r()), n=unit(cross(w,d)), q=m.count;
-    const u=Math.floor(2*r())*.5, v=Math.floor(2*r())*.5;
-    for(const k of [0,1,3,2]) {
-      const t=k>>1, b=k&1;
-      m.vert(add(add(base,d,t*size),w,(b-.5)*size),n,[u+.004+.492*b,v+.496-.492*t,light],28);
-    }
-    m.tri(q,q+1,q+2); m.tri(q,q+2,q+3);
-  }
-  const trunk=[[0,0,0],[0,.56,0],[-.08,.26*h,.04],[.09,.42*h,.09],[-.13,.59*h,.04],[.05,.74*h,-.12],[-.07,.89*h,0],[0,h,0]];
-  tube(trunk,[.42,.31,.265,.243,.215,.17,.122,.052],near?15:far?5:8);
-  if (near) for(let j=0;j<7;j++) {
-    const d=polar(j*.898);
-    tube([add(trunk[1],d,.15),add([0,.25,0],d,.36),add([0,-.08,0],d,.78+.16*sin(j))],[.13,.12,.013],6);
-  }
-  for(let i=0;i<14;i++) {
+  for (let i = 0; i < 15; i++) {
     // Mirror models.tree's golden-angle canopy envelopes, independently of detail RNG.
-    const t=i/14, a=i*golden, rad=2.4*sin(PI*(.25+.7*t));
-    const center=[cos(a)*rad,h*(.55+.55*t),sin(a)*rad];
-    const s=1.7*(1.1-.5*t)*(.8+.4*R());
-    const tint=.88+.14*R()+.06*R(); R(); // original lobe yaw
-    const root=trunk[2+Math.floor(t*5)];
-    const bend=add(add(mix(root,center,.47),polar(a+PI/2),.28*sin(i*7+seed)),up,-.28);
-    const fork=add(mix(bend,center,.53),up,.11);
-    const thickness=.145-.063*t;
-    if(far) tube([root,bend,center],[thickness,.081,.026],3);
-    else tube([root,bend,fork,center],[thickness,thickness*.76,.06,.026],near?7:4);
-    const count=near?8:far?6:5;
-    for(let j=0;j<count;j++) {
-      const r=rng(seed*973+i*51+j), ang=a+j*golden;
-      const dir=unit(polar(ang,.76*sin(j*2.2+i)+.18));
-      const start=j%3===0?fork:center;
-      const tip=add(center,dir,s*(.49+.23*r()));
-      const elbow=add(mix(start,tip,.56),up,s*(r()-.35)*.33);
-      if(far) {
-        spray(add(center,dir,-.55*s),dir,1.78*s,tint*(.81+.27*r()),r);
-        continue;
-      }
-      if(near) tube([start,elbow,tip],[.044,.024,.007],4);
-      else tube([start,tip],[.035,.009],3);
-      for(let k=0;k<(near?6:3);k++) {
-        const f=.13+.86*r();
-        const base=near?(f<.5?mix(start,elbow,f*2):mix(elbow,tip,2*f-1)):mix(start,tip,f);
-        const d=unit(add(dir,polar(r()*PI*2,2*r()-1),1.5));
-        const light=tint*(.72+.34*r()+.09*d[1]+.12*t);
-        spray(base,d,s*(near?.39+.27*r():.72+.32*r()),light,r);
+    const t = i / 15, a = i * golden + r() * .5, rad = 2.75 * sin(PI * (.27 + .68 * t)) * (.86 + .3 * r());
+    const c = [cos(a) * rad, h * (.47 + .56 * t) + .35 * (r() - .5), sin(a) * rad], s = 1.55 * (1.12 - .5 * t) * (.82 + .36 * r());
+    for (let j = 0; j < 27; j++) {
+      const d = unit([r() - .5, (r() - .5) * .9 + .06, r() - .5]), l = s * (.35 + .65 * Math.cbrt(r()));
+      goals.push([c[0] + d[0] * l, c[1] + d[1] * l * .62, c[2] + d[2] * l]);
+    }
+  }
+  const frame = colonize({ seed, trunk, goals, step: .25, kill: .37, lift: .02, girth: .35, taper: 2.05 });
+  const spots = [], along = [];
+  for (let k = trunk.length; k < frame.P.length; k++) if (frame.tips[k] <= 3) {
+    spots.push(frame.P[k]); along.push(unit(sub(frame.P[k], frame.P[frame.up[k]])));
+  }
+  return { ...frame, h, spots, along, bulk: volume(spots, 1.25, 11) };
+});
+
+function cherry(seed, lod) {
+  const F = cherryFrame(seed), m = new Mesh(), r = rng(seed * 973 + lod), phase = seed * 1.7;
+  // 밑동은 뿌리 방향으로 골이 지며 퍼진다.
+  wood(m, F.chains, lod, BARK, (a, p) => 1 + exp(-max(0, p[1] + .1) / .3) * (.34 + .62 * max(0, cos(a * 5 + phase)) ** 1.5)
+    + .06 * sin(a * 3 + p[1] * 2.1 + phase) + .045 * sin(a * 7 - p[1] * 3.3) + .1 * exp(-(((p[1] - 1.05) / .16) ** 2)) * max(0, cos(a - phase)));
+  if (lod < 2) for (let j = 0; j < 6; j++) {
+    const a = j * 2 * PI / 6 + phase + .5 * r(), l = 1 + .7 * r(), pts = [], rad = [];
+    for (let k = 0; k < 6; k++) {
+      const t = k / 5;
+      pts.push(add([0, .16 - .5 * t + .07 * sin(t * 7 + j), 0], polar(a + .35 * sin(t * 4 + j)), .2 + l * t)); rad.push(.15 * (1 - t) + .02);
+    }
+    tube(m, pts, rad, lod ? 5 : 8, BARK);
+  }
+  const gap = [1, 3, 8][lod], size = [.5, .92, 1.62][lod];
+  F.spots.forEach((p, i) => {
+    if ((i * 7 + seed) % gap) return;
+    const { n, light } = F.bulk[i];
+    for (let k = 0; k < [2, 2, 2][lod]; k++) {
+      const d = unit(add(add(unit([r() - .5, r() - .5, r() - .5]), F.along[i], .7), n, .55));
+      const s = size * (.72 + .56 * r()), leafy = r() < .09;
+      const cell = leafy ? 8 + floor(2 * r()) : (lod ? 4 : r() < .55 ? 0 : 4) + floor(4 * r());
+      card(m, add(p, d, -s * (lod ? .4 : .22)), d, s, unit(add(n, d, .45)), max(.05, light) * (.88 + .24 * r()), cell, CARD, r() * PI);
+    }
+  });
+  return m;
+}
+
+// 침엽수: 곧은 줄기에 돌려난 가지가 아래로 처졌다가 끝에서 다시 들린다.
+function conifer(seed, lod) {
+  const m = new Mesh(), top = (6 + 3 * rng(seed)()) * 1.1 + 1.3, r = rng(seed * 57 + 5);
+  const axis = (y) => [.09 * sin(y * .5 + seed), y, .08 * sin(y * .63 + seed * 2)];
+  const pts = [], rad = [];
+  for (let i = 0; i <= 14; i++) { const t = i / 14; pts.push(axis(-.35 + (top + .3) * t)); rad.push(.27 * (1 - t) ** .85 + .012); }
+  wood(m, [{ points: pts, radii: rad, trunk: true }], lod, PINE_BARK, (a, p) => 1 + exp(-max(0, p[1]) / .3) * (.3 + .4 * max(0, cos(a * 4 + seed))) + .05 * sin(a * 5 + p[1] * 3));
+  const rows = 19;
+  for (let i = 0; i < rows; i++) {
+    const t = i / (rows - 1), arms = 6 - floor(t * 2.4);
+    for (let j = 0; j < arms; j++) {
+      const a = j * 2 * PI / arms + i * golden + .5 * (r() - .5), y = top * (.1 + .85 * t) + .22 * (r() - .5);
+      const reach = (2.55 * (1 - t) ** .82 + .24) * (.76 + .4 * r()) * (i ? 1 : .8), slope = -.3 + .95 * t * t, root = axis(y);
+      const at = (s) => add(add(root, polar(a + .13 * sin(s * 3 + i)), reach * s), [0, 1, 0], reach * (slope * s - .2 * s * (1 - s) * 2 + .16 * s * s));
+      if (lod < 2) tube(m, (lod ? [0, .5, 1] : [0, .3, .65, 1]).map(at), (lod ? [1, .6, .15] : [1, .75, .42, .12]).map((k) => k * (.014 + .017 * reach)), lod ? 3 : 5, PINE_BARK);
+      const n = max(1, Math.ceil(reach / [.36, .72, 1.5][lod]));
+      for (let k = 0; k < n; k++) for (const w of lod === 2 ? [0] : [-1, 1]) {
+        const s = (k + .35 + .4 * r()) / n, p = at(s), out = unit(sub(at(min(1.05, s + .1)), at(s)));
+        const across = [-out[2], 0, out[0]], d = unit(add(add(out, across, w * (.75 - .3 * s)), [0, 1, 0], .16 * (r() - .5) - .06));
+        const inner = .28 + .72 * s ** .8, len = lod === 2 ? max(.75, reach * 1.05) : [.66, .98][lod] * (.72 + .34 * reach / 2.5) * (.85 + .3 * r());
+        const flat = .5 * (r() - .5), nrm = unit(add([0, .75, 0], polar(a), .55 + .3 * r()));
+        card(m, add(p, d, -len * (lod === 2 ? .3 : .12)), d, len, nrm, inner * (.72 + .3 * t) * (.86 + .28 * r()), 10 + floor(2 * r()), CARD, flat + (lod === 2 && k % 2 ? .9 : 0), 1.05);
       }
     }
+  }
+  for (let k = 0; k < 3; k++) card(m, axis(top - .55), [0, 1, 0], .85, [0, 1, 0], 1, 10, CARD, k * PI / 3, .8);
+  return m;
+}
+
+function shrub(seed, lod) {
+  const m = new Mesh(), r = rng(seed * 91), count = [150, 56, 20][lod], size = [.46, .74, 1.2][lod];
+  if (lod < 2) for (let j = 0; j < (lod ? 5 : 11); j++) {
+    const a = j * golden, l = .5 + .5 * r();
+    tube(m, [[0, -.12, 0], add([0, .42 * l, 0], polar(a), .3 * l), add([0, .85 * l, 0], polar(a + .3), .78 * l)], [.034, .022, .007], 4, PINE_BARK);
+  }
+  for (let i = 0; i < count; i++) {
+    const t = (i + .5) / count, y = 1 - 1.02 * t, w = Math.sqrt(max(0, 1 - y * y)), a = i * golden, bump = 1 + .17 * sin(a * 3 + seed) + .12 * sin(y * 6 + a * 2);
+    const out = unit([cos(a) * w, y, sin(a) * w]), depth = i % 3 ? .82 + .2 * r() : .5 + .2 * r();
+    const p = [out[0] * 1.02 * depth * bump, .16 + max(0, out[1]) * .92 * depth * bump, out[2] * 1.02 * depth * bump];
+    const d = unit(add(add(out, [0, 1, 0], .3), [r() - .5, r() - .5, r() - .5], .9)), s = size * (.75 + .5 * r());
+    card(m, add(p, d, -s * .45), d, s, unit(add(out, d, .4)), (.3 + .7 * min(1, p[1] / .85)) * (depth > .75 ? 1 : .55) * (.86 + .28 * r()), seed % 2 && i % 4 === 0 ? 15 : 12 + floor(3 * r()), CARD, r() * PI);
   }
   return m;
 }
