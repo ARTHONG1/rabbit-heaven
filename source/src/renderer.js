@@ -8,6 +8,7 @@ import { OBJECT, CHERRY } from './shaders/object.js';
 import { SKY, GRASS } from './shaders/sky-grass.js';
 import { WATER, POST } from './shaders/water-post.js';
 import { AO } from './shaders/ao.js';
+import { cloudNoise, rippleField, mips } from './sky-noise.js';
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float', SAMPLES = 4, SHADOW = matchMedia('(pointer:coarse)').matches ? 2048 : 4096, NEAR = SHADOW / 2;
 const { GPUBufferUsage: U, GPUTextureUsage: T } = globalThis;
@@ -22,17 +23,30 @@ export function createRenderer(quality) {
   R.cmpSmp = device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
   R.linSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
 
+  // 구름과 물결 무늬: 시작할 때 한 번 굽고 모든 세계가 함께 쓴다. 휴대폰은 구름을 절반 크기로 굽는다.
+  const noise = (map) => {
+    const levels = mips(map), t = device.createTexture({ size: [map.n, map.n], mipLevelCount: levels.length, format: 'rgba16float', usage: T.TEXTURE_BINDING | T.COPY_DST });
+    levels.forEach(({ size, data }, mipLevel) => device.queue.writeTexture({ texture: t, mipLevel }, data, { bytesPerRow: size * 8 }, [size, size]));
+    return t.createView();
+  };
+  const cloudV = noise(cloudNoise(SHADOW > 2048 ? 512 : 256)), rippleV = noise(rippleField());
+  const tileSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 4 });
+
   // ── 파이프라인 ──
   const frameBGL = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} },
     { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
     { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
     { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+    { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+    { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+    { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
   ] });
   // 그림자 패스용: 그림자 텍스처를 묶을 수 없으므로 더미 깊이 텍스처
   const dummy = device.createTexture({ size: [1, 1], format: DEPTH, usage: T.TEXTURE_BINDING });
   R.bindFrame = (buffer, map = R.shadowTex, near = R.nearTex) => device.createBindGroup({ layout: frameBGL, entries: [
-    { binding: 0, resource: { buffer } }, { binding: 1, resource: map.createView() }, { binding: 2, resource: R.cmpSmp }, { binding: 3, resource: near.createView() }] });
+    { binding: 0, resource: { buffer } }, { binding: 1, resource: map.createView() }, { binding: 2, resource: R.cmpSmp }, { binding: 3, resource: near.createView() },
+    { binding: 4, resource: cloudV }, { binding: 5, resource: rippleV }, { binding: 6, resource: tileSmp }] });
   R.frameBG = R.bindFrame(R.frameU);
   R.frameBGsh = R.bindFrame(R.frameU, dummy, dummy);
   R.nearBG = R.bindFrame(R.nearU, dummy, dummy);
@@ -40,7 +54,11 @@ export function createRenderer(quality) {
   const texBGL = (entries) => device.createBindGroupLayout({ entries });
   const ft = (b) => ({ binding: b, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } });
   const grassBGL = texBGL([ft(0), ft(1), { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: {} }]);
-  const waterBGL = texBGL([{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} }, ft(1), { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} }]);
+  const waterBGL = texBGL([{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} }, ft(1), { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+    { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled: true } }]);
+  // 물 패스 자원: 장면 색과 깊이. 화면 크기나 세계가 바뀌면 다시 묶는다.
+  R.bindWater = (hmap) => device.createBindGroup({ layout: waterBGL, entries: [
+    { binding: 0, resource: R.sceneV }, { binding: 1, resource: hmap.createView() }, { binding: 2, resource: R.linSmp }, { binding: 3, resource: R.depthV }] });
 
   const lay = (...g) => device.createPipelineLayout({ bindGroupLayouts: g });
   const L0 = lay(frameBGL), LG = lay(frameBGL, grassBGL), LW = lay(frameBGL, waterBGL);
@@ -70,7 +88,7 @@ export function createRenderer(quality) {
     return p;
   };
   R.pipes = new Map(); R.mk = mk; R.lay = { L0, LG, LW, grassBGL };
-  R.waterBGL = waterBGL; R.frameBGL = frameBGL;
+  R.frameBGL = frameBGL;
 
   // 후처리
   const postBGL = texBGL([{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
@@ -267,6 +285,5 @@ export function useRealm(R, K) {
   if (R.gl) { R.realm=K; return; }
   for (const k of ['terrain', 'hmap', 'gmap', 'water', 'protos', 'grass', 'pTerrain', 'pObject', 'pGrass', 'pSky', 'pWater', 'fxBuf', 'fxN', 'pFX', 'petalBuf']) R[k] = K[k];
   R.realm = K; R.shadowDirty = true;
-  if (R.sceneV && K.water) R.waterBG = device.createBindGroup({ layout: R.waterBGL, entries: [
-    { binding: 0, resource: R.sceneV }, { binding: 1, resource: K.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
+  if (R.sceneV && K.water) R.waterBG = R.bindWater(K.hmap);
 }

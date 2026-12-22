@@ -8,6 +8,8 @@ import { vistas } from './overlook.js';
 import { lanternField } from './lantern-field.js';
 import { blossomAtlas } from './blossom-atlas.js';
 import { flora, cherryLod, contactField } from './cherry.js';
+import { cloudNoise, rippleField, bytes } from './sky-noise.js';
+import { POND } from './heaven-world.js';
 
 const common = `#version 300 es
 precision highp float;
@@ -99,7 +101,14 @@ float starHash(vec2 p){
   return fract(q.x*q.y);
 }
 `;
-const fragment = common + hashGL + `
+// 천국의 구름과 물결 무늬(sky-noise.js). 픽셀 크기로 축소본을 직접 골라 분기 안에서도 안전하게 읽는다.
+const noiseGL = `
+uniform highp sampler2D cloudTex, rippleTex;
+vec4 cloudAt(vec2 p, float size){ return textureLod(cloudTex,p,log2(max(size*256.,1.))); }
+vec4 rippleAt(vec2 p, float size){ return textureLod(rippleTex,p,log2(max(size*256.,1.))); }
+`;
+
+const fragment = common + hashGL + noiseGL + `
 in vec3 world, norm, albedo;
 in vec2 local;
 flat in int mat;
@@ -295,12 +304,27 @@ void main(){
     float wave=sin(world.x*2.+eye.w)*sin(world.z*3.2-eye.w);
     c=mix(vec3(.032,.44,.54),vec3(.65,.93,1.),clamp(rim*rim+.09*wave,0.,1.));
     if(realm==0){
-      float ripple=vnoise(world.xz*vec2(1.6,6.)+vec2(.23,-.46)*eye.w)-.5;
-      vec3 surface=normalize(vec3(.075*wave,1.,.21*ripple));
-      vec3 reflected=reflect(-v,surface);
-      float gleam=smoothstep(.974,1.,dot(reflected,sun.xyz));
-      c=mix(c,vec3(1.,.74,.62),.53*smoothstep(.48,.95,rim+.16*ripple));
-      c+=vec3(1.,.83,.56)*(.13*ripple+2.1*gleam);
+      // 물결 두 겹의 기울기로 하늘을 비추고, 연못 가운데로 갈수록 깊은 물빛이 된다.
+      vec2 p=world.xz;
+      vec4 a=rippleAt(p*.137+vec2(.021,.013)*eye.w,pixel*.137);
+      vec4 b=rippleAt(p.yx*.41+vec2(-.047,.031)*eye.w,pixel*.41);
+      vec2 slope=(a.xy-.502)*.17+(b.yx-.502)*.11;
+      vec3 surface=normalize(vec3(-slope.x,1.,-slope.y));
+      vec3 mirrored=reflect(-v,surface);
+      float h=max(mirrored.y,.02);
+      float deep=1.-smoothstep(.35,1.,length((p-vec2(${POND.x}.,${POND.z}.))/vec2(${POND.rx}.,${POND.rz}.)));
+      vec3 sky=mix(vec3(1.,.80,.68),vec3(.25,.50,.85),1.-exp(-h*5.));
+      vec2 q=(p*.004+mirrored.xz/(.13+h)*.155)+vec2(.0011,.0004)*eye.w;
+      float cloud=cloudAt(q,.01).r*.7+cloudAt(q,.03).b*.36;
+      sky=mix(sky,vec3(.98,.90,.88),smoothstep(.56,.76,cloud)*.8);
+      float facing=max(0.,dot(surface,v));
+      float fresnel=.10+.90*pow(1.-facing,4.);
+      vec3 body=mix(vec3(.34,.56,.50),vec3(.045,.27,.33),deep);
+      float net=1.-smoothstep(0.,.16,abs(a.z-b.z));
+      body+=vec3(.20,.22,.15)*net*net*(1.-deep)*(1.-smoothstep(.05,.3,pixel));
+      c=mix(body,sky,fresnel);
+      float gleam=max(0.,dot(mirrored,sun.xyz));
+      c+=vec3(1.,.83,.56)*(.35*pow(gleam,60.)+3.*pow(gleam,mix(900.,160.,smoothstep(.01,.3,pixel))));
     }
   }
   c=max(c,vec3(0.));
@@ -320,7 +344,7 @@ void main(){
   ray=vec3(p*span,-1.)*mat3(view);
   gl_Position=vec4(p,-1.,1.);
 }`;
-const skyFragment = common + hashGL + `
+const skyFragment = common + hashGL + noiseGL + `
 in vec3 ray;
 uniform vec2 span;
 uniform vec4 opening;
@@ -392,8 +416,66 @@ vec3 calderaSky(vec3 d){
   }
   return d.y>0. ? sky : horizon();
 }
+// 멀리 솟은 뭉게구름: x = 덮는 정도, y = 볕
+vec2 tower(float az, float h, float tiles, float seed, float top, float pixel){
+  float drift=seed+eye.w*.00022*tiles;
+  float peak=top*(.12+1.75*smoothstep(.34,.84,cloudAt(vec2(az*tiles+drift,seed),.03).b));
+  if(h>peak+top*.5) return vec2(0.);
+  vec2 uv=vec2(az*tiles+drift,seed-h*tiles*.1592);
+  float size=pixel*tiles*.1592;
+  vec4 a=cloudAt(uv,size);
+  float edge=peak-h+((a.r-.5)*.55+(a.g-.5)*.62)*top*.9;
+  float cover=smoothstep(0.,top*.12,edge);
+  if(cover<=0.) return vec2(0.);
+  float turn=fract(atan(sun.z,sun.x)/6.2831853-az+.5)-.5;
+  vec4 b=cloudAt(uv+normalize(vec2(turn*6.2831853,h-sun.y)+1e-4)*.022,size);
+  float light=.5+(a.r-b.r)*1.2+(a.g-b.g)*1.0+(h/max(peak,.01)-.5)*.32;
+  return vec2(cover,smoothstep(0.,1.,light));
+}
+vec3 heavenSky(vec3 d, float pixel){
+  float h=max(d.y,0.), s=max(0.,dot(d,sun.xyz));
+  vec3 c=mix(horizon(),vec3(.47,.69,.97),1.-exp(-h*8.));
+  c=mix(c,vec3(.13,.38,.84),smoothstep(.04,.8,h));
+  vec2 wind=vec2(.0011,.0004)*eye.w;
+  if(h>.03){
+    vec2 p=d.xz/(.13+h);
+    float size=pixel/((.13+h)*sqrt(.13+h));
+    vec2 q=vec2(dot(p,vec2(.8,.6))*.07,dot(p,vec2(-.6,.8))*.21)+wind*.45;
+    vec4 veil=cloudAt(q,size*.16);
+    float cirrus=smoothstep(.54,.90,veil.b*.72+veil.a*.38)*smoothstep(.05,.28,h);
+    c=mix(c,vec3(.98,.95,.97),cirrus*.45);
+    q=p*.155+wind;
+    vec4 a=cloudAt(q,size*.155);
+    float body=a.r*.70+a.b*.36+(a.g-.5)*.18;
+    float cover=smoothstep(.665,.80,body)*smoothstep(.07,.30,h);
+    if(cover>0.){
+      vec4 b=cloudAt(q+normalize(sun.xz)*.022,size*.155);
+      float lit=clamp(.66+(a.r-b.r)*2.4+(a.b-b.b)*1.2+(a.g-.5)*.4-.42*smoothstep(.60,.95,body),0.,1.);
+      c=mix(c,mix(vec3(.60,.61,.80),vec3(1.,.95,.90),lit)+vec3(.25,.18,.08)*pow(s,6.),cover*.94);
+    }
+  }
+  if(h<.5){
+    float az=atan(d.z,d.x)/6.2831853;
+    vec2 t=tower(az,h,4.,.21,.16,pixel);
+    c=mix(c,mix(mix(vec3(.63,.62,.80),vec3(1.,.93,.86),t.y),horizon(),.34),t.x);
+    t=tower(az,h,7.,.63,.075,pixel);
+    c=mix(c,mix(mix(vec3(.66,.63,.80),vec3(1.,.91,.83),t.y),horizon(),.18),t.x);
+  }
+  return mix(horizon(),c,smoothstep(0.,.05,h));
+}
+// 구름바다: 해 쪽으로 옮겨 읽은 높이와 견줘 둔덕마다 볕과 골 그늘을 만든다.
+vec3 heavenSea(vec2 p, float depth, float down, float pixel, out float wave){
+  vec2 q=p*.0105+eye.w*vec2(.0016,.0008);
+  float size=pixel*depth*.0105/sqrt(max(down,.02));
+  vec4 a=cloudAt(q,size), b=cloudAt(q+normalize(sun.xz)*.026,size), f=cloudAt(q*3.7+.2,size*3.7);
+  wave=a.r*.62+a.b*.22+f.g*.16;
+  float light=smoothstep(0.,1.,.48+(a.r-b.r)*1.5+(a.g-b.g)*.55+(wave-.5)*.9+(f.g-.5)*.22);
+  vec3 c=mix(vec3(.58,.58,.80),vec3(1.05,.95,.88),light);
+  return mix(c,vec3(.47,.50,.76),smoothstep(.42,.16,wave)*.6);
+}
 void main(){
   vec3 d=normalize(ray);
+  float pixel=max(length(dFdx(d)),length(dFdy(d)));
   if(realm>=3){
     color=vec4(.12,.19,.29,1.);
     if(opening.z>0. && d.y<0.){
@@ -418,8 +500,7 @@ void main(){
     float wave;
     vec3 water;
     if(realm==0){
-      wave=clouds(p*.069+eye.w*vec2(.018,.009));
-      water=mix(vec3(.61,.61,.84),vec3(1.06,.94,.88),smoothstep(.24,.71,wave));
+      water=heavenSea(p,(sea-eye.y)/d.y,-d.y,pixel,wave);
     }else if(realm==1){
       water=lavaSea(p,(sea-eye.y)/d.y,wave);
     }else{
@@ -437,9 +518,7 @@ void main(){
     c=calderaSky(d);
   }else{
     if(realm==0){
-      float cotton=clouds(d.xz*(1.72/(.16+abs(d.y)))+vec2(eye.w*.007,0.));
-      vec3 puff=mix(vec3(.78,.76,.9),vec3(1.06,1.,.95),cotton);
-      c=mix(c,puff,smoothstep(.39,.71,cotton-.17*d.y)*smoothstep(0.,.09,d.y));
+      c=heavenSky(d,pixel);
     }
     float s=max(0.,dot(d,sun.xyz));
     c+=(realm==0 ? vec3(1.,.79,.44) : vec3(.57,.77,1.))
@@ -496,8 +575,8 @@ export function createGL(canvas) {
   const gl = canvas.getContext('webgl2', { alpha:false, antialias:false, depth:true });
   if (!gl) throw new Error('WebGL2 unavailable');
   const R = { gl, realms:{}, dyn:[], stats:{ gpu:0, gpuN:0, tris:0, below:0, gpuHist:new Float32Array(600) } };
-  const scene = program(gl, vertex, fragment, 'vp ground player preview blossoms');
-  const sky = program(gl, skyVertex, skyFragment, 'view span opening sea');
+  const scene = program(gl, vertex, fragment, 'vp ground player preview blossoms cloudTex rippleTex');
+  const sky = program(gl, skyVertex, skyFragment, 'view span opening sea cloudTex');
   const proj = new Float32Array(16), view = new Float32Array(16), lowerVP = new Float32Array(16);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.GEQUAL); gl.clearDepth(0);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -507,6 +586,29 @@ export function createGL(canvas) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,atlas);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   gl.useProgram(scene.id); gl.uniform1i(scene.blossoms,0);
+  gl.uniform1i(scene.cloudTex,1); gl.uniform1i(scene.rippleTex,2);
+  gl.useProgram(sky.id); gl.uniform1i(sky.cloudTex,1);
+  const patterns=[1,2].map(unit => {
+    const t=gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    return unit;
+  });
+  gl.activeTexture(gl.TEXTURE0);
+  // 구름과 물결 무늬도 천국에 처음 들어갈 때 한 번만 굽는다. 물결 기울기는 0.5를 중심으로 6분의 1로 담는다.
+  function uploadPatterns() {
+    if (!patterns.length) return;
+    const ripple=rippleField(256);
+    for (let k=0; k<ripple.px.length; k+=4) { ripple.px[k]=ripple.px[k]/6+.5; ripple.px[k+1]=ripple.px[k+1]/6+.5; }
+    for (const [unit,noise] of [[1,cloudNoise(256)],[2,ripple]]) {
+      gl.activeTexture(gl.TEXTURE0+unit);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,noise.n,noise.n,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes(noise));
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    gl.activeTexture(gl.TEXTURE0); patterns.length=0;
+  }
   function uploadBlossoms() {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
@@ -554,7 +656,7 @@ export function createGL(canvas) {
     const contact=heaven && contactField(protos,W.HF);
     const lanterns=S.name==='hell' && lanternField(protos,W.HF);
     if (heaven) {
-      uploadBlossoms();
+      uploadBlossoms(); uploadPatterns();
       protos=flora(protos,true);
     }
     const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W,contact,lanterns)), protos:[] };

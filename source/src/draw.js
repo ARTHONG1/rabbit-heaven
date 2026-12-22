@@ -37,8 +37,8 @@ export function resize(R, w, h) {
   R.w = w; R.h = h;
   const hdrV = hdr.createView();
   R.sceneV = scene.createView();
-  R.waterBG = R.water && device.createBindGroup({ layout: R.waterBGL, entries: [
-    { binding: 0, resource: R.sceneV }, { binding: 1, resource: R.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
+  R.depthV = msDep.createView();
+  R.waterBG = R.water && R.bindWater(R.hmap);
   // 후처리 패스 목록 (유니폼은 패스마다 따로)
   const post = (srcV, srcW, srcH, dstV, pipe, mode, bloomV = hdrV, aoV = R.noAO.createView()) => {
     const u = ubuf(16);
@@ -60,7 +60,7 @@ export function resize(R, w, h) {
     { binding: 0, resource: hdrV }, { binding: 1, resource: R.linSmp }, { binding: 2, resource: bv[0] }, { binding: 3, resource: { buffer: R.tone.u } }, { binding: 4, resource: aoV }] });
   R.aoBG = device.createBindGroup({ layout: R.aoBGL, entries: [{ binding: 0, resource: msDep.createView() }, { binding: 1, resource: { buffer: R.aoU } }] });
   R.aoDesc = { colorAttachments: [{ view: aoV, loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 0] }] };
-  const msV = msCol.createView(), dV = msDep.createView();
+  const msV = msCol.createView(), dV = R.depthV;
   // 굴절이 필요한 프레임만 원본을 scene에 직접 resolve한다. 나머지는
   // MSAA 색상·깊이를 보관하지 않고 최종 HDR로 바로 resolve한다.
   R.mainDesc = {
@@ -73,7 +73,7 @@ export function resize(R, w, h) {
   };
   R.waterDesc = {
     colorAttachments: [{ view: msV, resolveTarget: hdrV, loadOp: 'load', storeOp: 'discard' }],
-    depthStencilAttachment: { view: dV, depthLoadOp: 'load', depthStoreOp: 'discard' },
+    depthStencilAttachment: { view: dV, depthReadOnly: true }, // 물이 같은 깊이를 읽어 두께와 반사를 구한다
   };
   if (!R.shadowDesc) R.shadowDesc = { colorAttachments: [], depthStencilAttachment: { view: R.shadowTex.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } };
 }
@@ -282,10 +282,10 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   // ── 장면 ──
   // 물 셰이더의 정점은 평면 그대로다. 파문은 픽셀 색만 바꾸므로
   // 사각형 전체가 한 시야 평면 바깥일 때만 굴절 패스를 생략한다.
-  const waterVisible = R.water && pondInView(R.realm.W);
+  const waterVisible = R.water && cam.y > R.realm.W.WATER_Y && pondInView(R.realm.W); // 수면보다 낮은 시점에서는 물 윗면을 그리지 않는다
   const sceneDesc = waterVisible ? R.mainDesc : R.directDesc;
   const useAO = R.quality > 0.95 && !R.noContact;
-  R.directDesc.depthStencilAttachment.depthStoreOp = R.waterDesc.depthStencilAttachment.depthStoreOp = useAO ? 'store' : 'discard';
+  R.directDesc.depthStencilAttachment.depthStoreOp = useAO ? 'store' : 'discard';
   sceneDesc.timestampWrites = ts && !nearOn ? R.tsBegin : undefined;
   pass = enc.beginRenderPass(sceneDesc);
   pass.setBindGroup(0, R.frameBG);

@@ -49,13 +49,15 @@ fn bridgeMask(wp: vec3f, r: vec3f) -> f32 {
 `;
 }
 
-// 물: 장면 색/깊이 복사본을 읽어 굴절, 하늘 반사, 물가 거품
+// 물: 장면 색과 깊이를 읽어 굴절, 물속 두께, 주변 물체의 반사, 바닥 빛무늬, 물가를 만든다.
 export const WATER = (COMMON, W) => {
   const bridge = bridgeReflection(W);
   return COMMON + bridge + /* wgsl */ `
 @group(1) @binding(0) var sceneCol: texture_2d<f32>;
 @group(1) @binding(1) var hmap: texture_2d<f32>;
 @group(1) @binding(2) var linSmp: sampler;
+@group(1) @binding(3) var sceneDepth: texture_depth_multisampled_2d;
+const NEAR = .08;   // draw.js 원근 투영의 가까운 면. 시야 깊이 = NEAR / 깊이값, 하늘은 0
 fn groundH(xz: vec2f) -> f32 {
   let dim = vec2f(textureDimensions(hmap));
   let f = clamp((xz + 180.0) / 360.0 * (dim - 1.0), vec2f(0.0), dim - 1.001);
@@ -69,61 +71,126 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f };
   var o: VO; o.wp = p; o.pos = F.vp * vec4f(p, 1.0); return o;
 }
 
-fn waveN(xz: vec2f) -> vec3f {
+fn depthAt(uv: vec2f) -> f32 {
+  return textureLoad(sceneDepth, vec2i(clamp(uv, vec2f(0.0), vec2f(.9999)) * F.res.xy), 0);
+}
+// 크기와 방향이 다른 잔물결 세 겹. 멀어지면 축소본이 잔결을 저절로 지운다. xy = 기울기, z = 마루
+fn waves(p: vec2f) -> vec3f {
   let t = F.cam.w;
-  var dx = 0.0; var dz = 0.0;
-  let dirs = array<vec2f, 5>(vec2f(0.8, 0.6), vec2f(-0.5, 0.86), vec2f(0.95, -0.3), vec2f(-0.2, -0.98), vec2f(0.6, 0.8));
-  let fr = array<f32, 5>(0.9, 1.7, 3.1, 5.3, 8.9);
-  let am = array<f32, 5>(0.020, 0.012, 0.007, 0.004, 0.0022);
-  for (var i = 0; i < 5; i++) {
-    let k = fr[i];
-    let ph = dot(dirs[i], xz) * k + t * sqrt(9.8 * k) * 0.55;
-    let c = cos(ph) * am[i] * k;
-    dx += dirs[i].x * c; dz += dirs[i].y * c;
+  let turn = mat2x2f(.74,.67,-.67,.74);
+  let a = textureSample(rippleTex, tileSmp, p * .137 + vec2f(.021,.013) * t);
+  let b = textureSample(rippleTex, tileSmp, turn * p * .41 + vec2f(-.047,.031) * t);
+  let c = textureSample(rippleTex, tileSmp, p * .043 + vec2f(-.006,.009) * t);
+  // 바람이 스치는 자리만 잘게 일고, 나머지는 거울처럼 잔잔하다.
+  let gust = smoothstep(.34, .72, cloudAt(p * .017 + vec2f(.008,.005) * t, 0.0).b);
+  let slope = a.xy * mix(.016, .036, gust) + (b.xy * turn) * mix(.007, .027, gust) + c.xy * .014;
+  return vec3f(slope, gust);
+}
+// 화면에 보이는 물체의 반사. 광선을 화면 위 직선으로 옮겨 깊이와 견준다. w = 믿을 수 있는 정도
+fn mirror(wp: vec3f, r: vec3f, pix: vec2f, z0: f32) -> vec4f {
+  let steps = select(select(0, 12, F.misc.z > .7), 22, F.misc.z > .95);
+  if (steps == 0) { return vec4f(0.0); }
+  let origin = pix * F.res.zw;
+  let clip = F.vp * vec4f(wp + r * 170.0, 1.0);
+  if (clip.w < .5) { return vec4f(0.0); }
+  let way = clip.xy / clip.w * vec2f(.5,-.5) + .5 - origin;
+  let fall = NEAR / clip.w - z0;
+  // 화면을 벗어나기 직전까지만 나눠 걷는다.
+  let room = select(select(-origin, 1.0 - origin, way > vec2f(0.0)) / way, vec2f(9.0), abs(way) < vec2f(1e-5));
+  let far = min(1.0, min(room.x, room.y));
+  let jitter = fract(52.9829189 * fract(dot(pix, vec2f(.06711056, .00583715))));
+  var before = 0.0;
+  for (var i = 0; i < steps; i++) {
+    let u = (f32(i) + .75 + .25 * jitter) / f32(steps);
+    let s = far * u * (.35 + .65 * u);
+    let zr = z0 + fall * s;
+    let zs = depthAt(origin + way * s);
+    if (zs > zr) {
+      let gap = NEAR / zr - NEAR / zs;
+      let stride = NEAR / zr - NEAR / (z0 + fall * before);
+      if (gap < max(3.0, stride * 3.0)) {
+        var lo = before; var hi = s;
+        for (var k = 0; k < 5; k++) {
+          let m = (lo + hi) * .5;
+          if (depthAt(origin + way * m) > z0 + fall * m) { hi = m; } else { lo = m; }
+        }
+        let uv = origin + way * hi;
+        let miss = NEAR / (z0 + fall * hi) - NEAR / max(depthAt(uv), 1e-6);
+        let border = min(min(uv.x, 1.0 - uv.x) * 14.0, min(uv.y, 1.0 - uv.y) * 9.0);
+        let sure = saturate(border) * (1.0 - smoothstep(2.0, 9.0, miss));
+        // 잔물결은 반사를 위아래로 길게 번지게 한다. 먼 물체일수록 넓게 읽어 잎과 가지가 점으로 튀지 않는다.
+        let reach = length(way * hi * F.res.xy);
+        let soft = F.res.zw * vec2f(1.0 + reach * .014, 2.0 + reach * .045);
+        var sum = vec3f(0.0);
+        for (var k = 0; k < 6; k++) {
+          let o = vec2f(f32(k % 2) * 2.0 - 1.0, (f32(k) + jitter) / 3.0 - 1.0);
+          sum += min(textureSampleLevel(sceneCol, linSmp, clamp(uv + o * soft, vec2f(.001), vec2f(.999)), 0.0).rgb, vec3f(2.2));
+        }
+        return vec4f(sum / 6.0, sure);
+      }
+    }
+    before = s;
   }
-  let micro = vec2f(vnoise(xz * 11.0 + t * 0.7), vnoise(xz * 11.0 - t * 0.6 + 7.0)) - 0.5;
-  return normalize(vec3f(-dx - micro.x * 0.05, 1.0, -dz - micro.y * 0.05));
+  return vec4f(0.0);
 }
 
 @fragment fn fs(i: VO) -> @location(0) vec4f {
-  let n = waveN(i.wp.xz);
-  let v = normalize(F.cam.xyz - i.wp);
+  let wave = waves(i.wp.xz);
+  let grain = fwidth(i.wp.x) + fwidth(i.wp.z);
+  let toCam = F.cam.xyz - i.wp;
+  let dist = length(toCam);
+  let v = toCam / dist;
   let uv0 = i.pos.xy * F.res.zw;
-  // 바닥까지 물 두께 (높이맵으로 계산)
-  let depthY = max(i.wp.y - groundH(i.wp.xz), 0.0);
-  let thick = depthY / max(v.y, 0.12);
-  // 굴절 오프셋 (얕은 곳일수록 작게)
-  ${W?.NAME === 'heaven' ? `// 화면에 투영한 잔물결: 시점이 회전해도 굴절은 연못에 고정된다.
-  let ripple = (F.vp * vec4f(n.x, 0.0, n.z, 0.0)).xy;
-  let off = ripple * vec2f(.034,-.034) * smoothstep(.03,1.6,depthY);` : 'let off = n.xz * 0.035 * clamp(depthY, 0.0, 1.0);'}
-  let ruv = clamp(uv0 + off, vec2f(0.0), vec2f(1.0));
-  var refr = textureSampleLevel(sceneCol, linSmp, ruv, 0.0).rgb;
-  // 흡수: 맑은 연못 → 깊어지면 청록
-  let absorb = exp(-vec3f(0.30, 0.08, 0.10) * thick * 0.9);
-  let deep = vec3f(0.10, 0.42, 0.45) * (1.0 - absorb);
-  refr = refr * absorb + deep;
-  // 반사
-  // 거울 연못: 물결을 줄이고 반사를 강하게
-  let nm = normalize(mix(vec3f(0.0, 1.0, 0.0), n, 0.35));
-  let r = reflect(-v, nm);
-  var refl = skyColor(normalize(vec3f(r.x, abs(r.y), r.z))) * 1.05;
   let sd = normalize(F.sun.xyz);
-  let spec = pow(max(dot(r, sd), 0.0), 600.0) * 40.0 + pow(max(dot(r, sd), 0.0), 60.0) * 0.6;
-  ${W?.NAME === 'heaven' ? `let sh = shadowAt(i.wp, vec3f(0.0, 1.0, 0.0));
+  let depthY = max(i.wp.y - groundH(i.wp.xz), 0.0);
+  // 굴절: 물 앞에 선 물체가 번져 들어오면 원래 자리를 읽는다.
+  let ripple = (F.vp * vec4f(wave.x, 0.0, wave.y, 0.0)).xy;
+  var ruv = clamp(uv0 + ripple * vec2f(-.040,.040) * smoothstep(.03,1.6,depthY), vec2f(.001), vec2f(.999));
+  var floorZ = depthAt(ruv);
+  if (floorZ > i.pos.z) { ruv = uv0; floorZ = depthAt(uv0); }
+  let scene = textureSampleLevel(sceneCol, linSmp, ruv, 0.0).rgb;
+  // 시선이 지나는 실제 물속 거리. 잠긴 돌과 연잎 줄기도 깊이에 맞게 흐려진다.
+  let flatThick = depthY / max(v.y, .12);
+  let span = (NEAR / max(floorZ, 1e-6) - NEAR / i.pos.z) * dist * i.pos.z / NEAR;
+  let thick = clamp(select(span, flatThick, floorZ <= 0.0), 0.0, 24.0);
+  let sh = shadowAt(i.wp, vec3f(0.0, 1.0, 0.0));
+  let ground = i.wp - v * thick;
+  let under = max(i.wp.y - ground.y, 0.0);
+  // 물결이 볼록렌즈처럼 모은 빛이 바닥에 그물무늬로 맺힌다.
+  let shallows = smoothstep(.03,.30,under) * (1.0 - smoothstep(.5,3.0,under));
+  var refr = scene;
+  if (shallows * sh > .01) {
+    let p = ground.xz + sd.xz / sd.y * under * .6;
+    let k1 = textureSample(rippleTex, tileSmp, p * .19 + vec2f(.024,.017) * F.cam.w).b;
+    let k2 = textureSample(rippleTex, tileSmp, p.yx * .23 - vec2f(.019,.022) * F.cam.w).b;
+    let net = 1.0 - smoothstep(0.0, .20, abs(k1 - k2));
+    refr *= 1.0 + (net * net * 1.15 - .22) * sh * shallows;
+  }
+  let absorb = exp(-vec3f(.27,.062,.070) * thick);
+  refr = refr * absorb + vec3f(.10,.36,.43) * (.62 + .38 * sh) * (1.0 - absorb);
+  // 반사: 화면에 있는 섬과 나무를 먼저 찾고, 없으면 하늘을 비춘다.
+  let nm = normalize(vec3f(-wave.x, 1.0, -wave.y));
+  var r = reflect(-v, nm);
+  r = normalize(vec3f(r.x, abs(r.y) + .002, r.z));
   let bridge = ${bridge ? 'bridgeMask(i.wp, r)' : '0.0'};
-  refl = mix(refl, vec3f(.16,.095,.11) + .09 * SUNC * sh, bridge * .98);
-  // 햇빛이 닿는 얕은 바닥에 잔물결이 모이는 밝은 결.
-  let silk = sin(i.wp.x * 4.2 + n.z * 41.0 + F.cam.w) * sin(i.wp.z * 3.8 + n.x * 38.0 - F.cam.w * .63);
-  let shallows = smoothstep(.03,.35,depthY) * (1.0 - smoothstep(.35,2.7,depthY));
-  refr += vec3f(.22,.32,.24) * smoothstep(.51,.96,silk) * sh * shallows;
-  let base = mix(.07,.33,smoothstep(.04,1.9,depthY));
+  // 물체 반사는 물결을 절반쯤만 따라가게 해, 움직일 때 가지와 난간이 잘게 깜빡이지 않는다.
+  let calm = reflect(-v, normalize(vec3f(-wave.x * .45, 1.0, -wave.y * .45)));
+  let seen = mirror(i.wp, normalize(vec3f(calm.x, abs(calm.y) + .002, calm.z)), i.pos.xy, i.pos.z);
+  var refl = vec3f(0.0);
+  if (seen.w < .999) { refl = mix(skyColor(r) * .97, vec3f(.16,.095,.11) + .09 * SUNC * sh, bridge * .98); }
+  refl = mix(min(refl, vec3f(7.0)), seen.rgb, seen.w);
+  let base = mix(.03, .15, smoothstep(.04,1.9,depthY));
   let fres = base + (1.0 - base) * pow(1.0 - saturate(dot(nm, v)), 5.0);
-  var c = mix(refr, refl, fres) + SUNC * spec * sh * (1.0 - bridge);` : `let fres = 0.35 + 0.65 * pow(1.0 - max(dot(nm, v), 0.0), 5.0);
-  var c = mix(refr, refl, fres) + SUNC * spec * shadowAt(i.wp, vec3f(0.0, 1.0, 0.0));`}
-  // 물가 거품/얕은 물
-  let foam = smoothstep(0.22, 0.0, depthY) * (0.5 + 0.5 * vnoise(i.wp.xz * 6.0 + F.cam.w * 0.4));
-  c = mix(c, vec3f(1.0, 0.98, 0.95) * F.sun.w * 0.4, foam * 0.3);
-  c = applyFog(c, i.wp);
+  // 멀수록 한 픽셀에 여러 물결이 들어와 햇빛 반짝임이 넓게 번진다.
+  let gloss = mix(1100.0, 170.0, smoothstep(.01, .30, grain));
+  let glint = pow(max(dot(r, sd), 0.0), gloss) * gloss * .032 + pow(max(dot(r, sd), 0.0), 70.0) * .35;
+  var c = mix(refr, refl, fres) + SUNC * min(glint * .45, 2.5) * sh * (1.0 - max(bridge, seen.w)) * (.35 + .65 * fres);
+  // 물가: 얇은 물막은 바닥에 스며들고, 드나드는 가장자리에만 잔거품이 남는다.
+  let lap = depthY + (textureSample(rippleTex, tileSmp, i.wp.xz * .11 + vec2f(.012,-.016) * F.cam.w).b - .5) * .09;
+  let froth = cloudAt(i.wp.xz * .55 + wave.xy * .4 + vec2f(.010,.006) * F.cam.w, max(log2(grain * 140.0), 0.0)).g;
+  let foam = smoothstep(.13, .035, lap) * smoothstep(-.03, .03, lap) * smoothstep(.42, .74, froth);
+  c = mix(c, vec3f(.95,.93,.92) * (.50 + .75 * sh), foam * .55);
+  c = mix(applyFog(c, i.wp), textureSampleLevel(sceneCol, linSmp, uv0, 0.0).rgb, 1.0 - smoothstep(0.0, .045, depthY));
   return vec4f(c, 1.0);
 }
 `;

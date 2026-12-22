@@ -17,6 +17,9 @@ struct Frame {
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
 @group(0) @binding(2) var shadowSmp: sampler_comparison;
 @group(0) @binding(3) var nearMap: texture_depth_2d;
+@group(0) @binding(4) var cloudTex: texture_2d<f32>;   // sky-noise.js: 몸통, 솜털, 굴곡, 쓸린 결
+@group(0) @binding(5) var rippleTex: texture_2d<f32>;  // sky-noise.js: 기울기 xz, 높이, 마루
+@group(0) @binding(6) var tileSmp: sampler;
 
 const PI = 3.14159265;
 fn hash12(p: vec2f) -> f32 {
@@ -112,65 +115,165 @@ fn bump(n: vec3f, wp: vec3f, height: f32, fade: f32) -> vec3f {
 `;
 // 천국 전용 대기. 생활동과 블록 세계는 기존 하늘과 안개를 그대로 쓴다.
 const heavenAir = /* wgsl */ `
+fn cloudAt(uv: vec2f, lod: f32) -> vec4f { return textureSampleLevel(cloudTex, tileSmp, uv, lod); }
+// 화면 한 픽셀이 무늬에서 차지하는 크기로 축소본을 고른다. 수평선에서도 자글거리지 않는다.
+fn cloudLod(size: f32) -> f32 {
+  return max(log2(max(size * F.res.w * f32(textureDimensions(cloudTex).x), 1e-4)), 0.0);
+}
+// 수평선의 공기빛: 해 쪽은 금빛, 등진 쪽은 새벽 그림자가 남은 연보라. 하늘과 구름바다가 여기서 만난다.
+fn horizonAir(d: vec3f) -> vec3f {
+  let sd = normalize(F.sun.xyz);
+  let side = dot(normalize(d.xz + vec2f(1e-5)), normalize(sd.xz)) * .5 + .5;
+  return mix(vec3f(.70,.62,.80), vec3f(1.16,.84,.64), smoothstep(.1, 1.0, side)) + SUNC * .34 * pow(side, 14.0);
+}
+// 멀리 솟은 뭉게구름 한 겹. x = 덮는 정도, y = 볕, z = 두께
+fn tower(az: f32, h: f32, tiles: f32, seed: f32, top: f32, lod: f32) -> vec3f {
+  let drift = seed + F.cam.w * .00022 * tiles;
+  let crown = cloudAt(vec2f(az * tiles + drift, seed), 3.0).b;
+  let peak = top * (.12 + 1.75 * smoothstep(.34, .84, crown));
+  if (h > peak + top * .5) { return vec3f(0.0); }
+  let uv = vec2f(az * tiles + drift, seed - h * tiles * .1592);
+  let a = cloudAt(uv, lod);
+  let fine = cloudAt(uv * 3.0 + .37, lod + 1.585).g;
+  let puff = (a.r - .5) * .55 + (a.g - .5) * .62 + (fine - .5) * .22;
+  let edge = peak - h + puff * top * .9;
+  let cover = smoothstep(0.0, top * .10, edge);
+  if (cover <= 0.0) { return vec3f(0.0); }
+  // 해가 있는 쪽으로 옮겨 읽은 두께와 견주면 둥근 덩어리마다 볕과 그늘이 갈린다.
+  let sd = normalize(F.sun.xyz);
+  let turn = fract(atan2(sd.z, sd.x) / 6.2831853 - az + .5) - .5;
+  let to = normalize(vec2f(turn * 6.2831853, h - sd.y) + vec2f(1e-4));
+  let b = cloudAt(uv + to * .017, lod);
+  let c = cloudAt(uv + to * .052, lod + 1.0);
+  let near = (a.r - b.r) * .55 + (a.g - b.g) * .62;
+  let wide = (a.r - c.r) * .8;
+  let light = clamp(.50 + near * 1.75 + wide * .75 + (h / max(peak, .01) - .5) * .32, 0.0, 1.0);
+  return vec3f(cover, light, smoothstep(0.0, top * .55, edge));
+}
+fn towerColor(t: vec3f, sunward: f32, haze: f32, air: vec3f) -> vec3f {
+  var c = mix(vec3f(.40,.41,.66), vec3f(1.46,1.17,.93), t.y * t.y * (3.0 - 2.0 * t.y));
+  c = mix(c, vec3f(.92,.66,.70), (1.0 - abs(t.y * 2.0 - 1.0)) * .22);  // 볕과 그늘 사이의 분홍
+  c += SUNC * sunward * (1.0 - t.z) * 1.5;                              // 얇은 가장자리를 뚫는 빛
+  return mix(c, air, haze);
+}
+
 fn skyAbove(d: vec3f) -> vec3f {
   let sd = normalize(F.sun.xyz);
   let h = max(d.y, 0.0);
   let mu = max(dot(d, sd), 0.0);
   let sunward = pow(mu, 6.0);
-  // 복숭아색 수평선에서 청명한 푸른 하늘로. 해를 등진 구름에는 엷은 보랏빛.
-  var c = mix(vec3f(.98,.69,.59), vec3f(.057,.22,.68), pow(min(h * 2.1, 1.0), .44));
-  let wind = vec2f(.005, .0015) * F.cam.w;
-  if (h > .008) {
-    let p = d.xz * (1.77 / (.16 + h)) + wind;
-    let curl = fbm2(p * 1.5, 2);
-    let q = fbm2(p + .74 * curl, 4);
-    let cotton = smoothstep(.33, .71, q - .20 * h) * smoothstep(.008, .09, h);
-    let cloud = mix(vec3f(.63,.61,.83), vec3f(1.33,1.09,.91), q);
-    c = mix(c, cloud, cotton) + SUNC * sunward * cotton * (1.0 - cotton) * 1.65;
-  }
-  if (h < .10) {
-    // 두 겹의 먼 구름 둑 사이로 떠 있는 섬. 방위각 경계 없이 수평선을 잇는다.
-    let bank = fbm2(d.xz * 7.0 + wind, 3);
-    let ridge = .014 + .036 * bank + .014 * vnoise(d.xz * 56.0);
-    let island = smoothstep(.58,.73,vnoise(d.xz * 10.0 + 2.7));
-    c = mix(c, vec3f(.51,.50,.72), island * (1.0 - smoothstep(ridge - .006, ridge, h)) * .65);
-    let lip = .073 * bank - .014;
-    let mist = 1.0 - smoothstep(lip - .015, lip + .025, h);
-    c = mix(c, mix(vec3f(.76,.67,.84), vec3f(1.3,.99,.80), bank), mist * .76);
-  }
-  // 보름달과 해무리는 남기되 넓은 후광보다 해 가까이 빛을 모은다.
+  let air = horizonAir(d);
+  // 지평선 공기빛에서 맑은 청색, 머리 위 짙은 쪽빛으로.
+  var c = mix(air, vec3f(.25,.45,.86), 1.0 - exp(-h * 8.5));
+  c = mix(c, vec3f(.050,.185,.60), smoothstep(.04, .80, h));
+  c += SUNC * (.30 * sunward + .10 * pow(mu, 2.0) * (1.0 - h));
+  // 보름달은 구름 뒤에 있다.
   let md = dot(d, normalize(MOON_DIR));
-  c = mix(c, vec3f(1.9,1.85,1.75), smoothstep(.99955,.9997,md));
-  c += vec3f(.05,.05,.07) * pow(max(md,0.0),200.0);
+  if (md > .9) {
+    c = mix(c, vec3f(1.9,1.85,1.75) * (.86 + .28 * cloudAt(d.xy * 9.0, 0.0).b), smoothstep(.99955,.9997,md));
+    c += vec3f(.05,.05,.07) * pow(md,200.0);
+  }
   let halo = (mu - .927) * 95.0;
-  c += SUNC * (.38 * sunward + 1.15 * pow(mu,140.0) + .08 * exp(-halo * halo));
-  return c + SUNC * 80.0 * smoothstep(.9994, .9998, mu);
+  c += SUNC * (1.15 * pow(mu,140.0) + .05 * exp(-halo * halo) + 80.0 * smoothstep(.9994, .9998, mu));
+
+  let wind = vec2f(.0011, .0004) * F.cam.w;
+  if (h > .03) {
+    let p = d.xz / (.13 + h);
+    let size = 1.03 / ((.13 + h) * sqrt(.13 + h));
+    // 아주 높은 새털구름: 바람결을 따라 길게 쓸린다.
+    let s = vec2f(dot(p, vec2f(.80,.60)) * .070, dot(p, vec2f(-.60,.80)) * .21) + wind * .45;
+    let veil = cloudAt(s, cloudLod(size * .16));
+    let strand = cloudAt(s * vec2f(2.0, 5.0) + .31, cloudLod(size * .6)).a;
+    let cirrus = smoothstep(.54, .98, veil.b * .62 + veil.a * .18 + strand * .30) * smoothstep(.05, .28, h);
+    c = mix(c, vec3f(1.06,.98,1.02) + SUNC * sunward * .7, cirrus * .50);
+    // 가운데 높이의 조각구름: 밑면은 그늘지고 해 쪽 가장자리가 빛난다.
+    let q = p * .155 + wind;
+    let lod = cloudLod(size * .155);
+    let a = cloudAt(q, lod);
+    let f = cloudAt(q * 3.7 + .13, lod + 1.9);
+    let body = a.r * .70 + a.b * .36 + (f.g - .5) * .24 + (f.r - .5) * .10;
+    let cover = smoothstep(.675, .800, body) * smoothstep(.07, .30, h);
+    if (cover > 0.0) {
+      let b = cloudAt(q + normalize(sd.xz) * .022, lod);
+      let toSun = b.r * .70 + b.b * .36;
+      let thick = smoothstep(.60, .95, body);
+      let lit = clamp(.66 + (a.r * .70 + a.b * .36 - toSun) * 3.4 + (f.g - .5) * .5 - thick * .42, 0.0, 1.0);
+      let cloud = mix(vec3f(.47,.49,.74), vec3f(1.44,1.20,1.0), lit) + SUNC * sunward * (1.0 - thick) * 1.6;
+      c = mix(c, cloud, cover * .94);
+    }
+  }
+  if (h < .42) {
+    // 수평선을 따라 선 뭉게구름 두 겹. 먼 겹일수록 공기빛에 잠긴다.
+    let az = atan2(d.z, d.x) / 6.2831853;
+    let far = tower(az, h, 6.0, .17, .060, cloudLod(.98));
+    if (far.x > 0.0) { c = mix(c, towerColor(far, sunward, .38, air), far.x); }
+    let close = tower(az, h, 3.0, .61, .100, cloudLod(.49));
+    if (close.x > 0.0) { c = mix(c, towerColor(close, sunward, .16 + .30 * (1.0 - smoothstep(0.0, .12, h)), air), close.x); }
+    if (h < .10) {
+      // 구름 둑 사이로 떠 있는 먼 섬
+      let ridge = .013 + .030 * vnoise(d.xz * 14.0) + .012 * vnoise(d.xz * 56.0);
+      let island = smoothstep(.60, .74, vnoise(d.xz * 10.0 + 2.7));
+      c = mix(c, mix(vec3f(.46,.47,.70), air, .30), island * (1.0 - smoothstep(ridge - .004, ridge, h)) * .72);
+      let mist = .024 * cloudAt(vec2f(az * 4.0 + wind.x, .43), 2.0).b;
+      c = mix(c, air, 1.0 - smoothstep(0.0, .030 + mist, h));
+    }
+  }
+  return c;
 }
 
-// 구름바다: 같은 바람에 흐르는 굴곡을 해 쪽에서 한 번 더 읽어 골과 볕을 나눈다.
-fn cloudMass(q: vec2f) -> f32 {
-  return fbm2(q + 1.22 * fbm2(q * 1.47, 2), 4);
+// 구름바다: 솟은 덩어리의 높이를 짧게 따라가 실제로 앞뒤가 가려지게 한다.
+const SEA_RISE = 8.0;
+fn seaHeight(p: vec2f, swell: f32, lod: f32) -> f32 {
+  let s = cloudAt(p * .0078, lod);
+  return clamp(s.r * .66 + s.g * .16 + s.b * .18 + swell, 0.0, 1.0);
 }
 fn cloudSea(d: vec3f) -> vec3f {
-  let t = (CLOUD_Y - F.cam.y) / min(d.y, -.002);
-  let horizon = skyAbove(vec3f(d.x, 0.0, d.z) / max(length(d.xz), .001));
-  if (t >= 650.0) { return horizon; }
+  let down = max(-d.y, .002);
+  let flat = (F.cam.y - CLOUD_Y) / down;
+  let horizon = horizonAir(d);
+  if (flat >= 900.0) { return horizon; }
   let sd = normalize(F.sun.xyz);
-  let p = F.cam.xz + d.xz * t;
-  let wind = vec2f(.012,.0048) * F.cam.w;
-  let q = p * .032 + wind;
-  let mass = cloudMass(q);
-  let slope = mass - cloudMass(q + sd.xz * .082);
-  let detail = 1.0 - smoothstep(120.0, 420.0, t);
-  let light = clamp(.95 + 1.85 * slope * detail, .69, 1.33);
-  let crest = smoothstep(.24, .69, mass);
-  var c = mix(vec3f(.29,.28,.49), vec3f(1.24,.99,.87), crest) * light;
-  // 2차 층은 더 천천히 흘러 골짜기 아래로 비친다.
-  let lower = fbm2(p * .019 + wind * .36 + 9.0, 3);
-  c = mix(c, vec3f(.65,.54,.79) + SUNC * .46 * lower, (1.0 - crest) * smoothstep(.31,.69,lower));
-  c += SUNC * pow(max(dot(d,sd),0.0),6.0) * (.26 + .45 * crest);
-  let coverage = smoothstep(.002,.11,-d.y) * (1.0 - smoothstep(65.0,650.0,t));
-  return mix(horizon, c, coverage);
+  let sunXZ = normalize(sd.xz);
+  let wind = vec2f(.30,.12) * F.cam.w;
+  let foot = flat / pow(down, .6);
+  let lod = cloudLod(foot * .0078);
+  let p0 = F.cam.xz + d.xz * flat + wind;
+  // 큰 너울이 같은 무늬의 반복을 지우고 골짜기와 봉우리를 나눈다.
+  let swell = (cloudAt(p0 * .00171 + .3, 0.0).b - .5) * .85;
+  let rise = SEA_RISE * (1.0 - smoothstep(110.0, 420.0, flat));
+  var p = p0; var high = 0.0;
+  if (rise > .2) {
+    let steps = select(4, 8, F.misc.z > .7);
+    let reach = d.xz * min(rise / down, 60.0);
+    let start = p0 - reach * .55;
+    var last = 0.0; var gap = 1.0; var u = 0.0;
+    for (var i = 1; i <= steps; i++) {
+      u = f32(i) / f32(steps);
+      high = seaHeight(start + reach * u, swell, lod);
+      let g = 1.0 - u - high;
+      if (g <= 0.0) { u = mix(last, u, gap / max(gap - g, 1e-4)); break; }
+      last = u; gap = g;
+    }
+    p = start + reach * u;
+  }
+  high = seaHeight(p, swell, lod);
+  let turn = mat2x2f(.80,.60,-.60,.80) * p;
+  let fine = cloudAt(turn * .031, lod + 2.0);
+  let fineSun = cloudAt((turn + mat2x2f(.80,.60,-.60,.80) * sunXZ * .9) * .031, lod + 2.0);
+  let near = seaHeight(p + sunXZ * 2.4, swell, lod);
+  let wide = seaHeight(p + sunXZ * 8.0, swell, lod + 1.0);
+  let crisp = 1.0 - smoothstep(60.0, 380.0, flat);
+  let slope = (high - near) * 2.7 + ((fine.g - fineSun.g) * .85 + (fine.r - fineSun.r) * .5) * crisp;
+  let shade = smoothstep(.02, .34, wide - high);
+  let light = clamp(.56 + slope + (high - .5) * .55 - shade * .38, 0.0, 1.0);
+  var c = mix(vec3f(.36,.36,.62), vec3f(1.36,1.09,.90), light * light * (3.0 - 2.0 * light));
+  c = mix(c, vec3f(.98,.70,.76), (1.0 - abs(light * 2.0 - 1.0)) * .24);
+  // 낮은 골은 아래 하늘이 비치는 푸른 그늘
+  let hollow = 1.0 - smoothstep(.10, .46, high + (fine.g - .5) * .16);
+  c = mix(c, vec3f(.25,.29,.56), hollow * .72);
+  c += SUNC * pow(max(dot(d,sd),0.0),6.0) * (.16 + .55 * light);
+  let clear = exp(-max(flat - 30.0, 0.0) * .0052);
+  return mix(horizon, c, clear * smoothstep(.002,.05,down));
 }
 
 fn skyColor(d: vec3f) -> vec3f {
