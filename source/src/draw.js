@@ -24,8 +24,8 @@ export function resize(R, w, h) {
   const mk = (ww, hh, fmt, usage, samples = 1) => device.createTexture({ size: [ww, hh], format: fmt, usage, sampleCount: samples });
   const msCol = mk(w, h, HDR, T.RENDER_ATTACHMENT, SAMPLES);
   const msDep = mk(w, h, DEPTH, T.RENDER_ATTACHMENT, SAMPLES);
-  const hdr = mk(w, h, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING | T.COPY_SRC);
-  const scene = mk(w, h, HDR, T.TEXTURE_BINDING | T.COPY_DST);
+  const hdr = mk(w, h, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING);
+  const scene = mk(w, h, HDR, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING);
   const blooms = [];
   let bw = w, bh = h;
   for (let i = 0; i < BLOOM_LV; i++) {
@@ -36,7 +36,7 @@ export function resize(R, w, h) {
   R.w = w; R.h = h;
   const hdrV = hdr.createView();
   R.sceneV = scene.createView();
-  R.waterBG = device.createBindGroup({ layout: R.waterBGL, entries: [
+  R.waterBG = R.water && device.createBindGroup({ layout: R.waterBGL, entries: [
     { binding: 0, resource: R.sceneV }, { binding: 1, resource: R.hmap.createView() }, { binding: 2, resource: R.linSmp }] });
   // 후처리 패스 목록 (유니폼은 패스마다 따로)
   const post = (srcV, srcW, srcH, dstV, pipe, mode, bloomV = hdrV) => {
@@ -54,11 +54,16 @@ export function resize(R, w, h) {
   for (let i = 1; i < BLOOM_LV; i++) R.postPasses.push(post(bv[i - 1], blooms[i - 1].w, blooms[i - 1].h, bv[i], R.pDown, 0));
   for (let i = BLOOM_LV - 1; i > 0; i--) R.postPasses.push(post(bv[i], blooms[i].w, blooms[i].h, bv[i - 1], R.pUp, 0));
   R.tone = post(hdrV, w, h, null, R.pTone, 0, bv[0]);
-  R.copySrc = { texture: hdr }; R.copyDst = { texture: scene }; R.copySize = [w, h];
   const msV = msCol.createView(), dV = msDep.createView();
+  // 굴절이 필요한 프레임만 원본을 scene에 직접 resolve한다. 나머지는
+  // MSAA 색상·깊이를 보관하지 않고 최종 HDR로 바로 resolve한다.
   R.mainDesc = {
-    colorAttachments: [{ view: msV, resolveTarget: hdrV, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+    colorAttachments: [{ view: msV, resolveTarget: R.sceneV, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
     depthStencilAttachment: { view: dV, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+  };
+  R.directDesc = {
+    colorAttachments: [{ ...R.mainDesc.colorAttachments[0], resolveTarget: hdrV, storeOp: 'discard' }],
+    depthStencilAttachment: { ...R.mainDesc.depthStencilAttachment, depthStoreOp: 'discard' },
   };
   R.waterDesc = {
     colorAttachments: [{ view: msV, resolveTarget: hdrV, loadOp: 'load', storeOp: 'discard' }],
@@ -85,6 +90,34 @@ function extractPlanes(m) {
     const l = Math.hypot(x, y, z);
     planes[p * 4] = x / l; planes[p * 4 + 1] = y / l; planes[p * 4 + 2] = z / l; planes[p * 4 + 3] = w / l;
   }
+}
+// 원래 격자의 연속된 행만 그린다. firstInstance를 유지해 풀과 꽃의
+// 위치, 난수, 합성 순서는 그대로다. 지형 전체 높이와 바람·발걸음으로
+// 휘는 폭(3m), 셀 정렬과 무작위 흔들림(2칸)까지 포함해 넉넉히 잡는다.
+function drawGrass(pass, layer, px, pz) {
+  const { side, spacing, minY, maxY } = layer;
+  const pad = 3 + 2 * spacing, half = side * spacing * 0.5;
+  let first = 0, end = side;
+  for (let i = 0; i < planes.length; i += 4) {
+    const x = planes[i], y = planes[i + 1], z = planes[i + 2];
+    // 각 행에서 이 평면을 향해 가장 멀리 뻗을 수 있는 점의 부호 거리.
+    const d = x * px + Math.abs(x) * (half + pad) + y * (y > 0 ? maxY + 2 : minY - 1)
+      + z * (pz - half) + Math.abs(z) * pad + planes[i + 3];
+    if (z > 1e-6) first = Math.max(first, Math.floor(-d / (z * spacing)));
+    if (z < -1e-6) end = Math.min(end, Math.floor(-d / (z * spacing)) + 2);
+  }
+  if (end <= first) return;
+  pass.setBindGroup(1, layer.bg);
+  pass.draw(10, (end - first) * side, 0, first * side);
+}
+function pondInView({ POND: pond, WATER_Y }) {
+  for (let i = 0; i < planes.length; i += 4) {
+    const x = planes[i], z = planes[i + 2];
+    const distance = x * pond.x + planes[i + 1] * WATER_Y + z * pond.z + planes[i + 3];
+    const extent = 1.4 * (Math.abs(x) * pond.rx + Math.abs(z) * pond.rz);
+    if (distance + extent < -0.1) return false;
+  }
+  return true;
 }
 function inFrustum(x, y, z, r) {
   for (let p = 0; p < 4; p++) {
@@ -166,8 +199,12 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   }
 
   // ── 장면 ──
-  R.mainDesc.timestampWrites = ts ? R.tsBegin : undefined;
-  pass = enc.beginRenderPass(R.mainDesc);
+  // 물 셰이더의 정점은 평면 그대로다. 파문은 픽셀 색만 바꾸므로
+  // 사각형 전체가 한 시야 평면 바깥일 때만 굴절 패스를 생략한다.
+  const waterVisible = R.water && pondInView(R.realm.W);
+  const sceneDesc = waterVisible ? R.mainDesc : R.directDesc;
+  sceneDesc.timestampWrites = ts ? R.tsBegin : undefined;
+  pass = enc.beginRenderPass(sceneDesc);
   pass.setBindGroup(0, R.frameBG);
   pass.setPipeline(R.pTerrain.main);
   pass.setVertexBuffer(0, R.terrain.vb); pass.setIndexBuffer(R.terrain.ib, 'uint32');
@@ -192,22 +229,21 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
     pass.setVertexBuffer(0, d.vb); pass.setVertexBuffer(1, d.ib2); pass.setIndexBuffer(d.ib, 'uint32');
     pass.drawIndexed(d.n, d.count);
   }
-  pass.setPipeline(R.pGrass.main);
-  for (let gi = 0; gi < Math.min(R.grassLayers || 9, R.grass.length); gi++) { pass.setBindGroup(1, R.grass[gi].bg); pass.draw(10, R.grass[gi].count); }
+  if (R.grass.length) pass.setPipeline(R.pGrass.main);
+  for (let gi = 0; gi < Math.min(R.grassLayers || 9, R.grass.length); gi++) drawGrass(pass, R.grass[gi], px, pz);
   drawBelow(R, pass, cam, proj, FU, inFrustum);
   pass.setPipeline(R.pSky.main); pass.draw(3);
-  pass.end();
 
-  // ── 물: 해상된 장면 복사본을 굴절에 사용 ──
-  if (!R.realm.W.INDOORS) {
-    enc.copyTextureToTexture(R.copySrc, R.copyDst, R.copySize);
+  // 물이 없는 곳도 빗줄기와 불씨를 같은 순서, 같은 깊이 검사로 합성한다.
+  if (waterVisible) {
+    pass.end();
     pass = enc.beginRenderPass(R.waterDesc);
     pass.setBindGroup(0, R.frameBG);
     pass.setPipeline(R.pWater.main); pass.setBindGroup(1, R.waterBG);
     pass.setVertexBuffer(0, R.water); pass.draw(6);
-    drawFX(R, pass);
-    pass.end();
   }
+  if (R.pFX) drawFX(R, pass);
+  pass.end();
 
   // ── 블룸 ──
   for (let k = 0; k < R.postPasses.length; k++) { const pp = R.postPasses[k];

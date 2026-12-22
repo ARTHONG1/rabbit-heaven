@@ -94,7 +94,11 @@ export function land(x, z) {
   let s = 0;
   for (let i = 0; i < ISLANDS.length; i++) {
     const [cx, cz, rx, rz] = ISLANDS[i];
-    const d = Math.hypot((x - cx) / rx, (z - cz) / rz) * (1 + 0.22 * (fbm(x / 23 + i, z / 23 - i, 3) - 0.5));
+    // 3옥타브 fbm은 [-.875,.875]. 최대한 넓어진 섬 밖은 기여가 0이다.
+    const dx = (x - cx) / rx, dz = (z - cz) / rz;
+    if (dx * dx + dz * dz > 2.56) continue; // 1.6 × (1 - .26 × 1.375) > 1
+    const d = Math.hypot(dx, dz) * (1 + 0.22 * (fbm(x / 23 + i, z / 23 - i, 3) - 0.5));
+    if (d <= 0.9) return 1;
     s = Math.max(s, smooth(1.0, 0.9, d));
   }
   if (pathBaked) s = Math.max(s, smooth(3.6, 2.6, sampleField(PD, x, z)));
@@ -126,6 +130,7 @@ function pathInfo(x, z) {
 }
 
 // 산장 앞 석재 테라스만 평평하게 하고 뒤쪽 기단은 원래 비탈에 묻는다.
+const meadowY = rawHeight(MEADOW.x, MEADOW.z);
 const lodgeY = rawHeight(LODGE_GATE.x, LODGE_GATE.z);
 function terraceDist(x, z) {
   return Math.max(Math.abs(x - LODGE_GATE.x) - 8, Math.abs(z - LODGE_GATE.z + 1) - 3);
@@ -133,13 +138,16 @@ function terraceDist(x, z) {
 
 // 최종 지형 높이 (굽기 전, 정확한 계산)
 export function heightExact(x, z) {
+  if (!pathBaked) bakePaths();
+  const L = land(x, z);
+  if (L === 0) return UNDER_Y + 6 * fbm(x / 9, z / 9, 2);
   let h = rawHeight(x, z);
   const [pd, ph] = pathInfo(x, z);
   h = mix(h, ph, smooth(6.5, 1.8, pd));
   const dp = Math.hypot(x - PLAZA.x, z - PLAZA.z);
   h = mix(h, PLAZA.y, smooth(PLAZA.r + 9, PLAZA.r + 1, dp));
   const dm = Math.hypot(x - MEADOW.x, z - MEADOW.z);
-  h = mix(h, rawHeight(MEADOW.x, MEADOW.z) + 0.2 * fbm(x / 8, z / 8, 2), smooth(MEADOW.r + 10, MEADOW.r - 4, dm) * 0.8);
+  h = mix(h, meadowY + 0.2 * fbm(x / 8, z / 8, 2), smooth(MEADOW.r + 10, MEADOW.r - 4, dm) * 0.8);
   const dob = Math.hypot(x - OBS.x, z - OBS.z);
   h = mix(h, OBS_TOP, smooth(17, 11, dob));
   // 굴 앞 마당: 입구를 향해 완만하게
@@ -155,7 +163,6 @@ export function heightExact(x, z) {
   h += 7.4 * (hill + ridge * (1 - hill));
   h = mix(h, lodgeY, smooth(4, 0, terraceDist(x, z)));
   // 섬 가장자리: 절벽으로 뚝 떨어짐
-  const L = land(x, z);
   return L >= 0.999 ? h : mix(UNDER_Y + 6 * fbm(x / 9, z / 9, 2), h, smooth(0.0, 0.35, L));
 }
 const OBS_TOP = rawHeight(OBS.x, OBS.z) - 1.5;

@@ -68,7 +68,11 @@ export function land(x, z) {
   let s = 0;
   for (let i = 0; i < ISLANDS.length; i++) {
     const [cx, cz, rx, rz] = ISLANDS[i];
-    const d = Math.hypot((x - cx) / rx, (z - cz) / rz) * (1 + 0.26 * (fbm(x / 19 - i, z / 19 + i, 3) - 0.5));
+    // 3옥타브 fbm은 [-.875,.875]. 최대한 넓어진 섬 밖은 기여가 0이다.
+    const dx = (x - cx) / rx, dz = (z - cz) / rz;
+    if (dx * dx + dz * dz > 2.56) continue; // 1.6 × (1 - .26 × 1.375) > 1
+    const d = Math.hypot(dx, dz) * (1 + 0.26 * (fbm(x / 19 - i, z / 19 + i, 3) - 0.5));
+    if (d <= 0.9) return 1;
     s = Math.max(s, smooth(1.0, 0.9, d));
   }
   if (baked) s = Math.max(s, smooth(3.4, 2.4, pathDist(x, z)));
@@ -88,8 +92,10 @@ function rawHeight(x, z) {
   return h;
 }
 export function heightExact(x, z) {
-  let h = rawHeight(x, z);
   if (!baked) bakePaths();
+  const L = land(x, z);
+  if (L === 0) return UNDER_Y + 5 * fbm(x / 9, z / 9, 2);
+  let h = rawHeight(x, z);
   h = mix(h, 4 + 2 * fbm(x / 40, z / 40, 2), smooth(6, 1.8, pathDist(x, z)) * 0.7);
   const dc = Math.hypot(x - CONE.x, z - CONE.z), rim = CONE.r0 + CONE.dr * (CONE.n - 1);
   h = mix(h, coneH(dc), smooth(rim + 8, rim + 1, dc));
@@ -102,7 +108,6 @@ export function heightExact(x, z) {
   // 원형 기초와 문 앞 복귀 지점까지 평탄하게 다진다.
   const yard = Math.hypot(x - BLOCK.x, z - clamp(z, BLOCK.z, BLOCK_GATE.z + 4));
   h = mix(h, BLOCK.y, smooth(16, 10, yard));
-  const L = land(x, z);
   return L >= 0.999 ? h : mix(UNDER_Y + 5 * fbm(x / 9, z / 9, 2), h, smooth(0.0, 0.35, L));
 }
 

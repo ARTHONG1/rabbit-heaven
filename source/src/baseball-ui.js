@@ -535,7 +535,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
   function refreshPractice() {
     const preset = getPreset(practice.presetId);
     const isAi = practice.mode === 'ai';
-    el.inn.textContent = isAi ? `${practice.inning}회${practice.half==='top'?'초':'말'}` : `${Math.min(preset.maxInnings, practice.myHist.length+1)}/${preset.maxInnings}회`;
+    el.inn.textContent = isAi ? `${practice.inning}회${practice.half==='top'?'초':'말'}` : `${Math.min(preset.maxInnings, practice.myHist.length+(practice.over?0:1))}/${preset.maxInnings}회`;
     el.role.textContent = practice.over ? '종료' : isAi && !practice.mySecret ? '비밀 설정' : (!isAi || practice.half==='top') ? '내 공격' : '상대 공격';
     el.hint.textContent = practice.over ? practice.msg : isAi && !practice.mySecret ? '비밀 숫자를 정해 주세요' : canType() ? '내 공격 차례! 숫자를 골라 쳐요' : '연습 토끼가 추리 중…';
     el.hint.className = `hint${!canType() && !practice.over ? ' wait' : ''}`;

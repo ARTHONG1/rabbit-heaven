@@ -2,31 +2,133 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>ACE 플랜</title>
 <style>
-html,body{margin:0;height:100%;background:#0d0f14;overflow:hidden;font:14px/1.45 -apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;color:#f3ece2}
-canvas{display:block;width:100vw;height:100vh;touch-action:none;cursor:grab}
-canvas:active{cursor:grabbing}
-#load{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#2a2433,#0d0f14 70%)}
-#load b{display:block;font-size:26px;letter-spacing:.08em;margin-bottom:10px;font-weight:600}
-#load span{opacity:.7}
-#hud{position:fixed;left:12px;top:10px;white-space:pre;font:12px ui-monospace,Menlo,monospace;background:#0008;padding:6px 9px;border-radius:6px;display:none}
-#help{position:fixed;right:14px;bottom:14px;background:#14121acc;padding:10px 14px;border-radius:10px;font-size:13px;backdrop-filter:blur(6px);transition:opacity .3s}
-#realm{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:#14121acc;padding:5px 13px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px)}
-#net{position:fixed;right:14px;top:12px;background:#14121acc;padding:5px 11px;border-radius:999px;font-size:13px;backdrop-filter:blur(6px)}
-#help.hide{opacity:0;pointer-events:none}
-#help b{color:#f6d58e}
+html,body{margin:0;height:100%;background:#151331;overflow:hidden;font:14px/1.45 -apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;color:#fff9ed}
+html,body{overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+#c,#play-ui,button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#c{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none;cursor:grab}
+#c:active{cursor:grabbing}
+#load{position:fixed;inset:0;z-index:30;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse at 50% 85%,#7355b8,#38326e 42%,#151331 85%)}
+#load b{display:block;color:#ffe593;font-size:clamp(28px,6vw,60px);letter-spacing:-.05em;text-shadow:0 4px #8f4d64;margin-bottom:14px;font-weight:950}
+#load span{font-size:18px;color:#e2deff}
+#load svg{width:clamp(84px,17vmin,160px);animation:bob 1.6s ease-in-out infinite alternate}
+#hud{position:fixed;left:10px;top:26%;white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace;background:#000c;padding:6px 9px;border-radius:6px;display:none;pointer-events:none;z-index:4}
+#toast{position:fixed;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:82vw;text-align:center;padding:12px 20px;border-radius:18px;background:#211b3af2;color:#ffe89f;font-size:17px;font-weight:750;opacity:0;transition:opacity .3s;pointer-events:none;z-index:6}
+@keyframes bob{to{transform:translateY(-8px) rotate(4deg)}}
+@keyframes pop{from{opacity:.3;transform:translateY(10px) scale(.94)}70%{transform:scale(1.012)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div id="load"><div style="text-align:center"><b>ACE 플랜</b><span id="load-t">불러오는 중…</span></div></div>
+<canvas id="c" aria-label="ACE 플랜 3D 게임 지도"></canvas>
+<div id="load"><div><b>ACE 플랜</b><span id="load-t" role="status">불러오는 중…</span></div></div>
 <div id="hud"></div>
-<div id="net"></div>
-<div id="realm">☁️ 천국도</div>
-<div id="help"><b>WASD</b> 이동 · <b>Shift</b> 달리기 · <b>Space</b> 깡충 · <b>포털</b> 통과하면 천국↔지옥 · <b>드래그</b> 시점 · <b>휠</b> 거리<br><b>1–6</b> 명소 보기 · <b>0</b> 토끼로 · <b>F</b> 둘러보기 · <b>H</b> 성능 · <b>T</b> 품질 · <b>Esc</b> 도움말 숨김</div>
+<div id="toast" role="status"></div>
+<template id="bell-template"><style>*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body,.bell-page{margin:0;background:radial-gradient(ellipse at 48% 52%,#51406e 0%,#30254f 58%,#171731 95%);color:#fff6e5;font-family:ui-rounded,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;font-weight:800;user-select:none;-webkit-user-select:none;display:grid;place-items:center;min-height:100vh;min-height:100dvh;overflow:hidden}button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}button:focus-visible{outline:3px solid #8cfcf2;outline-offset:5px}svg{display:block;width:100%;height:100%;pointer-events:none}.sky{position:fixed;inset:0;pointer-events:none;overflow:hidden}.sky i{position:absolute;background:#ffe298;box-shadow:0 0 7px #ffc291;border-radius:50%}.sky i:nth-child(5n){clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);transform:scale(3)}main{position:relative;width:min(97vw,148dvh,1420px);container-type:inline-size}header,h1,.tools,footer,.guide{display:flex;align-items:center}header,footer{justify-content:space-between;padding:0 3cqw;height:6.4cqw}h1{margin:0;color:#fff8eb;font-size:2.55cqw;letter-spacing:-.07em;text-shadow:0 .13em #130f28}h1 svg{width:3.6cqw;height:3.6cqw;margin-right:.4em}h1 b{color:#ffda84}.tools{gap:.85cqw;font-size:1.45cqw}.tools span{margin-right:.8em;color:#eadbf6}.tools button{width:3.55cqw;aspect-ratio:1;border-radius:50%;padding:.78cqw;background:#514472;box-shadow:inset 0 1px 1px #c9a4ef85,0 3px #160f30}.tools svg{stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#board{height:54cqw;position:relative;isolation:isolate}#table,.felt,.felt:after,.felt:before,canvas{position:absolute;inset:0}#table{border-radius:23cqw;background:repeating-linear-gradient(176deg,#fed8a118 0 .2cqw,#83392313 .25cqw .45cqw,transparent .5cqw .86cqw),linear-gradient(155deg,#ffe2a4,#dd8951 27%,#b65e39 62%,#ffd57e);box-shadow:0 .7cqw #8c4135,0 1.1cqw #5f2d35,0 1.9cqw 2.2cqw #100d27a1,inset 0 .25cqw .3cqw #fff1c1,inset 0 -.22cqw .22cqw #71283a}
+.felt{inset:1.64cqw;border-radius:22cqw;background:radial-gradient(ellipse at 40% 35%,#42897c,#266368 54%,#184454 90%);box-shadow:0 0 0 .22cqw #8a4530,0 .25cqw .2cqw #ffdd97,inset 0 .9cqw 2cqw #092738ac;overflow:hidden}.felt:after,.felt:before{content:'';border-radius:inherit}.felt:after{border:.14cqw dashed #ffe6a880;inset:.88cqw}.felt:before{background-image:radial-gradient(#d6e8c9 9%,transparent 11%),repeating-linear-gradient(70deg,#091c30 0 1px,transparent 1px 3px);background-size:2cqw 2cqw,auto;opacity:.09}
+.seat,.deck,.clock,#bell,.card{position:absolute;translate:-50% -50%}
+/* 좌석의 중심은 WebGL 바닥 좌표의 기준점. */
+.seat{width:16cqw;left:13%;top:74%;text-align:center}
+.seat:nth-child(2),.seat:nth-child(3){top:20%}
+.seat:nth-child(n+3){left:87%}
+.place{width:100%;aspect-ratio:1}
+.place svg{rotate:-110deg}.seat:nth-child(2) svg{rotate:-65deg}.seat:nth-child(3) svg{rotate:65deg}.seat:nth-child(4) svg{rotate:110deg}
+.score{position:relative;z-index:2;display:flex;justify-content:center;align-items:center;gap:.75em;min-height:3.45cqw;font-size:1.52cqw;color:#fff7ec;background:linear-gradient(#483756,#2b233f);margin:-.6cqw auto 0;width:90%;border:.2cqw solid #d3ab88;border-radius:3em;box-shadow:0 .36cqw #181930,0 .6cqw 1cqw #0a202e80}.seat:first-child .score{border-color:#ffe8ab;color:#46243b;background:linear-gradient(#fff0ab,#f6ae49);box-shadow:0 .36cqw #ab5936,0 .45cqw 1cqw #0a202eaa}.score b{font-size:1.33em;color:#ffdb88}.seat:first-child b{color:#46243b}.score small{font-size:.66em;opacity:.84;margin-left:.15em}canvas{width:100%;height:100%;pointer-events:none;z-index:1;opacity:0}canvas.rendered{opacity:1;filter:drop-shadow(.25cqw .58cqw .38cqw #09252e9c)}
+#board:has(.rendered) .place svg,.rendered~#bell use[href="#dinner"]{visibility:hidden}
+.rendered~#bell[aria-disabled=false]{box-shadow:0 0 1.6cqw #ffe992;outline:.28cqw solid #ffe492}
+.deck{width:10cqw;left:14%;top:48%;rotate:-10deg;filter:drop-shadow(0 .54cqw .38cqw #08283290)}.clock{width:6.6cqw;left:86.2%;top:48%;display:grid;place-items:center;filter:drop-shadow(0 .36cqw .18cqw #08283290)}.clock b{position:absolute;font-size:2.55cqw;color:#ffe0a1}
+.card{left:35.6%;top:27.6%;width:23.8cqw;height:17.65cqw;perspective:65cqw;border-radius:2.1cqw;z-index:3}.card:nth-child(even){left:64.4%}.card:nth-child(n+3){top:71.9%}.face{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;background:radial-gradient(ellipse at 35% 35%,#fffef7,#fff6df 60%,#ffe3bd);color:#36223e;box-shadow:inset 0 0 0 .27cqw #fffcec,0 .31cqw #f0c894,0 .52cqw #bc7947,0 1.2cqw 1cqw #09243794;transition:transform .14s,box-shadow .14s;transform-style:preserve-3d}.face:before{content:'';position:absolute;inset:.76cqw;border:.14cqw dashed var(--ink);opacity:.54;border-radius:1.47cqw}.face strong{font:900 4.65cqw/1 'Arial Rounded MT Bold',ui-rounded,Arial,sans-serif;letter-spacing:-.035em;font-variant-numeric:tabular-nums;transform:translateY(-3%);-webkit-text-stroke:.025em}.face em{position:absolute;top:9%;left:7%;font:900 1.4cqw/1.5 Arial,sans-serif;width:2.1cqw;border-radius:50%;background:var(--ink);color:white}.badge{position:absolute;width:25%;height:27%;bottom:4.4%;overflow:hidden;border-bottom:.33cqw solid var(--ink);border-radius:0 0 20% 20%}.badge svg{transform:translateY(14%);transition:transform .16s}.mark{position:absolute;width:8%;height:11%;bottom:11%;right:8%;color:var(--ink);transform:rotate(20deg)}.card[aria-pressed=true] .face,.card.correct .face{transform:translateY(-.5cqw);box-shadow:0 0 0 .56cqw #88ffdb,0 1.06cqw #13a67d,0 1.44cqw 1.5cqw #082c37aa,0 0 2.8cqw #91ffca90}.card[aria-pressed=true] .badge svg,.card.correct .badge svg{transform:translateY(0)}.card[aria-pressed=true] .face:after,.card.correct .face:after{content:'✓';position:absolute;right:5%;top:6%;background:#108567;color:white;border-radius:50%;width:2.9cqw;font:900 1.95cqw/1.48 system-ui}.card.wrong .face{box-shadow:0 0 0 .54cqw #ff8979,0 .85cqw #c04653;animation:shake .26s}.card.dealing .face{animation:flip .29s ease-out}.card.dealing .face:after{content:'';position:absolute;inset:0;border-radius:inherit;background:#584987;animation:unveil .29s both}.card.dealing .back{display:block;animation:unveil .29s both}.back{display:none;position:absolute;inset:0;z-index:2}
+#bell{top:50%;left:50%;width:13.2cqw;aspect-ratio:1;border-radius:50%;z-index:5;filter:drop-shadow(0 .65cqw .5cqw #0b263b8c)}#bell svg{transition:transform .16s;filter:saturate(.88)}#bell span{position:absolute;left:50%;bottom:-3%;translate:-50% 0;color:#fff4ca;background:#492740;border:.15cqw solid #ffcf80;border-radius:99px;white-space:nowrap;font-size:1.2cqw;padding:.2em .8em}#bell .shine{opacity:0}#bell[aria-disabled=false] .shine{opacity:1}#bell[aria-disabled=false] svg{filter:drop-shadow(0 0 .7cqw #ffd95f) saturate(1.2);transform:translateY(-6%) scale(1.06)}#bell[aria-disabled=false] span{background:#ffcf55;color:#46203a}#bell.ding svg{animation:ding .38s}#sparks{pointer-events:none;position:absolute;inset:0;z-index:6}#sparks i{position:absolute;top:50%;left:50%;width:1.2cqw;height:1.2cqw;animation:spark .66s ease-out both;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
+footer{height:7cqw;font-size:1.63cqw;padding-top:1cqw;text-shadow:0 2px 1px #181429}.guide{font-size:1.1cqw;color:#efdcff;gap:.3em}kbd{display:inline-block;border-radius:.45em;background:#4b4163;padding:.25em .47em;border:1px solid #81739b;box-shadow:0 2px #211734}#message{color:#ffebbc}#message.bad{color:#ffbba7}
+dialog{color:#452842;background:linear-gradient(#fffcf0,#ffe7c2);border:4px solid #ebbd6e;border-radius:32px;max-width:min(410px,92vw);max-height:94dvh;padding:1.4em 1.6em;text-align:center;box-shadow:0 7px #b6593c;width:100%;font-size:clamp(14px,2.3vmin,18px)}dialog::backdrop{background:#110b2bbb;backdrop-filter:blur(5px)}dialog svg{height:4.8em}h2{margin:.4em 0}#info{line-height:1.7;word-break:keep-all}dialog button{display:block;margin:1em auto 0;padding:.75em 1.65em;border-radius:3em}#back{background:#226760;color:white;box-shadow:0 4px #143e49}#restart{padding:.35em;color:#79452a}button[hidden]{display:none}
+@keyframes unveil{0%,46%{opacity:1}47%,100%{opacity:0}}@keyframes flip{0%{transform:translate(-10%,3%) rotateY(-175deg) scale(.7)}45%{transform:rotateY(-90deg)}84%{transform:rotateY(0) translateY(-3%)}100%{transform:none}}@keyframes shake{25%{transform:translateX(3%)}75%{transform:translateX(-3%)}}@keyframes ding{25%{transform:translateY(9%) scale(.88)}65%{transform:scale(1.1) rotate(-8deg)}}@keyframes spark{0%{transform:rotate(var(--a)) translateY(-4cqw) scale(.6)}65%{opacity:1}100%{transform:rotate(var(--a)) translateY(var(--r)) scale(1.5);opacity:0}}
+@media(hover:hover){.tools button:hover{background:#786394}.card[aria-pressed=false]:not(.correct,.wrong,.dealing):hover .face{transform:translateY(-.25cqw);filter:brightness(1.025)}}
+@media(max-aspect-ratio: 1/1){main{width:min(98vw,66dvh)}header,footer{height:13cqw;padding:0 2cqw}h1{font-size:5.1cqw}h1 svg{width:7cqw;height:7cqw}.tools{gap:1.6cqw;font-size:2.7cqw}.tools span{max-width:15cqw;text-align:center;margin:0}.tools button{width:9cqw;padding:2cqw}#board{height:123cqw}#table{inset:10cqw 0 0;border-radius:16cqw}.felt{border-radius:15cqw;inset:2.2cqw}.felt:after{inset:1.2cqw;border-width:.28cqw}
+.seat,.seat:nth-child(n){top:10.7%;width:20cqw;left:24%}
+.seat:nth-child(3),.seat:nth-child(4){left:76%}
+.seat:first-child,.seat:nth-child(4){top:89.3%}
+.score{position:absolute;left:50%;translate:-50%;top:93%;font-size:3cqw;min-height:6cqw;gap:.4em;width:114%;margin:0;border-width:.35cqw}
+.seat:first-child .score,.seat:nth-child(4) .score{top:auto;bottom:94%}
+.seat:first-child svg{rotate:-152deg}.seat:nth-child(2) svg{rotate:-28deg}.seat:nth-child(3) svg{rotate:28deg}.seat:nth-child(4) svg{rotate:152deg}
+.card,.card:nth-child(n){left:27%;top:34.9%;width:42cqw;height:24cqw;border-radius:3.2cqw}
+.card:nth-child(even){left:73%}.card:nth-child(n+3){top:65.1%}
+.face strong{font-size:8cqw}.face:before{inset:1.25cqw; border-width:.26cqw;border-radius:2.4cqw}.face em{font-size:2.5cqw;width:3.7cqw}.card[aria-pressed=true] .face:after,.card.correct .face:after{width:5cqw;font-size:3.38cqw}.card[aria-pressed=true] .face,.card.correct .face{box-shadow:0 0 0 1cqw #88ffdb,0 1.7cqw #13a67d,0 2cqw 3cqw #082c37aa}#bell,.clock,.deck{top:50%}#bell{width:15.5cqw}#bell span{font-size:2.55cqw;top:35%;bottom:auto;left:140%;padding:.08em .32em}.clock{left:83%;width:10cqw}.clock b{font-size:5cqw}.deck{left:17%;width:13cqw}#sparks i{top:50%;width:3cqw;height:3cqw}footer{height:14cqw;justify-content:center;font-size:3.8cqw;text-align:center}.guide{display:none}}
+@media(pointer:coarse){.guide{display:none}footer{justify-content:center;font-size:max(14px,1.8cqw)}}@media(max-height:480px){dialog svg{display:none}dialog{padding:1em}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.001ms!important;transition:none!important}.card.dealing .back,.card.dealing .face:after{display:none}}
+/* Keep the bell off the inner corners, even with the green selection outline. */
+@media(min-aspect-ratio:1001/1000){.card{height:16.5cqw;top:26.2%;width:23cqw}.card:nth-child(n+3){top:73.8%}#bell{width:10.4cqw}#bell span{top:36%;bottom:auto;left:137%;padding:.17em .58em}.badge{height:25%}.clock,.deck{top:49%}.deck{width:8cqw}}
+@media(max-aspect-ratio:1/1){#table{inset:7cqw 0}.place svg{filter:drop-shadow(0 1cqw .7cqw #08283299)}.card em{line-height:1.5}.tools span{word-break:keep-all}}
+
+dialog a{display:inline-block;color:#224f54;padding:.75em;font-size:.93em}
+.online .seat[hidden],.online .score small{display:none}
+.online .score{gap:.45em;white-space:nowrap;font-size:1.45cqw}
+.online #info{white-space:pre-line}
+.online main.waiting #cards{visibility:hidden}
+dialog a[hidden]{display:none}
+.online dialog h2{font-size:1.25em;font-variant-numeric:tabular-nums;word-break:keep-all}
+@media(max-aspect-ratio:1/1){.online .score{font-size:2.7cqw}}
+</style>
+<div class="bell-page online"><svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="night" x2="0" y2="1"><stop stop-color="#221d45"/><stop offset="1" stop-color="#493562"/></linearGradient>
+<linearGradient id="felt" x2="0" y2="1"><stop stop-color="#427c7b"/><stop offset="1" stop-color="#1c4856"/></linearGradient>
+<linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fffef5"/><stop offset="1" stop-color="#ffe7c5"/></linearGradient>
+<linearGradient id="rim" x2="0" y2="1"><stop stop-color="#f3b581"/><stop offset="1" stop-color="#9b4a36"/></linearGradient>
+<linearGradient id="blue" x2="0" y2="1"><stop stop-color="#6454a3"/><stop offset="1" stop-color="#32356d"/></linearGradient>
+<linearGradient id="metal" x2="0" y2="1"><stop stop-color="#fffec2"/><stop offset="1" stop-color="#f19a2c"/></linearGradient>
+<linearGradient id="mint" x2="0" y2="1"><stop stop-color="#afffe0"/><stop offset="1" stop-color="#3ab99e"/></linearGradient>
+<path id="glint" d="M0-17 Q2-2 12 0Q2 2 0 17Q-2 2-12 0Q-2-2 0-17" fill="#ffed9c"/>
+<g id="carrot"><path fill="#75be83" d="M-3 2Q-21-13-12-16Q-6-18-2-9Q-1-30 6-24Q10-22 5-9Q18-20 18-12Q18-6 4 2Z"/><path fill="#f99149" d="M-13 4C-14-7 13-7 13 4Q5 32 0 32T-13 4"/><path d="M-12 6h9m6 8h7" stroke="#c45132" stroke-width="3"/></g>
+<g id="paw" fill="currentColor"><ellipse rx="9" ry="7" cy="3"/><circle r="3" cx="-9" cy="-5"/><circle r="3.5" cy="-9"/><circle r="3" cx="9" cy="-5"/></g>
+<g id="rabbit" stroke="#563943" stroke-width="4"><g fill="currentColor">
+<g transform="translate(-29 -60) rotate(-14)"><ellipse rx="21" ry="54"/><ellipse rx="10" ry="37" fill="#ffa5a4" stroke="none"/></g>
+<g transform="translate(29 -60) rotate(14)"><ellipse rx="21" ry="54"/><ellipse rx="10" ry="37" fill="#ffa5a4" stroke="none"/></g>
+<path d="M-77 9C-77-32-49-59 0-59S77-32 77 9Q77 59 0 59T-77 9Z"/></g>
+<g transform="scale(-1 1)" stroke="none"><ellipse cx="47" cy="23" rx="15" ry="8" fill="#fc9696"/><ellipse cx="30" cy="4" rx="7" ry="10" fill="#38253b"/><circle cx="28" cy="0" r="2.6" fill="#fff"/></g>
+<g transform="scale(1 1)" stroke="none"><ellipse cx="47" cy="23" rx="15" ry="8" fill="#fc9696"/><ellipse cx="30" cy="4" rx="7" ry="10" fill="#38253b"/><circle cx="28" cy="0" r="2.6" fill="#fff"/></g>
+<path d="M-12 20Q-7 28 0 19Q7 28 12 20" stroke-linecap="round" fill="none"/><path d="M-6 13Q0 10 6 13L0 19Z" fill="#ea7d82" stroke="none"/></g><linearGradient id="dome" x1=".02" x2=".98" y1=".4" y2=".6"><stop stop-color="#ffaf21"/><stop offset=".18" stop-color="#fff1a1"/><stop offset=".46" stop-color="#ffd445"/><stop offset=".78" stop-color="#ea7814"/><stop offset="1" stop-color="#ffcd52"/></linearGradient>
+<radialGradient id="honey" cx=".4" cy=".1" r=".85"><stop stop-color="#fff" stop-opacity=".75"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset=".85" stop-color="#ca4613" stop-opacity=".2"/><stop offset="1" stop-color="#813719" stop-opacity=".7"/></radialGradient>
+<g id="deckArt">
+<rect x="-99" y="-69" width="198" height="138" rx="18" fill="url(#blue)" stroke="#ffe1a8" stroke-width="5"/>
+<rect x="-89" y="-59" width="178" height="118" rx="12" fill="none" stroke="#ebbe88" stroke-dasharray="3 3" stroke-width="2"/>
+<circle r="47" fill="#fdd07e"/><circle r="43" cx="12" cy="-7" fill="#514680"/>
+<use href="#rabbit" color="#fff8ed" transform="translate(2 14) scale(.57)"/><use href="#carrot" transform="translate(21 36) rotate(37) scale(.8)"/>
+<use href="#glint" x="-65" y="8"/><use href="#glint" x="66" y="-9"/>
+<g fill="#ffedbc"><circle cx="-53" cy="-32" r="3"/><circle cx="57" cy="29" r="3"/></g></g>
+<g id="dinner"><ellipse cy="36" rx="86" ry="46" fill="#491f34"/><ellipse cy="29" rx="86" ry="45" fill="#a75634" stroke="#542338" stroke-width="3"/><ellipse cy="24" rx="84" ry="42" fill="#48233c" stroke="#ffb651" stroke-width="4"/>
+<path d="M-74 22C-68 0-66-43 0-43S68 0 74 22C81 68-81 68-74 22" fill="url(#dome)" stroke="#904217" stroke-width="3"/>
+<ellipse cy="25" rx="75" ry="32" fill="url(#honey)" opacity=".55"/>
+<path d="M-70 12C-75 50 75 50 70 12" stroke="#ffef8d" fill="none" stroke-width="3"/>
+<path d="M-48-4Q-43-18-26-22" stroke="#fff" fill="none" stroke-width="9" stroke-linecap="round"/>
+<use href="#paw" transform="translate(6 12) rotate(8) scale(1.45)" color="#b75912"/>
+<ellipse cy="-38" rx="20" ry="7" fill="#c87924"/><rect x="-9" y="-64" width="18" height="27" rx="6" fill="url(#dome)"/>
+<ellipse cy="-61" rx="30" ry="13" fill="#bf5a18"/><ellipse cy="-66" rx="30" ry="12" fill="url(#metal)" stroke="#ffed97" stroke-width="2"/></g>
+<path id="loud" d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/>
+<path id="quiet" d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m-6 0 6-6"/>
+<g id="overhead" fill="currentColor" stroke="#694538" stroke-width="2">
+<circle r="88" fill="#773853" stroke="#fac485" stroke-width="5"/><circle cy="-66" r="17" fill="#fffbef"/><ellipse cy="-22" rx="36" ry="46"/>
+<ellipse cy="32" rx="43" ry="38"/><ellipse cy="4" cx="-35" rx="14" ry="39" transform="rotate(-37 -35 4)"/><ellipse cy="4" cx="35" rx="14" ry="39" transform="rotate(37 35 4)"/>
+<g fill="#492732"><circle cx="-23" cy="53" r="4"/><circle cx="23" cy="53" r="4"/></g><circle cy="69" r="4" fill="#f59391"/></g></defs></svg>
+
+<div class="sky" aria-hidden="true"></div>
+<main>
+<header><h1><svg viewBox="-58 -70 116 140" aria-hidden="true"><use href="#rabbit" color="#fff7e9" transform="translate(0 14) scale(.7)"/><use href="#glint" x="45" y="-35"/></svg><b>할리갈리</b></h1>
+<div class="tools"><span>연습 대결 · 15점 선취</span><button id="sound" aria-label="소리 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#loud"/></svg></button><button id="pause" aria-label="일시 정지 및 도움말"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg></button></div></header>
+<section id="board" aria-label="정원 토끼 네 마리의 대결 · 내려다보기">
+<div id="table"><div class="felt"></div></div>
+<div id="seats"></div><canvas aria-hidden="true"></canvas>
+<div class="deck" aria-hidden="true"><svg viewBox="-110 -80 220 180"><use href="#deckArt" y="20"/><use href="#deckArt" y="14"/><use href="#deckArt" y="7"/><use href="#deckArt"/></svg></div>
+<div class="clock" aria-label="카드 교체까지"><svg viewBox="-50 -50 100 100"><circle r="44" stroke="#123c48" stroke-width="9" fill="#173743"/><circle id="progress" r="44" stroke="#ffd67d" stroke-width="6" fill="none" stroke-linecap="round" transform="rotate(-90)" pathLength="1" stroke-dasharray="1"/></svg><b id="seconds">∞</b></div>
+<div id="cards"></div>
+<button id="bell" aria-label="종 치기" aria-disabled="true"><svg viewBox="-105 -105 210 210" aria-hidden="true"><use href="#dinner"/><g class="shine"><use href="#glint" x="-72" y="-57"/><use href="#glint" x="67" y="-66"/></g></svg><span></span></button>
+<div id="sparks" aria-hidden="true"></div>
+</section>
+<footer><div id="message" role="status"></div><div class="guide"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> 카드 선택　<kbd>Space</kbd> 종 치기</div></footer>
+</main>
+<dialog><svg viewBox="-100 -125 200 200" aria-hidden="true"><use href="#rabbit" color="#fffdf0"/><use href="#glint" x="-77" y="-60"/></svg><h2></h2><div id="info"></div><button id="back">이어서 하기</button><button id="restart">처음부터 다시</button><a href="../">ACE 플랜으로 돌아가기</a></dialog>
+</div></template>
 <script type="module" src="source/src/main.js"></script>
 </body>
 </html>

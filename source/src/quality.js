@@ -8,7 +8,7 @@ export const TIERS = [
 ];
 const KEY = 'rabbit-heaven-tier';
 
-export const Q = { tier: 2, scale: 1, pinned: false, budget: 14, hist: new Float32Array(60), hn: 0, cool: 0 };
+export const Q = { tier: 2, scale: 1, pinned: false, budget: 14, cool: 0 };
 
 // 저장된 고정 단계 (없으면 -1)
 export function savedTier() {
@@ -33,20 +33,42 @@ export function guessTier(adapterInfo) {
   return 1;
 }
 
-// 프레임 GPU 시간(ms)을 받아 해상도/단계를 조절. 반환: 단계가 바뀌었으면 true
+// 해상도를 이보다 더 낮추면 눈에 띄게 흐려진다. 여기까지 부족하면 단계를 바꾼다.
+const FLOOR = 0.85, N = 60, LATE = 1000 / 60 * 1.4;
+let sum = 0, late = 0, seen = 0, ceiling = Infinity, before = 0, origin = null, stuck = false;
+
+const clear = () => { sum = late = seen = 0; };
+// 로딩·세계 전환 직후의 튀는 프레임은 판정에서 뺀다.
+export function settle(frames = 90) { Q.cool = Math.max(Q.cool, frames); clear(); }
+const change = (tier, scale, cool) => { const moved = tier !== Q.tier; Q.tier = tier; Q.scale = scale; Q.cool = cool; clear(); return moved; };
+
+// GPU 시간을 잴 수 있으면 그 값으로, 없으면 60fps를 놓친 프레임 비율로 조절한다.
+// 화면 주사율에 맞춰 기다린 시간은 부하가 아니다. 반환: 단계가 바뀌었으면 true
 export function adapt(gpuMs, frameMs) {
-  const ms = gpuMs > 0 ? gpuMs : frameMs * 0.8;
-  Q.hist[Q.hn++ % 60] = ms;
   if (Q.cool > 0) { Q.cool--; return false; }
-  if (Q.hn < 60) return false;
-  let avg = 0; for (let i = 0; i < 60; i++) avg += Q.hist[i]; avg /= 60;
-  const T = TIERS[Q.tier];
-  // 1) 해상도 먼저 (작은 단계)
-  if (avg > Q.budget * 0.85 && Q.scale > T.scale * 0.7) { Q.scale = Math.max(T.scale * 0.7, Q.scale * 0.9); Q.cool = 30; return false; }
-  if (avg < Q.budget * 0.55 && Q.scale < T.scale) { Q.scale = Math.min(T.scale, Q.scale * 1.05); Q.cool = 90; return false; }
-  if (Q.pinned) return false;
-  // 2) 해상도로 부족하면 단계 변경 (히스테리시스)
-  if (avg > Q.budget * 0.95 && Q.tier > 0) { Q.tier--; Q.scale = TIERS[Q.tier].scale; Q.cool = 180; Q.hn = 0; return true; }
-  if (avg < Q.budget * 0.4 && Q.tier < 3 && Q.scale >= T.scale) { Q.tier++; Q.scale = TIERS[Q.tier].scale * 0.9; Q.cool = 240; Q.hn = 0; return true; }
+  const timed = gpuMs > 0;
+  sum += timed ? gpuMs : frameMs; seen++;
+  if (frameMs > LATE) late++;
+  if (seen < N) return false;
+  const avg = sum / N, missed = late / N; clear();
+  const T = TIERS[Q.tier], low = T.scale * FLOOR;
+  const heavy = timed ? avg > Q.budget * 0.85 : missed > 0.3;
+  const light = timed ? avg < Q.budget * 0.5 : missed < 0.02;
+  if (heavy && !stuck) {
+    if (!timed && !origin) { origin = { tier: Q.tier, scale: Q.scale }; before = avg; }
+    if (!timed) ceiling = Q.tier * 10 + Q.scale; // 이 화질은 버거웠으므로 다시 올리지 않는다
+    if (Q.scale > low + 1e-3) return change(Q.tier, Math.max(low, Q.scale * 0.92), 30);
+    if (!Q.pinned && Q.tier > 0) return change(Q.tier - 1, TIERS[Q.tier - 1].scale, 120);
+    // 끝까지 낮춰도 그대로면 절전 모드처럼 화질과 무관한 제한이다. 원래 화질로 돌린다.
+    if (!timed && origin && avg > before * 0.9) { stuck = true; return change(origin.tier, origin.scale, 120); }
+    return false;
+  }
+  if (!light) return false;
+  if (Q.scale < T.scale) {
+    const next = Math.min(T.scale, Q.scale * 1.06);
+    return timed || Q.tier * 10 + next < ceiling ? change(Q.tier, next, 90) : false;
+  }
+  // 프레임 간격만으로는 남은 여유를 알 수 없어 단계는 GPU 시간을 잴 때만 올린다.
+  if (timed && !Q.pinned && Q.tier < 3 && avg < Q.budget * 0.4) return change(Q.tier + 1, TIERS[Q.tier + 1].scale, 240);
   return false;
 }

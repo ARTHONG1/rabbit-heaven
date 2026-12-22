@@ -38,22 +38,31 @@ export function createFX(R, K, petals, S) {
   K.fxBuf = buf(new Float32Array(inst), GPUBufferUsage.VERTEX);
   K.petalBuf = buf(pv, GPUBufferUsage.VERTEX);
 
-  const mod = shader(FX(S.common), S.name + '-fx');
+  K.pFX = fxPipe(R, S);
+}
+
+export function fxPipe(R, S) {
+  const label = S.name + '-fx';
+  if (R.pipes.has(label)) return R.pipes.get(label);
+  const mod = shader(FX(S.common), label), p = { main: null };
   const blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } };
-  K.pFX = device.createRenderPipeline({
-    label: 'fx', layout: device.createPipelineLayout({ bindGroupLayouts: [R.frameBGL] }),
+  p.ready = device.createRenderPipelineAsync({
+    label, layout: device.createPipelineLayout({ bindGroupLayouts: [R.frameBGL] }),
     vertex: { module: mod, entryPoint: 'vs', buffers: [{ arrayStride: 32, stepMode: 'instance', attributes: [
       { shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' }] }] },
     fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR, blend }] },
     primitive: { topology: 'triangle-strip' },
     depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' },
     multisample: { count: SAMPLES },
-  });
+  }).then((a) => { p.main = a; });
+  p.ready.catch(() => {});
+  R.pipes.set(label, p);
+  return p;
 }
 
 export function drawFX(R, pass) {
-  pass.setPipeline(R.pFX);
+  pass.setPipeline(R.pFX.main);
   pass.setVertexBuffer(0, R.fxBuf); pass.draw(4, R.fxN);
   if (R.petalN) { pass.setVertexBuffer(0, R.petalBuf); pass.draw(4, R.petalN); }
 }

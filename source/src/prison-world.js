@@ -27,16 +27,17 @@ export function land(x, z) {
 }
 export function heightExact(x, z) {
   const r = Math.hypot(x, z);
+  const L = land(x, z);
+  if (L === 0) return UNDER_Y + 5 * fbm(x / 9, z / 9, 2);
   const rock = YARD_Y + 1.5 * fbm(x / 9, z / 9, 3) - 0.5 + 3 * smooth(RING + 4, 70, r) * fbm(x / 20 + 3, z / 20, 3);
   const h = mix(rock, YARD_Y, smooth(RING + 5, RING + 1, r));
-  const L = land(x, z);
   return L >= 0.999 ? h : mix(UNDER_Y + 5 * fbm(x / 9, z / 9, 2), h, smooth(0.0, 0.35, L));
 }
 export const HF = { half: WORLD, res: 1, n: WORLD * 2 + 1 };
 export const HGRID = new Float32Array(HF.n * HF.n);
-export function bakeHeights() {
+export function bakeHeights(startRow = 0, endRow = HF.n) {
   const { half, res, n } = HF;
-  for (let gz = 0; gz < n; gz++) for (let gx = 0; gx < n; gx++) HGRID[gz * n + gx] = heightExact(gx * res - half, gz * res - half);
+  for (let gz = startRow; gz < endRow; gz++) for (let gx = 0; gx < n; gx++) HGRID[gz * n + gx] = heightExact(gx * res - half, gz * res - half);
 }
 export function height(x, z) {
   const { half, res, n } = HF;

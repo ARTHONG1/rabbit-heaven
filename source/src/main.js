@@ -20,7 +20,7 @@ import * as PW from './prison-world.js';
 import { PRISON, PRISON_ALB } from './shaders/prison.js';
 import { buildPrison } from './build-prison.js';
 import { buildWorld } from './build-world.js';
-import { createRenderer, createRealm, useRealm } from './renderer.js';
+import { createRenderer, createRealm, useRealm, realmReady, realmPipes } from './renderer.js';
 import { resize, drawFrame, vp } from './draw.js';
 import { NICK, nickText, ensureNick, createLabels, placeLabel, finishLabels } from './names.js';
 import { initGuide } from './guide.js';
@@ -28,8 +28,8 @@ import { initOmok, omokUpdate, duelGuide } from './omok.js';
 import { initGugu, guguActive } from './gugu.js';
 import { initMemory } from './memory.js';
 import { setupTiming } from './timing.js';
-import { createFX } from './fx-setup.js';
-import { Q, TIERS, guessTier, pinTier, adapt } from './quality.js';
+import { createFX, fxPipe } from './fx-setup.js';
+import { Q, TIERS, guessTier, pinTier, adapt, settle } from './quality.js';
 import { rabbitScale } from './growth.js';
 import { indoors, P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
 import { initExpressions } from './expressions.js';
@@ -101,7 +101,9 @@ async function main() {
     try {
       gpu = await initGPU(canvas);
       R = createRenderer(q);
+      await R.ready;
     } catch {
+      R = null;
       // 한 캔버스에 서로 다른 종류의 컨텍스트를 만들 수 없다.
       const next = canvas.cloneNode(false); canvas.replaceWith(next); canvas = next;
     }
@@ -135,7 +137,7 @@ async function main() {
     const name = world.NAME;
     if (R.realms[name]) return R.realms[name];
     const K = createRealm(R, world, build(Q.tier === 0 || R.gl ? Math.min(q,.6) : q), { name, common:BASE + shader });
-    if (!R.gl) { K.terrain.n = 0; K.grass = []; } // 직접 만든 바닥과 유리창만 사용
+    if (!R.gl) K.terrain.n = 0; // 직접 만든 바닥과 유리창만 사용
     return (R.realms[name] = K);
   };
   const ensureLodge = indoor(DW, buildLodge, LODGE);
@@ -145,20 +147,41 @@ async function main() {
     LW.bakeHeights();
     const SL = { name: 'hell', common: BASE + HELL, alb: HELL_ALB };
     const K = createRealm(R, LW, buildHell(q), SL);
-    K.grass = [];
     if (!R.gl) createFX(R, K, TIERS[3].petals, SL);
     return (R.realms.hell = K);
+  };
+  // 첫 화면이 뜬 뒤 나머지 세계의 셰이더를 하나씩 미리 준비한다.
+  const warmRealms = async () => {
+    if (R.gl) return;
+    for (const [W, S] of [[PW, { name: 'exile', common: BASE + PRISON, alb: PRISON_ALB }], [DW, { name: 'lodge', common: BASE + LODGE }], [BW, { name: 'block', common: BASE + BLOCK }]]) {
+      await new Promise((r) => setTimeout(r, 400));
+      const p = realmPipes(R, W, S);
+      if (S.name === 'exile') p.pFX = fxPipe(R, S);
+      await realmReady(R, p).catch(() => {}); // 실패하면 실제로 들어갈 때 다시 알린다
+    }
   };
   const warpEl = document.createElement('div');
   warpEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s;z-index:5';
   document.body.appendChild(warpEl);
   let warping = false, cool = 0, side = 0;
+  // 첫 전환의 기존 페이드 시간에 높이 격자를 조금씩 굽는다. 타이머가 밀리거나
+  // 탭이 비활성화돼도 도착 직전 남은 행만 동기 처리하므로 빈 지형은 없다.
+  let exileRow = 0;
+  const prepareHeights = () => {
+    const end = performance.now() + 2;
+    while (exileRow < PW.HF.n && performance.now() < end) {
+      const next = Math.min(exileRow + 8, PW.HF.n);
+      PW.bakeHeights(exileRow, next);
+      exileRow = next;
+    }
+    if (exileRow < PW.HF.n) requestAnimationFrame(prepareHeights);
+  };
   const ensureExile = () => {
     if (R.realms.exile) return R.realms.exile;
-    PW.bakeHeights();
+    PW.bakeHeights(exileRow);
+    exileRow = PW.HF.n;
     const SL = { name: 'exile', common: BASE + PRISON, alb: PRISON_ALB };
     const K = createRealm(R, PW, buildPrison(Q.tier === 0 ? Math.min(q, 0.6) : q), SL); // 가벼움: 감방 1층, 소품 적게
-    K.grass = [];
     if (!R.gl) createFX(R, K, TIERS[3].petals * 2, SL);
     return (R.realms.exile = K);
   };
@@ -167,15 +190,19 @@ async function main() {
     if (warping) return; warping = P.travel = true;
     warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' || to === 'block' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
     warpEl.style.opacity = 1;
+    if ((to === 'hell' || to === 'exile') && exileRow < PW.HF.n) requestAnimationFrame(prepareHeights);
     await new Promise((r) => setTimeout(r, first ? 0 : 480));
     returnToPlayer();
     // 현재 세계 아래로 보이는 지형도 준비한다.
     const leavingLowerWorld = CUR.W === LW || CUR.W === PW;
     const returnGate = CUR.W === DW && to === 'heaven' ? HW.LODGE_GATE :
       CUR.W === BW && to === 'hell' ? LW.BLOCK_GATE : null;
-    if (to === 'heaven' || to === 'lodge') ensureHell();
-    else if (to === 'hell') ensureExile();
+    const lower = to === 'heaven' || to === 'lodge' ? ensureHell() : to === 'hell' ? ensureExile() : null;
     const K = {heaven:ensureHeaven, lodge:ensureLodge, block:ensureBlock, hell:ensureHell, exile:ensureExile}[to]();
+    // 셰이더가 준비될 때까지 전환 화면을 유지한다. 그동안 이전 세계는 계속 그려진다.
+    try { await Promise.all([realmReady(R, K), realmReady(R, lower)]); }
+    catch (error) { console.error(error); warpEl.style.opacity = 0; recover(); return; }
+    settle();
     CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = { heaven: 0, hell: 1, exile: 2, lodge: 3, block: 3 }[to]; applyTier();
     const arrivalPoint = returnGate ? { ...returnGate, z: returnGate.z + 8 } : first ? K.W.SPAWN : K.W.ARRIVE;
     const T = arrivalPoint ?? K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = arrivalPoint ? 0 : 9;
@@ -301,6 +328,7 @@ async function main() {
 
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
   await warp(start.W.NAME, true);
+  warmRealms();
   initSchoolUI();
   startNet();
   const frame = (now) => {
