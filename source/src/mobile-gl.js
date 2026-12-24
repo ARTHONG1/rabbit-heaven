@@ -1,3 +1,4 @@
+import { webgl } from './webgl.js';
 import { exileGL } from './shaders/exile-light.js';
 import { rabbitPaintGL } from './rabbit.js';
 // 모바일: 기본 프레임 버퍼에 직접 그린다. 정점/인스턴스 형식은 기존 빌더와 공유.
@@ -572,7 +573,7 @@ function terrain(W, contact, lanterns) {
 const omitted = new Set(['wire','cage','bars','cctv','drum','pallet','chain','rack','drain']);
 
 export function createGL(canvas) {
-  const gl = canvas.getContext('webgl2', { alpha:false, antialias:false, depth:true });
+  const gl = webgl(canvas, { alpha:false, antialias:false, depth:true });
   if (!gl) throw new Error('WebGL2 unavailable');
   const R = { gl, realms:{}, dyn:[], stats:{ gpu:0, gpuN:0, tris:0, below:0, gpuHist:new Float32Array(600) } };
   const scene = program(gl, vertex, fragment, 'vp ground player preview blossoms cloudTex rippleTex');

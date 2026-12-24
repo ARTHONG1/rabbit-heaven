@@ -7,6 +7,8 @@ async function requestGPU() {
   if (!navigator.gpu) throw new Error('no-webgpu');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('no-adapter');
+  // 그래픽 장치 없이 CPU로 흉내 내는 WebGPU는 너무 느리다.
+  if (adapter.isFallbackAdapter || adapter.info?.isFallbackAdapter) throw new Error('software-adapter');
   const feats = [];
   if (adapter.features.has('timestamp-query')) feats.push('timestamp-query');
   if (adapter.features.has('float32-filterable')) feats.push('float32-filterable');
@@ -33,7 +35,7 @@ export async function initGPU(canvas) {
     throw new Error('webgpu-timeout');
   }
   device = gpu.device;
-  device.lost.then((info) => console.error('GPU device lost', info.message));
+  device.lost.then((info) => { if (info.reason !== 'destroyed') console.error('GPU device lost', info.message); });
   device.addEventListener('uncapturederror', (e) => console.error('GPU error', e.error.message));
   ctx = canvas.getContext('webgpu');
   format = navigator.gpu.getPreferredCanvasFormat();

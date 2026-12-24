@@ -1,3 +1,4 @@
+import { webgl } from './webgl.js';
 import { Mesh } from './mesh.js';
 import { renderer } from './table-gl.js';
 import { chessBunny, chessSeat } from './chess-bunny.js';
@@ -8,7 +9,7 @@ export function omokScene(canvas,looks,size=15) {
   const layer=document.createElement('canvas');layer.className='ok-gl';layer.setAttribute('aria-hidden','true');
   canvas.before(layer);
   const g=canvas.getContext('2d'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  const gl=layer.getContext('webgl2',{alpha:false,antialias:true});
+  const gl=webgl(layer,{alpha:false,antialias:true});
   let gpu,mesh,state,cam,raf,drop,dirty=true;
   function queue() { if(!raf && state)raf=requestAnimationFrame(draw); }
   function resize() {

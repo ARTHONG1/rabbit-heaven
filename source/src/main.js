@@ -6,6 +6,7 @@ import { vistas, overlookCamera } from './overlook.js';
 import { initMagic, magicActive } from './magic.js';
 import { initGPU, device } from './gpu.js';
 import { createGL } from './mobile-gl.js';
+import { createPlain } from './plain-view.js';
 import * as HW from './heaven-world.js';
 import { CUR } from './realm.js';
 import * as DW from './lodge-world.js';
@@ -29,7 +30,7 @@ import { initGugu, guguActive } from './gugu.js';
 import { initMemory } from './memory.js';
 import { setupTiming } from './timing.js';
 import { createFX, fxPipe } from './fx-setup.js';
-import { Q, TIERS, guessTier, pinTier, adapt, settle } from './quality.js';
+import { Q, TIERS, VIEW_NAMES, guessTier, pinTier, adapt, settle, restart, savedView, keepView } from './quality.js';
 import { rabbitScale } from './growth.js';
 import { indoors, P, CAM, LOOK, initPlayer, updatePlayer, updateCamera, poseRabbit, poseOne, setRabbitCount } from './player.js';
 import { initExpressions } from './expressions.js';
@@ -41,6 +42,7 @@ const status = (t) => { $('load-t').textContent = t; };
 const SUN = [0.52, 0.34, -0.78, 3.2];
 { const l = Math.hypot(SUN[0], SUN[1], SUN[2]); SUN[0] /= l; SUN[1] /= l; SUN[2] /= l; }
 const PLAYER = new Float32Array(4);
+const PLAIN_PIXELS = 700000; // 초경량 화면의 점 수 상한
 
 // 고정 뷰포인트 [카메라 xyz, 시선 xyz] — 비평/스크린샷용
 export const VIEWS = [
@@ -96,38 +98,36 @@ async function main() {
   const mobile = matchMedia('(pointer:coarse)').matches;
   const q = Number(params.get('q')) || 1;
   status('화면 준비 중…');
-  let gpu, R;
-  if (!params.has('lite') && navigator.gpu) {
-    try {
-      gpu = await initGPU(canvas);
-      R = createRenderer(q);
-      await R.ready;
-    } catch {
-      R = null;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 그리는 방식: 0 WebGPU → 1 WebGL(경량) → 2 직접 계산(초경량). from부터 처음 열리는 것을 쓴다.
+  let gpu, R, view, used = false;
+  const open = async (from) => {
+    for (let k = from; k < 3; k++) {
+      if (k === 0 && !navigator.gpu) continue;
       // 한 캔버스에 서로 다른 종류의 컨텍스트를 만들 수 없다.
-      const next = canvas.cloneNode(false); canvas.replaceWith(next); canvas = next;
+      if (used) { const next = canvas.cloneNode(false); canvas.replaceWith(next); canvas = next; }
+      used = true;
+      try {
+        let made;
+        if (k === 0) { gpu = await initGPU(canvas); made = createRenderer(q); await made.ready; }
+        else made = k === 1 ? createGL(canvas) : createPlain(canvas);
+        R = made; view = k;
+        if (k === 0) { setupTiming(R, device, gpu.feats.includes('timestamp-query')); device.lost.then(() => lost(made)); }
+        if (k === 1) canvas.addEventListener('webglcontextlost', () => lost(made));
+        return true;
+      } catch (error) { console.warn(['WebGPU', 'WebGL', '2D'][k] + ' 화면을 쓰지 않습니다:', error.message); }
     }
-  }
-  if (!R) {
-    try { R = createGL(canvas); }
-    catch (error) {
-      console.error(error);
-      status('3D 화면을 열 수 없어요. 최신 Safari나 Chrome에서 다시 열어 주세요.'); return;
-    }
-  }
-  const recover = () => {
-    $('load').style.display='grid'; status('그래픽 연결이 끊겼어요. ');
-    const link=document.createElement('a'), url=new URL(location.href);
-    url.searchParams.set('lite','1'); link.href=url; link.textContent='가벼운 모드로 다시 열기'; link.style.color='white';
-    $('load-t').append(link);
+    return false;
   };
-  if (R.gl) canvas.addEventListener('webglcontextlost',recover);
-  else device.lost.then(recover);
+  const lite = params.has('lite') ? (params.get('lite') === '2' ? 2 : 1) : 0;
+  if (!await open(Math.max(lite, savedView()))) { status('화면을 열 수 없어요. 최신 Safari나 Chrome에서 다시 열어 주세요.'); return; }
   status('토끼가 모험을 준비하고 있어요…'); await tick();
   // 각 세계는 처음 방문하거나 위에서 내려다볼 때 한 번만 만든다.
+  const baked = new Set();
   const ensureHeaven = () => {
     if (R.realms.heaven) return R.realms.heaven;
-    HW.bakeHeights();
+    if (!baked.has(HW)) HW.bakeHeights();
+    baked.add(HW);
     const SH = { name: 'heaven', common: BASE + HEAVEN };
     const K = createRealm(R, HW, buildWorld(q), SH);
     if (!R.gl) createFX(R, K, TIERS[3].petals, SH);
@@ -144,7 +144,8 @@ async function main() {
   const ensureBlock = indoor(BW, buildBlock, BLOCK);
   const ensureHell = () => {
     if (R.realms.hell) return R.realms.hell;
-    LW.bakeHeights();
+    if (!baked.has(LW)) LW.bakeHeights();
+    baked.add(LW);
     const SL = { name: 'hell', common: BASE + HELL, alb: HELL_ALB };
     const K = createRealm(R, LW, buildHell(q), SL);
     if (!R.gl) createFX(R, K, TIERS[3].petals, SL);
@@ -154,7 +155,8 @@ async function main() {
   const warmRealms = async () => {
     if (R.gl) return;
     for (const [W, S] of [[PW, { name: 'exile', common: BASE + PRISON, alb: PRISON_ALB }], [DW, { name: 'lodge', common: BASE + LODGE }], [BW, { name: 'block', common: BASE + BLOCK }]]) {
-      await new Promise((r) => setTimeout(r, 400));
+      await wait(400);
+      if (R.gl) return;
       const p = realmPipes(R, W, S);
       if (S.name === 'exile') p.pFX = fxPipe(R, S);
       await realmReady(R, p).catch(() => {}); // 실패하면 실제로 들어갈 때 다시 알린다
@@ -181,13 +183,24 @@ async function main() {
     PW.bakeHeights(exileRow);
     exileRow = PW.HF.n;
     const SL = { name: 'exile', common: BASE + PRISON, alb: PRISON_ALB };
-    const K = createRealm(R, PW, buildPrison(Q.tier === 0 ? Math.min(q, 0.6) : q), SL); // 가벼움: 감방 1층, 소품 적게
+    const K = createRealm(R, PW, buildPrison(Q.tier === 0 || R.plain ? Math.min(q, 0.6) : q), SL); // 가벼움: 감방 1층, 소품 적게
     if (!R.gl) createFX(R, K, TIERS[3].petals * 2, SL);
     return (R.realms.exile = K);
   };
+  const realms = { heaven: ensureHeaven, lodge: ensureLodge, block: ensureBlock, hell: ensureHell, exile: ensureExile };
+  // 세계와 그 아래로 내려다보이는 세계를 함께 준비한다.
+  const prepare = async (to) => {
+    const lower = R.plain ? null : to === 'heaven' || to === 'lodge' ? ensureHell() : to === 'hell' ? ensureExile() : null;
+    const K = realms[to]();
+    await Promise.all([realmReady(R, K), realmReady(R, lower)]);
+    return K;
+  };
   // 포털 통과: 전환 화면 → (필요하면 지옥 생성) → 상대 포털 앞에 바깥을 보고 등장
   const warp = async (to, first) => {
-    if (warping) return; warping = P.travel = true;
+    if (warping) return;
+    P.travel = true;
+    while (changing) await wait(60); // 대결 결과로 요청된 이동을 놓치지 않는다
+    if (warping) return; warping = true;
     warpEl.style.background = to === 'exile' ? 'radial-gradient(circle,#9aa3ad 0%,#2a2f36 50%,#050607 100%)' : to === 'hell' || to === 'block' ? 'radial-gradient(circle,#ffb040 0%,#c02008 45%,#200404 100%)' : 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)';
     warpEl.style.opacity = 1;
     if ((to === 'hell' || to === 'exile') && exileRow < PW.HF.n) requestAnimationFrame(prepareHeights);
@@ -197,13 +210,20 @@ async function main() {
     const leavingLowerWorld = CUR.W === LW || CUR.W === PW;
     const returnGate = CUR.W === DW && to === 'heaven' ? HW.LODGE_GATE :
       CUR.W === BW && to === 'hell' ? LW.BLOCK_GATE : null;
-    const lower = to === 'heaven' || to === 'lodge' ? ensureHell() : to === 'hell' ? ensureExile() : null;
-    const K = {heaven:ensureHeaven, lodge:ensureLodge, block:ensureBlock, hell:ensureHell, exile:ensureExile}[to]();
-    // 셰이더가 준비될 때까지 전환 화면을 유지한다. 그동안 이전 세계는 계속 그려진다.
-    try { await Promise.all([realmReady(R, K), realmReady(R, lower)]); }
-    catch (error) { console.error(error); warpEl.style.opacity = 0; recover(); return; }
+    let K;
+    for (;;) {
+      // 셰이더가 준비될 때까지 전환 화면을 유지한다. 그동안 이전 세계는 계속 그려진다.
+      try {
+        K = await prepare(to);
+        break;
+      } catch (error) {
+        console.error(error);
+        if (view === 2 || !await open(view + 1)) { stop(); return; }
+        connect();
+      }
+    }
     settle();
-    CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = { heaven: 0, hell: 1, exile: 2, lodge: 3, block: 3 }[to]; applyTier();
+    CUR.W = K.W; useRealm(R, K); netRealm(to); R.realmId = REALM_ID[to]; applyTier();
     const arrivalPoint = returnGate ? { ...returnGate, z: returnGate.z + 8 } : first ? K.W.SPAWN : K.W.ARRIVE;
     const T = arrivalPoint ?? K.W.PORTAL, nx = Math.sin(T.ry), nz = Math.cos(T.ry), off = arrivalPoint ? 0 : 9;
     P.x = T.x + nx * off; P.z = T.z + nz * off; P.ry = T.ry; P.y = CUR.W.groundY(P.x, P.z); P.vy = 0; P.speed = 0; P.ground = true;
@@ -220,8 +240,65 @@ async function main() {
     $('load').style.display = 'none';
   };
   window.__warp = warp;
+  const REALM_ID = { heaven: 0, hell: 1, exile: 2, lodge: 3, block: 3 };
+  const stop = () => { $('load').style.display = 'grid'; status('화면을 다시 열 수 없어요. 새로고침해 주세요.'); };
+  // 새로 연 화면에 토끼·입력·해상도를 연결한다.
+  const connect = () => {
+    window.__R = R; tune(); initPlayer(R, canvas); fit();
+  };
+  const tune = () => { Q.budget = R.plain ? 20 : 14; Q.floor = R.plain ? 0.6 : 0.85; restart(view === 0 ? 40 : view === 1 ? 50 : Infinity); };
+  // 게임을 이어 가면서 그리는 방식만 바꾼다. spare: 새 방식이 더 빠른지 확인될 때까지 남겨 두는 이전 화면
+  let spare = null, lostAt = -Infinity, changing = false;
+  const free = (old) => {
+    if (old.view === 0) device.destroy();
+    else if (old.view === 1) old.R.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  };
+  const change = async (from, back) => {
+    changing = true;
+    warpEl.style.background = 'radial-gradient(circle,#ffffff 0%,#ffe6b0 40%,#8fb4ff 100%)'; warpEl.style.opacity = 1;
+    await wait(480);
+    const old = { R, canvas, view, tier: Q.tier, scale: Q.scale, frame: Q.frame };
+    try {
+      if (back) {
+        canvas.replaceWith(back.canvas); ({ R, canvas, view } = back);
+        Q.tier = back.tier; Q.scale = back.scale; free(old);
+      } else {
+        if (!Q.pinned) { Q.tier = 0; Q.scale = TIERS[0].scale; }
+        if (!await open(from)) { stop(); return; }
+      }
+      connect();
+      if (R.plain && vista !== skylight) returnToPlayer(); // 초경량은 아래 세계를 그리지 않는다
+      const K = await prepare(CUR.W.NAME);
+      useRealm(R, K); R.realmId = REALM_ID[K.W.NAME]; R.shadowDirty = true; applyTier();
+    } finally { changing = false; settle(); }
+    warpEl.style.opacity = 0;
+    return old;
+  };
+  // 화질을 끝까지 낮춰도 느리면 다음 방식으로 바꿔 보고, 뚜렷이 빨라지지 않으면 되돌린다.
+  const lighten = async () => {
+    if (changing || warping || P.travel || P.lock || P.lock2) return; // 대결 도중에는 바꾸지 않는다
+    if (spare) {
+      if (Q.judged < 3 && !Q.slow) return;
+      const old = spare; spare = null;
+      if (Q.frame < old.frame * .8) { keepView(view); free(old); return; }
+      await change(old.view, old); Q.limit = Infinity;
+    } else if (Q.slow && view < 2) {
+      spare = await change(view + 1);
+      notify('이 기기에 맞게 화면을 가볍게 바꿨어요');
+    }
+  };
+  // 그래픽 연결이 끊기면 다시 연다. 1분 안에 또 끊기면 더 가벼운 방식으로 간다.
+  const lost = async (which) => {
+    if (spare?.R === which) spare = null;
+    if (which !== R) return;
+    while (document.hidden || warping || changing) await wait(300);
+    if (which !== R) return;
+    const again = performance.now() - lostAt < 60000; lostAt = performance.now();
+    await change(view === 0 || again ? view + 1 : view);
+  };
+  window.__change = change;
   const portalCheck = (dt) => {
-    if (warping || CAM.free || blocked() || P.choosing) return;
+    if (changing || warping || CAM.free || blocked() || P.choosing) return;
     // 실내외 도착점은 문에서 떨어져 있어 별도 쿨다운 없이 바로 되돌아갈 수 있다.
     if (CUR.W.INDOORS) {
       const door = CUR.W.PORTAL;
@@ -247,17 +324,19 @@ async function main() {
     side = s;
   };
   Q.tier = guessTier(gpu?.info);
-  if (!Q.pinned && (mobile || R.gl)) Q.tier = Math.min(Q.tier, 1);
+  if (!Q.pinned && (mobile || R.gl)) Q.tier = Math.min(Q.tier, R.plain ? 0 : 1);
   Q.scale = TIERS[Q.tier].scale;
   const start = ensureHeaven();
   CUR.W = start.W; useRealm(R, start);
   const applyTier = () => { const T = TIERS[Q.tier]; R.petalN = CUR.W.NAME === 'exile' ? T.petals * 2 : T.petals; R.quality = T.far; R.grassLayers = Q.tier === 0 ? 1 : 2; };
   applyTier();
-  if (!R.gl) setupTiming(R, device, gpu.feats.includes('timestamp-query'));
+  tune();
   initPlayer(R, canvas);
   const fit = () => {
     const pixels = Math.max(1,innerWidth*innerHeight);
-    const scale = Math.min(devicePixelRatio, 2, mobile ? Math.sqrt(1050000/pixels) : Infinity) * Q.scale;
+    let scale = Math.min(devicePixelRatio, 2, mobile ? Math.sqrt(1050000/pixels) : Infinity) * Q.scale;
+    // 직접 계산하는 화면은 점의 수가 곧 속도다.
+    if (R.plain) scale = Math.min(scale, Math.sqrt(PLAIN_PIXELS / pixels) * Q.scale);
     const w = Math.max(1, Math.floor(innerWidth * scale)), h = Math.max(1, Math.floor(innerHeight * scale));
     if (w === R.w && h === R.h) return;
     canvas.width = w; canvas.height = h;
@@ -282,6 +361,7 @@ async function main() {
     const view = CUR.W === BW ? skylight : vistas[CUR.W.NAME];
     if (blocked() || P.choosing || bench || !view) return;
     if (vista) return returnToPlayer();
+    if (R.plain && view !== skylight) { notify('초경량 화면에서는 아래 세계를 볼 수 없어요'); return; }
     if (!P.ground) { notify('땅에 내려선 뒤 살펴보세요!'); return; }
     P.speed = 0; // 전망을 닫을 때 달리던 관성으로 절벽 쪽에 밀리지 않게 한다.
     fly = -1; CAM.free = true; vista = view;
@@ -307,7 +387,8 @@ async function main() {
     if (e.code === 'KeyB') { vista = null; fly = 0; CAM.free = true; bench = { t0: performance.now(), cpu: new Float32Array(20000), nc: 0, n0: R.stats.gpuN }; hud = true; $('hud').style.display = 'block'; }
     if (e.code === 'KeyT') { // 품질: 자동 → 가벼움 → 보통 → 높음 → 최고 → 자동
       const nx = Q.pinned ? (Q.tier < 3 ? Q.tier + 1 : -1) : 0;
-      pinTier(nx); if (nx >= 0) { Q.tier = nx; Q.scale = TIERS[nx].scale; } applyTier(); fit();
+      pinTier(nx); if (nx >= 0) { keepView(0); // 직접 고르면 다음 접속은 원래 방식부터
+        Q.tier = nx; Q.scale = TIERS[nx].scale; } applyTier(); fit();
       notify('품질: ' + (nx < 0 ? '자동' : TIERS[nx].name));
     }
   });
@@ -332,7 +413,8 @@ async function main() {
   initSchoolUI();
   startNet();
   const frame = (now) => {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!R.realm) { last = now; requestAnimationFrame(frame); return; } // 그리는 방식을 바꾸는 중
+    const raw = now - last, dt = Math.min(0.05, raw / 1000); last = now;
     const time = now / 1000;
     const c0 = performance.now();
     CAM.fov = mobile && !CAM.free && R.w < R.h ? 1.12 : .95;
@@ -361,9 +443,10 @@ async function main() {
       placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * rabbitScale(r.look,r.level,indoors(r.x,r.z)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait, r.level); }
     finishLabels(glassView ? 0 : ln);
     const cpu = performance.now() - c0;
-    if (!bench && adapt(R.stats.gpu, dt * 1000)) applyTier();
+    if (!bench && adapt(R.stats.gpu, raw)) applyTier();
+    if (!bench) lighten();
     if (!bench) fit();
-    fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    fps = fps * 0.95 + (1000 / Math.max(raw, 1)) * 0.05;
     if (bench) {
       if (bench.nc < 20000) bench.cpu[bench.nc++] = cpu;
       if (fly > FLY_T * VIEWS.length) {
@@ -378,7 +461,7 @@ async function main() {
     }
     if (hud && now - hudT > 250) {
       hudT = now;
-      $('hud').textContent = `${TIERS[Q.tier].name}${Q.pinned ? '(고정)' : ''} ×${Q.scale.toFixed(2)} · ${fps.toFixed(0)} fps · GPU ${R.stats.gpu.toFixed(2)} ms · CPU ${cpu.toFixed(2)} ms · ${(R.stats.tris / 1e6).toFixed(2)}M tri · ${R.w}×${R.h}\n` +
+      $('hud').textContent = `${view ? VIEW_NAMES[view] + ' ' : ''}${TIERS[Q.tier].name}${Q.pinned ? '(고정)' : ''} ×${Q.scale.toFixed(2)} · ${fps.toFixed(0)} fps · GPU ${R.stats.gpu.toFixed(2)} ms · CPU ${cpu.toFixed(2)} ms · ${(R.stats.tris / 1e6).toFixed(2)}M tri · ${R.w}×${R.h}\n` +
         `pos ${P.x.toFixed(1)}, ${P.y.toFixed(1)}, ${P.z.toFixed(1)}` + (window.__bench ? `\nbench ${JSON.stringify(window.__bench)}` : '');
     }
     requestAnimationFrame(frame);

@@ -1,3 +1,4 @@
+import { webgl } from '../webgl.js';
 import { Mesh, lathe, torus, xf } from '../mesh.js';
 import { chessBunny } from '../chess-bunny.js';
 import { rabbitScale } from '../growth.js';
@@ -33,7 +34,7 @@ const metal={shade:`if(m==12){
   frag=vec4(gold*(.79+.21*vis),1.);return;
 }`};
 export function actors(canvas,slots,look=localLook(),onlineLooks=null){
-  const gl=canvas.getContext('webgl2',{alpha:true,antialias:true});
+  const gl=webgl(canvas,{alpha:true,antialias:true});
   if(!gl)return ()=>{};
   const looks=onlineLooks??[look,67,71,70];
   if(!onlineLooks&&looks.slice(1).includes(64+(look&7)))looks[looks.indexOf(64+(look&7),1)]=65;

@@ -1,3 +1,4 @@
+import { webgl } from './webgl.js';
 import {renderer} from './table-gl.js';
 import {chessBunny} from './chess-bunny.js';
 import {view} from './moon-view.js';
@@ -41,7 +42,7 @@ const surface={uniforms:'uniform sampler2D under; uniform vec2 pixels;',shade:`
   }`};
 
 export function scene(canvas,cells,looks,redraw){
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
+  const gl=webgl(canvas,{alpha:false,antialias:true});
   const landscape=matchMedia('(orientation: landscape)');
   let gpu,mesh,under,ready=false;
   function init(){

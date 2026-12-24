@@ -21,22 +21,25 @@ const CLOSE_DIST=2.72;
 export const zoom = factor => { CAM.dist=Math.min(22,Math.max(CLOSE_DIST,CAM.dist*factor)); };
 const paused = () => P.choosing || P.lock || P.lock2 || P.travel || P.help || P.out;
 export const CAM = { yaw: 0, pitch: 0.32, dist: DEFAULT_DIST, x: 0, y: 5, z: 80, tx: 0, ty: 1, tz: 68, fov: 0.95, free: false };
-let nearParts, farParts, detailCount, renderer;
+let nearParts, farParts, detailCount, renderer, listening = false;
 const DETAIL_LIMIT = 4;
 const N = 1 + MAXR; // 나 + 다른 접속자
 
+// 그리는 방식을 바꿀 때도 다시 부른다. 위치는 그대로 두고 토끼 메시와 새 캔버스의 입력만 연결한다.
 export function initPlayer(R, canvas) {
-  P.y = CUR.W.groundY(P.x, P.z);
-  CAM.yaw = P.ry + Math.PI;
-  renderer=R;
+  if (!listening) { P.y = CUR.W.groundY(P.x, P.z); CAM.yaw = P.ry + Math.PI; }
+  renderer=R; fingers.clear();
+  if (R.rabbits) { [nearParts,farParts]=R.rabbits; return; }
   const makeParts=(detail,n)=>({
     body: addDynamic(R, rabbitBody(detail), n), head: addDynamic(R, rabbitHead(detail), n),
     ear: addDynamic(R, rabbitEar(detail), n*2), front: addDynamic(R, rabbitLeg(false,detail), n*2),
     back: addDynamic(R, rabbitLeg(true,detail), n*2),
   });
-  nearParts=makeParts(true,DETAIL_LIMIT); farParts=makeParts(false,N);
-  addEventListener('keydown', (e) => { if (paused() || e.target.matches?.('button,input')) return; keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
-  addEventListener('keyup', (e) => keys.delete(e.code));
+  nearParts=makeParts(!R.plain,DETAIL_LIMIT); farParts=makeParts(false,N);
+  R.rabbits=[nearParts,farParts]; R.bodies=[nearParts.body,farParts.body];
+  if (!listening) addEventListener('keydown', (e) => { if (paused() || e.target.matches?.('button,input')) return; keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
+  if (!listening) addEventListener('keyup', (e) => keys.delete(e.code));
+  listening = true;
   // 캔버스에서 시작한 손가락만 추적해 조이스틱·점프와 독립적으로 조작한다.
   canvas.addEventListener('pointerdown', e => {
     if (CAM.free || paused() || fingers.size>=2) return;

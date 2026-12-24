@@ -1,4 +1,5 @@
 // 100% 코드로 만든 3D 달토끼 야구장 & 투구/타격 애니메이션 (WebGL2 + 2D 폴백)
+import { webgl } from './webgl.js';
 import { Mesh, xf, box, cyl, sphere, lathe, torus } from './mesh.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg, rabbitPaintGL } from './rabbit.js';
 import { rabbitScale } from './growth.js';
@@ -316,7 +317,7 @@ const easeOutCubic = t => 1 - (1 - t) ** 3;
 const easeInOutQuad = t => (t < 0.5 ? 2*t*t : 1 - (-2*t + 2) ** 2 / 2);
 
 export function createStadiumStage(canvas) {
-  const gl = canvas.getContext('webgl2', { alpha: true, antialias: true });
+  const gl = webgl(canvas,{ alpha: true, antialias: true });
   if (!gl) return createFallback2D(canvas);
 
   let program, shadowFb, shadowTex, meshes, rafId = 0, disposed = false;

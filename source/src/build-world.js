@@ -14,6 +14,7 @@ export function buildWorld(quality = 1) {
     if (!groups.has(name)) groups.set(name, { mesh: mesh(), list: [], shadow });
     groups.get(name).list.push(x, y, z, ry, s, sy, s, seed);
   };
+  W.OBSTACLES.length = 0; // 그리는 방식을 바꿔 다시 만들 때 겹치지 않게
   const obstacle = (x, z, r) => W.OBSTACLES.push([x, z, r]);
   const H = W.height;
   const L = W.LODGE_GATE;

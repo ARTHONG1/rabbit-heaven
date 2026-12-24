@@ -1,3 +1,4 @@
+import { webgl } from './webgl.js';
 import { chessBoard, chessMarkers } from './chess-board.js';
 import { renderer } from './table-gl.js';
 import { chessBunny, chessSeat } from './chess-bunny.js';
@@ -5,7 +6,7 @@ import { chessPiece } from './chess-models.js';
 
 const heights={P:.69,N:.96,B:1.04,R:.82,Q:1.17,K:1.3};
 export function chessScene(canvas,black,looks) {
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
+  const gl=webgl(canvas,{alpha:false,antialias:true});
   if(!gl) return null;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let gpu,board,bunny,pieces,mark,state,move,raf,cam;
