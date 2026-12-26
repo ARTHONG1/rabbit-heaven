@@ -15,10 +15,13 @@ export function archive(load){
     center=Math.max(0,Math.min(n,count-1));
     for(const i of pages.keys())if(i!==0&&Math.abs(i-center)>1)pages.delete(i);
   }
-  function get(i){
+  function get(i,retryOffline=false){
     if(!Number.isInteger(i)||i<0||i>=count)return Promise.reject(new RangeError('전시 구역'));
-    if(pages.has(i))return Promise.resolve(pages.get(i));
     if(pending.has(i))return pending.get(i);
+    const cached=pages.get(i);
+    // Only an offline snapshot can be refreshed during a visit. Keep an
+    // online head fixed so new registrations never shift district boundaries.
+    if(cached&&!(retryOffline&&cached.offline))return Promise.resolve(cached);
     const cursor=i?head-i*SIZE:null;
     const request=load(cursor).then(({items,offline})=>{
       if(!i){head=items[0]?.q||0;count=offline?1:Math.max(1,Math.ceil(head/SIZE));}

@@ -39,8 +39,12 @@ export function plazaDisplay() {
   };
 }
 const sizes = [4,5,4,3,3];
+function validStyle(style) {
+  return Array.isArray(style) && style.length===sizes.length &&
+    sizes.every((m,i)=>Number.isInteger(style[i]) && style[i]>=0 && style[i]<m);
+}
 export function encode(style) {
-  if (style?.length !== sizes.length || !sizes.every((m,i)=>Number.isInteger(style[i]) && style[i]>=0 && style[i]<m)) throw RangeError('눈사람 꾸미기');
+  if (!validStyle(style)) throw RangeError('눈사람 꾸미기');
   return sizes.reduce((n,m,i)=>n*m+style[i],0);
 }
 export function decode(n) {
@@ -58,6 +62,26 @@ export function page(data) {
 const prefix='rabbit-snow-'+databaseURL.split('/').pop()+'-', queue=prefix+'waiting-';
 function save(key,value) { try { localStorage.setItem(key,JSON.stringify(value)); } catch {} }
 function read(key) { try { return JSON.parse(localStorage.getItem(key)); } catch {return null;} }
+// Local storage can contain partial data from older versions. Never let one
+// malformed design break rendering or stop the rest of the queue loading.
+function validDesign(item) {
+  return item && Number.isInteger(item.n) && item.n>0 && item.n<1e7 &&
+    Number.isSafeInteger(item.t) && item.t>=0 && item.t<=8640000000000000 &&
+    validStyle(item.style);
+}
+function recent() {
+  const cache=read(prefix+'recent');
+  if(!Array.isArray(cache))return null;
+  const rows=cache.filter(item=>validDesign(item)&&Number.isSafeInteger(item.q)&&item.q>0);
+  return rows.length||!cache.length?rows.slice(0,pageSize):null;
+}
+// Committed work is immutable. An older read finishing after a successful
+// write must not evict the newer registration from the offline snapshot.
+function remember(items) {
+  const rows=new Map();
+  for(const item of [...(recent()??[]),...items])rows.set(item.q,item);
+  save(prefix+'recent',[...rows.values()].sort((a,b)=>b.q-a.q).slice(0,pageSize));
+}
 let offset=0;
 export const snowNow=()=>Date.now()+offset;
 async function request(path, options={}) {
@@ -72,29 +96,38 @@ export async function loadSnow(cursor=null) {
   if(cursor!==null) query.set('endAt',String(cursor));
   try {
     const result=page(await request('/snowmen.json?'+query));
-    if(cursor===null) save(prefix+'recent',result.items);
+    if(cursor===null) remember(result.items);
     return result;
   } catch(e) {
-    const cached=read(prefix+'recent');
-    if(cursor!==null||!Array.isArray(cached)) throw e;
+    const cached=cursor===null?recent():null;
+    if(!cached) throw e;
     return {items:cached,next:null,offline:true};
   }
 }
-export const lastSnow=()=>read(prefix+'last');
+export function lastSnow() {
+  const item=read(prefix+'last');
+  return validDesign(item)?item:null;
+}
 const pending=new Map();
+let queuedAt=0;
 try {
+  // Storage key enumeration is not insertion order. Send oldest first so
+  // the server assigns the greatest exhibition number to the newest work.
+  const restored=[];
   for (const key of Object.keys(localStorage)) if(key.startsWith(queue)) {
     const item=read(key);
-    if(item && key===queue+item.id && /^[a-f0-9]{32}$/.test(item.id) && Number.isInteger(item.n) && item.n>0 && item.n<1e7) {
-      encode(item.style); pending.set(item.id,item);
-    }
+    if(validDesign(item) && key===queue+item.id && /^[a-f0-9]{32}$/.test(item.id)) restored.push(item);
+  }
+  for(const item of restored.sort((a,b)=>a.t-b.t)) {
+    pending.set(item.id,item);queuedAt=item.t;
   }
 } catch {}
 export const waiting=()=>pending.size;
 export function queueSnow(n,style) {
   encode(style);
   const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-  const item={id,n,style,t:snowNow()};
+  queuedAt=Math.max(snowNow(),queuedAt+1);
+  const item={id,n,style,t:queuedAt};
   pending.set(id,item); save(queue+id,item); save(prefix+'last',item);
   return item;
 }
@@ -121,10 +154,11 @@ export async function sendSnow() {
       if(row) break;
       if((await request('/snowHead.json'))?.q===head?.q) break;
     }
-    if(!row || row.n!==item.n || row.s!==encode(item.style) || !Number.isSafeInteger(row.t)) throw Error('등록 대기');
+    if(!row || row.n!==item.n || row.s!==encode(item.style) || !Number.isSafeInteger(row.t) || !Number.isSafeInteger(row.q) || row.q<1) throw Error('등록 대기');
     pending.delete(id);
     try { localStorage.removeItem(queue+id); } catch {}
     item.q=row.q; item.t=row.t;
+    remember([item]);
     if(lastSnow()?.id===id) save(prefix+'last',item);
     return item;
   } finally { sending=false; }

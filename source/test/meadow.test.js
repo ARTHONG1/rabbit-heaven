@@ -45,6 +45,24 @@ test('failed reads can retry; cached works are not treated as a complete online 
   const empty=archive(async()=>page(null));assert.deepEqual((await empty.get(0)).works,[]);
 });
 
+test('offline retry restores older districts, then pins the online snapshot',async()=>{
+  let online=false, requests=0;
+  const store=archive(async cursor=>{
+    requests++;
+    if(!online)return {items:[work(2)],offline:true};
+    const last=cursor??26;
+    return page(Object.fromEntries(Array.from({length:Math.min(last,25)},(_,i)=>[last-i,work(last-i)])));
+  });
+  const cached=await store.get(0);
+  assert.equal(store.count,1);assert.equal(cached.offline,true);
+  online=true;
+  assert.equal(await store.get(0),cached);
+  const [a,b]=await Promise.all([store.get(0,true),store.get(0,true)]);
+  assert.equal(a,b);assert.equal(a.offline,false);assert.equal(store.count,2);
+  assert.equal(await store.get(0,true),a);assert.equal(requests,2);
+  assert.deepEqual((await store.get(1)).works.map(w=>w.item.q),[2,1]);
+});
+
 test('terrain positions, normals and materials match exactly on both tile edges',()=>{
   for(const step of [2,3])for(const [x,z] of [[-2,-1],[0,0],[1,-42],[123456,-91826]]){
     const n=24/step, a=terrain(x,z,step),b=terrain(x+1,z,step),c=terrain(x,z+1,step);

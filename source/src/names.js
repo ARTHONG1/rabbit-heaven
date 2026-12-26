@@ -7,10 +7,15 @@ const KEY = 'rabbit-heaven-no';
 export const nickText = (code) => (code > 0 ? code + '번 토끼' : '');
 export const NICK = { code: (() => { try { const v = Number(localStorage.getItem(KEY)); return v >= 1 && v < 1e7 ? v | 0 : 0; } catch { return 0; } })() };
 // 번호가 없으면 받아 온다. 실패하면 이번 접속만 임시 번호(저장 안 함, 다음 접속에 다시 시도)
+let requesting;
 export async function ensureNick() {
   if (NICK.code) return NICK.code;
+  // The HUD and first snowman can request a number before either has it.
+  return requesting ??= requestNumber();
+}
+async function requestNumber() {
   try {
-    const r = await fetch(COUNTER, { cache: 'no-store' }); const v = Number((await r.json()).value);
+    const r = await fetch(COUNTER, { cache: 'no-store', signal: AbortSignal.timeout(6500) }); const v = Number((await r.json()).value);
     if (v >= 1 && v < 1e7) { NICK.code = v | 0; try { localStorage.setItem(KEY, NICK.code); } catch {} return NICK.code; }
   } catch {}
   NICK.code = 900000 + ((Math.random() * 99999) | 0); NICK.temp = true; return NICK.code;

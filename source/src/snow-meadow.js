@@ -87,26 +87,35 @@ export function openMeadow({load,close,plain=false,lite=false}){
   function inspect(w){
     if(busy||!w)return;
     input.clear();selected=w;angle=-w.yaw;lift=.095;distance=4.65;projection();
+    message();
     buttons();field.focus();
   }
   function back(){
+    // A pending next/previous district must not reopen a dismissed portrait.
+    ++revision;busy=false;
     input.clear();selected=null;projection();buttons();field.focus();
+    archiveStatus();
   }
-  async function travel(i,mode='jump'){
+  function archiveStatus(){
+    if(!selected&&store.pages.get(page)?.offline)message('오프라인 · 최근 전시만 표시 중',()=>travel(0,'refresh'));
+    else message();
+  }
+  async function travel(i,mode='jump',pickIndex){
     if(disposed||i<0||i>=store.count)return;
     const rev=++revision;
     busy=true;buttons();
     if(mode!=='walk')input.clear();
-    if(!store.pages.has(i))message('눈사람을 불러오는 중…');
+    if(!store.pages.has(i)||mode==='refresh')message('눈사람을 불러오는 중…');
     try{
-      const data=await store.get(i);
+      const data=await store.get(i,mode==='refresh');
       if(disposed||revision!==rev)return;
       ready=true;busy=false;near=null;page=i;store.focus(i);store.pages.set(i,data);visibleWorks();
       if(mode!=='walk'){
         Object.assign(p,start(i));yaw=0;pitch=.038;zoom=6.45;selected=null;projection();
       }
       if(mode==='first'||mode==='last')inspect(data.works.at(mode==='first'?0:-1));
-      message(data.offline?'오프라인 · 최근 전시만 표시 중':'');
+      if(mode==='pick')inspect(data.works[pickIndex]);
+      archiveStatus();
       nearby();buttons();
       if(mode!=='walk')field.focus();
       for(const k of [i-1,i+1])if(k>=0&&k<store.count&&!store.pages.has(k)){
@@ -114,7 +123,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
       }
     }catch{
       if(disposed||revision!==rev)return;
-      busy=false;buttons();message('전시를 불러오지 못했어요.',()=>travel(i,mode));
+      busy=false;buttons();message('전시를 불러오지 못했어요.',()=>travel(i,mode,pickIndex));
     }
   }
   function step(d){
@@ -140,7 +149,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
       const s=Math.max(15,h*proj[5]*.5/r),dist=hypot((u-x)/s,(v-y)/(s*1.52));
       if(dist<1&&dist<best){best=dist;chosen=a;}
     }
-    if(chosen){if(chosen.index===page)inspect(chosen);else travel(chosen.index).then(()=>{if(!disposed&&page===chosen.index)inspect(chosen);});}
+    if(chosen){if(chosen.index===page)inspect(chosen);else travel(chosen.index,'pick',chosen.i);}
   }
   const actions={inspecting:()=>!!selected,key,pick,
     turn(dx,dy){if(selected){angle+=dx;lift=clamp(lift+dy,-.14,.91);}else{yaw+=dx;pitch=clamp(pitch+dy,-.09,1.15);}},

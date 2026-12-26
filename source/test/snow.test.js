@@ -90,6 +90,52 @@ test('a lost response retries the same ID; offline archive exposes only cached r
   const fresh=await loadSnow();online=false;const cached=await loadSnow();
   assert(cached.offline);assert.deepEqual(cached.items,fresh.items);await assert.rejects(loadSnow(20));
 });
+test('a first visit and concurrent snowman completion share one rabbit number',async t=>{
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>Response.json({value:++calls}));
+  const {ensureNick,NICK}=await import('../src/names.js?first-visit');
+  assert.deepEqual(await Promise.all([ensureNick(),ensureNick()]),[1,1]);
+  assert.equal(NICK.code,1);assert.equal(calls,1);
+});
+
+test('reload sends valid pending works in creation order and recovers a partial cache',async t=>{
+  const {databaseURL}=await import('../src/ranking.js');
+  const prefix='rabbit-snow-'+databaseURL.split('/').pop()+'-', queue=prefix+'waiting-';
+  const disk={},old=globalThis.localStorage;
+  globalThis.localStorage=Object.assign(disk,{
+    getItem:key=>disk[key]??null,setItem:(key,value)=>{disk[key]=value;},removeItem:key=>{delete disk[key];}
+  });
+  t.after(()=>{globalThis.localStorage=old;});
+  const row=(c,time,style)=>({id:c.repeat(32),t:time,n:41,style});
+  const a=row('a',1200,decode(50)),b=row('b',1500,decode(232)),broken=row('c',1000,[9]);
+  for(const item of [broken,b,a])disk[queue+item.id]=JSON.stringify(item);
+  disk[prefix+'last']=JSON.stringify(broken);
+  disk[prefix+'recent']=JSON.stringify([null,broken,{...a,q:1}]);
+  const store=await import('../src/snow-store.js?reload');
+  assert.equal(store.waiting(),2);assert.equal(store.lastSnow(),null);
+  let q=1,mode='offline';
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(url.includes('signUp'))return Response.json({localId:'fixture',idToken:'fixture',expiresIn:3600});
+    if(url.includes('snowHead.json'))return Response.json({q});
+    if(options.method==='PATCH'){
+      const data=JSON.parse(options.body),key='snowmen/'+data.snowHead.id;
+      data[key].t=3000+(++q);return Response.json(data);
+    }
+    if(mode==='stale')return Response.json({x:{q:1,n:41,t:1200,s:50}});
+    throw Error('offline');
+  });
+  assert.deepEqual((await store.loadSnow()).items,[{...a,q:1}]);
+  assert.equal((await store.sendSnow()).id,a.id);assert.equal((await store.sendSnow()).id,b.id);
+  mode='stale';await store.loadSnow();mode='offline';
+  const recent=await store.loadSnow();
+  assert.deepEqual(recent.items.map(item=>item.q),[3,2,1]);
+  const plaza=plazaDisplay();plaza.receive(recent,3200);
+  assert.deepEqual(plaza.visible(3200).map(item=>item.id),[b.id]);
+  t.mock.method(Date,'now',()=>4000);
+  const first=store.queueSnow(41,a.style),second=store.queueSnow(41,b.style);
+  assert.ok(second.t>first.t);
+});
+
 test('archive is authenticated and append only; list size is bounded; unknown fields are forbidden',()=>{
   const {snowmen,snowHead,snowStamp}=JSON.parse(readFileSync(new URL('../../database.rules.json',import.meta.url))).rules.$scope;
   assert.match(snowmen['.read'],/limitToLast <= 25/);assert.match(snowmen.$id['.write'],/!data.exists\(\)/);
