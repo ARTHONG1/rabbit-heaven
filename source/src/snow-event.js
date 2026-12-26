@@ -45,7 +45,7 @@ export function snowEvent(W,available) {
   document.getElementById('play-ui').insertAdjacentHTML('beforeend',controls);
   const tools=$('tools'),menu=$('menu'),actions=$('actions'),roll=$('roll'),sign=$('sign'),owner=$('owner');
   const state={modal:'',update,labels};
-  let cleanup,rolling,mine=lastSnow(),wish,finish,gateLock=false,clock=0,nearest,showGate=false;
+  let renderMode=0,cleanup,rolling,mine=lastSnow(),wish,finish,gateLock=false,clock=0,nearest,showGate=false;
   let direct=new URLSearchParams(location.search).has('snowman');
   let page=[],cursor=null,refresh=0,sync=0,reading=false,sending=false,version=0;
   const trail=[],models=[];
@@ -64,7 +64,7 @@ export function snowEvent(W,available) {
     clearInput(); expand(false); P.lock2=true; state.modal=kind;
     try {cleanup=fn({...opts,close});} catch(err) {close(); notify('화면을 열지 못했어요. 다시 시도해 주세요.'); console.error(err);}
   }
-  function visit() {gateLock=true;show('meadow',openMeadow,{load:loadSnow});}
+  function visit() {gateLock=true;show('meadow',openMeadow,{load:loadSnow,plain:renderMode===2,lite:renderMode===1});}
   menu.onclick=()=>{menu.blur();if(WINTER) expand(actions.hidden);else visit();};
   $('visit').onclick=visit;
   $('photo').onclick=()=>show('photo',openPhoto,{style:mine.style});
@@ -146,6 +146,7 @@ export function snowEvent(W,available) {
     }
   }
   function update(R,time,active) {
+    renderMode=R.plain?2:R.gl?1:0;
     clock=time;
     if(state.modal && (P.out||P.travel||P.lock)) close();
     const free=can();
