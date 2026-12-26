@@ -114,7 +114,7 @@ export function snowEvent(W,available) {
     }).catch(()=>{refresh=clock+45;}).finally(()=>{reading=false;});
   }
   function complete(style) {
-    close();stop();
+    close();
     const x=P.x+Math.sin(P.ry-.52)*2.6,z=P.z+Math.cos(P.ry-.52)*2.6;
     finish={x,z,y:W.groundY(x,z),time:clock,style,yaw:P.ry+Math.PI,wave:true};
     const save=n=>{
@@ -139,7 +139,11 @@ export function snowEvent(W,available) {
       roll.querySelector('progress').value=b.percent=percent;
     }
     if(b.d-b.mark>.45){b.mark=b.d;trail.push({x,y,z,r:ball*.88,time:clock}); if(trail.length>32)trail.shift();}
-    if(b.d>=40)show('workshop',openWorkshop,{finish:complete,close:()=>{close();stop();}});
+    if(b.d>=40){
+      // 공방을 닫은 다음 프레임에 같은 40m 기록으로 다시 열리지 않게 한다.
+      stop();
+      show('workshop',openWorkshop,{finish:complete});
+    }
   }
   function update(R,time,active) {
     clock=time;
