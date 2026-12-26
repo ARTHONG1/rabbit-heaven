@@ -1,3 +1,8 @@
+import { WINTER } from './season.js';
+import { MOONLIGHT, winterCommonCode, winterAlb, winterPatch } from './shaders/winter.js';
+import { turnHeads } from './winter-world.js';
+import { winterSound } from './winter-sound.js';
+import { trackSnow } from './winter-fx.js';
 import { initSchoolUI } from './school-ui.js';
 import { school } from './ranking.js';
 // 진입점: 초기화, 로딩, 루프, 뷰포인트, 개발 도구(F 비행, B 벤치마크)
@@ -39,6 +44,7 @@ import { sendExpression, REMOTE, MAXR, NET, netUpdate, startNet, netRealm } from
 const $ = (id) => document.getElementById(id);
 let canvas = $('c');
 const status = (t) => { $('load-t').textContent = t; };
+const portraitMoon = [-.17, .32, -.932, 1.55];
 const SUN = [0.52, 0.34, -0.78, 3.2];
 { const l = Math.hypot(SUN[0], SUN[1], SUN[2]); SUN[0] /= l; SUN[1] /= l; SUN[2] /= l; }
 const PLAYER = new Float32Array(4);
@@ -128,8 +134,12 @@ async function main() {
     if (R.realms.heaven) return R.realms.heaven;
     if (!baked.has(HW)) HW.bakeHeights();
     baked.add(HW);
-    const SH = { name: 'heaven', common: BASE + HEAVEN };
-    const K = createRealm(R, HW, buildWorld(q), SH);
+    const world = buildWorld(q);
+    const SH = WINTER && !R.gl ? {
+      name: 'heaven', common: winterCommonCode(), patch: winterPatch,
+      alb: winterAlb(), doors: HW.winterDoors, lights: HW.winterLights,
+    } : { name: 'heaven', common: BASE + HEAVEN };
+    const K = createRealm(R, HW, world, SH);
     if (!R.gl) createFX(R, K, TIERS[3].petals, SH);
     return (R.realms.heaven = K);
   };
@@ -231,7 +241,9 @@ async function main() {
     if (CUR.W.INDOORS || returnGate) CAM.pitch = returnGate ? .32 : .235;
     else if (to === 'exile') CAM.pitch = .29;
     else if (to === 'hell') CAM.pitch = .105; // 계단과 붉은 달이 함께 보이는 도착 구도
+    else if (first && WINTER && to === 'heaven') CAM.pitch = .06;
     else if (leavingLowerWorld) CAM.pitch = .32;
+    CAM.winterIntro = first && WINTER && to === 'heaven';
     updateCamera(1);
     cool = 3; side = 0; R.shadowDirty = true;
     arrival(to);
@@ -407,6 +419,7 @@ async function main() {
     const gy = CUR.W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
   };
 
+  let light = 0;
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
   await warp(start.W.NAME, true);
   warmRealms();
@@ -424,6 +437,16 @@ async function main() {
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
     // 체스·바둑·그레이트 킹덤·오목판이 화면을 덮는 동안에도 시계와 통신은 유지하되 뒤쪽 월드는 그리지 않는다.
+    const winter = WINTER && CUR.W === HW;
+    if (WINTER) {
+      if (winter) light = Math.min(1, light + dt / 3.6);
+      R.winterLight = winter ? light : undefined;
+      winterSound(winter && !P.lock && !P.lock2 && !P.travel && !P.out && !P.choosing, P, dt, light);
+      if (winter && !R.gl) {
+        turnHeads(R.protos, P, dt);
+        trackSnow(R, P, time);
+      }
+    }
     if ($('chess') || $('baduk') || $('kingdom') || $('ok')?.classList.contains('table-open')) { requestAnimationFrame(frame); return; }
     let nr = 1;
     for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
@@ -433,8 +456,9 @@ async function main() {
     setRabbitCount(glassView ? 0 : nr);
     if (now - netT > 500) { netT = now; connection(NET); }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
-    if (R.gl) R.draw(CAM, SUN, PLAYER, time, vp);
-    else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, SUN, PLAYER, time, 1.0); // 부하 측정용 반복
+    const sun = winter ? (R.w < R.h ? portraitMoon : MOONLIGHT) : SUN;
+    if (R.gl) R.draw(CAM, sun, PLAYER, time, vp);
+    else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, sun, PLAYER, time, 1.0); // 부하 측정용 반복
     // 이름표: 이번 프레임 카메라 행렬로 투영
     if (CUR.W.INDOORS) updateExit(vp, CUR.W.PORTAL);
     placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,indoors()), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);

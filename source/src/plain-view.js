@@ -4,6 +4,9 @@ import { lookAt, mul, perspectiveRZ } from './math.js';
 import { cloudNoise } from './sky-noise.js';
 import { lanternField } from './lantern-field.js';
 import { HALL } from './exile-hall.js';
+import { WINTER } from './season.js';
+import { STAR } from './winter-tree.js';
+import { dusk, moon, winterSky, snowSoil, winterScene, snowPaint, facePlayer, winterFX } from './winter-plain.js';
 
 const { min, max, abs, floor, ceil, sqrt, sin, cos, hypot } = Math;
 const step = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -183,6 +186,7 @@ export function createPlain(canvas) {
     if (w >= NEAR) { const i = 1 / w; iz[j] = i; sx[j] = (x * i * .5 + .5) * W; sy[j] = (.5 - y * i * .5) * H; }
   }
 
+  let winter = false, lights, horizon;
   let id = 0, fogEnd = 185, fogR = 0, fogG = 0, fogB = 0, now = 0;
   const pack = (r, g, b, w) => {
     const f = id > 2 ? 0 : .86 * step(7, fogEnd, w), k = 1 - f;
@@ -217,7 +221,7 @@ export function createPlain(canvas) {
     }
     const col = look >= 0 ? painted(m, look) : m.col, vary = look >= 0 ? 1 : .89 + .22 * (S * 7.31 - floor(S * 7.31));
     const lx = A[0] * sun[0] + A[3] * sun[1] + A[6] * sun[2], ly = A[1] * sun[0] + A[4] * sun[1] + A[7] * sun[2], lz = A[2] * sun[0] + A[5] * sun[1] + A[8] * sun[2];
-    const [low, high, key] = LIGHTS[id], sodium = id === 2 ? flood(s[k], s[k + 2]) : 0;
+    const [low, high, key] = lights, sodium = id === 2 ? flood(s[k], s[k + 2]) : 0;
     for (let f = 0, i = 0; f < mat.length; f++, i += 3) {
       const a = idx[i], b = idx[i + 1], c = idx[i + 2], how = seen(a, b, c);
       if (!how) continue;
@@ -226,7 +230,10 @@ export function createPlain(canvas) {
       const nx = nrm[i], ny = nrm[i + 1], nz = nrm[i + 2];
       const up = .5 + .5 * (A[3] * nx + A[4] * ny + A[5] * nz), sunlit = max(0, lx * nx + ly * ny + lz * nz), w = max(NEAR, (cw[a] + cw[b] + cw[c]) / 3);
       let r = col[i], g = col[i + 1], e = col[i + 2];
-      if (t === 5 || t === 25) { const k2 = t === 5 ? 2.9 : 1.7; r *= k2; g *= k2; e *= k2; }
+      if (winter && t === STAR) {
+        const lit = step(.91, 1, R.winterLight ?? 1);
+        r = .48 + 3 * lit; g = .18 + 1.52 * lit; e = .025 + .37 * lit;
+      } else if (t === 5 || t === 25) { const k2 = t === 5 ? 2.9 : 1.7; r *= k2; g *= k2; e *= k2; }
       else if (t === 12) { // 일렁이는 포털
         const q = hypot(mid[i], mid[i + 1] - 3.2), u = (.5 + .5 * sin(10 * q - 3 * now + sin(mid[i] * 3 + now) * cos(mid[i + 1] * 4))) ** 2, d = id === 0;
         r = (d ? .84 : .09) * (1 - u) + 2 * u; g = (d ? .028 : .42) * (1 - u) + 1.2 * u; e = (d ? .01 : 1) * (1 - u) + .35 * u;
@@ -257,6 +264,7 @@ export function createPlain(canvas) {
   function soil(K, k, x, y, z, ny, light, out) {
     const m = abs(x) < 165 && abs(z) < 165 ? K.W.surfaceMask(x, z) : [0, 0, 0, 0];
     const blend = (a, b, t) => { for (let k = 0; k < 3; k++) a[k] += (b[k] - a[k]) * t; return a; };
+    if (K.winter) return snowSoil(m, x, z, ny, light, out);
     let c;
     if (K.id === 0) {
       c = blend([.16, .39, .085], [.49, .64, .16], m[3]); blend(c, [.80, .66, .42], m[2]);
@@ -277,7 +285,7 @@ export function createPlain(canvas) {
     const { n, res, half } = K.W.HF, h = K.W.HGRID, s = STEPS[lod], side = CHUNK / s, row = side + 1;
     const x0 = q % K.span * CHUNK, z0 = floor(q / K.span) * CHUNK, count = row * row + side * 4;
     const pos = new Float32Array(count * 3), tint = new Float32Array(row * row * 3), idx = [], rgb = [];
-    const [low, high, key] = LIGHTS[K.id], c = [0, 0, 0], light = [0, 0, 0];
+    const [low, high, key] = lights, c = [0, 0, 0], light = [0, 0, 0];
     for (let j = 0, o = 0; j < row; j++) for (let i = 0; i < row; i++, o += 3) {
       const gx = x0 + i * s, gz = z0 + j * s, k = gz * n + gx;
       let nx = h[k - (gx ? 1 : 0)] - h[k + (gx < n - 1 ? 1 : 0)], nz = h[k - (gz ? n : 0)] - h[k + (gz < n - 1 ? n : 0)], ny = 2 * res;
@@ -351,18 +359,20 @@ export function createPlain(canvas) {
   const cloud = (u, v, k) => { const n = noise.n, a = ((u * n | 0) & n - 1), b = ((v * n | 0) & n - 1); return noise.px[(b * n + a) * 4 + k]; };
   const paint = [0, 0, 0];
   function sky(K, dx, dy, dz, y, x, z, sun) {
-    const h = HORIZON[id], sea = K.W.CLOUD_Y;
+    const h = horizon, sea = K.W.CLOUD_Y;
     if (id > 2) { paint[0] = h[0]; paint[1] = h[1]; paint[2] = h[2]; return; }
     let r, g, b;
     if (dy < -.002 && y > sea) {
       const t = (sea - y) / dy, px = x + dx * t, pz = z + dz * t, k = step(.002, .16, -dy);
       const a = cloud(px * .0105 + now * .0016, pz * .0105 + now * .0008, 0), s = step(.35, .75, a);
-      if (id === 0) { r = .62 + .38 * s; g = .62 + .31 * s; b = .80 + .07 * s; }
+      if (winter) { r = .18 + .24 * s; g = .26 + .26 * s; b = .48 + .25 * s; }
+      else if (id === 0) { r = .62 + .38 * s; g = .62 + .31 * s; b = .80 + .07 * s; }
       else if (id === 1) { const hot = 1 - step(.0, .09, abs(cloud(px * .021 + now * .002, pz * .021, 2) - .5)); r = .30 + .1 * s + .6 * hot; g = .17 + .03 * s + .3 * hot; b = .2 + .02 * s; }
       else { r = .17 + .1 * s; g = .33 + .16 * s; b = .43 + .15 * s; }
       r = h[0] + (r - h[0]) * k; g = h[1] + (g - h[1]) * k; b = h[2] + (b - h[2]) * k;
     } else {
       const up = max(0, dy), s = max(0, dx * sun[0] + dy * sun[1] + dz * sun[2]), k = sqrt(up);
+      if (winter) return winterSky(dx, up, dz, s, now, paint);
       if (id === 0) {
         const a = 1 - Math.exp(-up * 8), c = step(.04, .8, up); r = 1 - .53 * a; g = .84 - .15 * a; b = .74 + .23 * a;
         r += (.13 - r) * c; g += (.38 - g) * c; b += (.84 - b) * c;
@@ -420,12 +430,19 @@ export function createPlain(canvas) {
     const K = { name: S.name, W: World, id: { heaven: 0, hell: 1, exile: 2, lodge: 3, block: 4 }[S.name], protos: [] };
     if (!World.INDOORS) { K.span = (World.HF.n - 1) / CHUNK; K.ground = STEPS.map(() => []); }
     if (K.id === 1) K.lanterns = lanternField(protos, World.HF);
-    for (const { name, mesh, inst } of protos) if (inst.length) K.protos.push({ ...part(mesh), name, src: inst });
+    K.winter = WINTER && K.id === 0;
+    if (K.winter) protos = winterScene(K, protos);
+    for (const { name, mesh, inst } of protos) if (inst.length) {
+      const p = part(mesh);
+      if (K.winter) snowPaint(name, p.levels[0]);
+      K.protos.push({ ...p, name, src: inst });
+    }
     if (World.POND) {
       const { x, z, rx, rz } = World.POND, v = [], i = [];
       for (let ring = 0; ring < 7; ring++) for (let j = 0; j < 32; j++) {
         const a = j * Math.PI / 16, k = ring / 6 * 1.14, deep = 1 - step(.35, 1, k), glint = .92 + .16 * ((ring * 5 + j * 3) % 4) / 3;
-        v.push(k * rx * cos(a), 0, k * rz * sin(a), 0, 1, 0, (.62 - .42 * deep) * glint, (.72 - .22 * deep) * glint, (.74 - .10 * deep) * glint, 20);
+        if (K.winter) v.push(k * rx * cos(a), 0, k * rz * sin(a), 0, 1, 0, (.68 - .63 * deep) * glint, (.88 - .59 * deep) * glint, (.95 - .47 * deep) * glint, 20);
+        else v.push(k * rx * cos(a), 0, k * rz * sin(a), 0, 1, 0, (.62 - .42 * deep) * glint, (.72 - .22 * deep) * glint, (.74 - .10 * deep) * glint, 20);
         if (ring) { const o = ring * 32 + j, u = ring * 32 + (j + 1) % 32; i.push(o - 32, o, u, o - 32, u, u - 32); }
       }
       K.protos.push({ ...part({ v, i }), name: 'water', src: new Float32Array([x, World.WATER_Y, z, 0, 1, 1, 1, 0]) });
@@ -437,7 +454,8 @@ export function createPlain(canvas) {
   R.draw = (cam, sun, player, time, vp) => {
     const t0 = performance.now(), { x, y, z } = cam, K = R.realm;
     size(R.w, R.h); Z.fill(0); tris = 0; now = time; id = K.id; fogEnd = id === 0 ? 185 : 143;
-    [fogR, fogG, fogB] = HORIZON[id].map((c) => c * 255);
+    winter = K.winter; lights = winter ? moon : LIGHTS[id]; horizon = winter ? dusk : HORIZON[id];
+    [fogR, fogG, fogB] = horizon.map((c) => c * 255);
     perspectiveRZ(proj, cam.fov, W / H, NEAR); lookAt(view, x, y, z, cam.tx, cam.ty, cam.tz); mul(vp, proj, view);
     const zoom = H / 2 * proj[5], reach = R.quality ?? .55;
     const each = (p, s, count) => {
@@ -448,12 +466,14 @@ export function createPlain(canvas) {
         if (pixels > 1.2) instance(p, s, k, detail(p, pixels), vp, sun);
       }
     };
+    if (winter) facePlayer(K, player, time);
     // 가까운 것부터 그려 뒤에 가려질 점을 덜 칠한다.
     for (const d of R.dyn) each(d, d.arr, d.count);
     for (const p of K.protos) each(p, p.src, p.src.length / 8);
     if (K.ground) terrain(K, vp, x, y, z, sun);
     for (const d of R.bodies || []) for (let k = 0; k < d.count * 8; k += 8) shadow(K, vp, d.arr[k], d.arr[k + 1], d.arr[k + 2], .62 * d.arr[k + 4]);
     backdrop(K, x, y, z, sun);
+    if (winter) winterFX(K, vp, cam, player, now, R.winterLight ?? 1, zoom, W, H, C, Z);
     ctx.putImageData(image, 0, 0);
     const s = R.stats, ms = performance.now() - t0;
     s.tris = tris; s.gpu = s.gpuN ? s.gpu * .9 + ms * .1 : ms; s.gpuHist[s.gpuN++ % 600] = ms;

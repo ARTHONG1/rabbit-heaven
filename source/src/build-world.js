@@ -5,6 +5,9 @@ import { rng, fbm } from './math.js';
 import { Mesh, xf, box } from './mesh.js';
 import { portal } from './hell-models.js';
 import { lodgeExterior } from './lodge-exterior.js';
+import { WINTER } from './season.js';
+import { christmasTree, treeBase, treeOrnaments } from './winter-tree.js';
+import { dressVillage, iceFlower, snowmen } from './winter-world.js';
 
 // 반환: [{ mesh, inst: Float32Array(8n), shadow: bool, name }]
 export function buildWorld(quality = 1) {
@@ -24,7 +27,7 @@ export function buildWorld(quality = 1) {
   const nearObs = (x, z, d) => Math.hypot(x - W.OBS.x, z - W.OBS.z) < d || Math.hypot(x - W.PORTAL.x, z - W.PORTAL.z) < 9;
 
   // ── 벌집 광장 ──
-  add('fountain', () => M.fountain(), 0, W.PLAZA.y, 0, 0, 1, 1, 0.5);
+  if (!WINTER) add('fountain', () => M.fountain(), 0, W.PLAZA.y, 0, 0, 1, 1, 0.5);
   obstacle(0, 0, 4.6);
   // 광장 둘레: 육각형 꼭짓점마다 등불, 변마다 벤치 대신 낮은 육각 돌
   for (let i = 0; i < 6; i++) {
@@ -84,7 +87,7 @@ export function buildWorld(quality = 1) {
     const x = W.MEADOW.x + Math.cos(a) * r, z = W.MEADOW.z + Math.sin(a) * r;
     if (r > W.MEADOW.r - 1 || W.pathDist(x, z) < 1.4) continue;
     const ring = Math.floor(r / 5.5) % 4;
-    add('flower' + ring, () => M.flower(cols[ring]), x, H(x, z), z, a, 0.9 + 0.3 * R(), 1, R(), false);
+    add('flower' + ring, () => WINTER ? iceFlower(ring) : M.flower(cols[ring]), x, H(x, z), z, a, 0.9 + 0.3 * R(), 1, R(), false);
   }
 
   // 화질과 관계없이 숲길 쪽 지붕을 가린다. 현관 앞과 언덕 옆은 비워 둔다.
@@ -160,6 +163,19 @@ export function buildWorld(quality = 1) {
   }
 
   const out = [];
+  // 원본 배치 난수와 장애물 순서를 모두 소비한 다음 겨울 장식과 충돌을 추가한다.
+  if (WINTER) {
+    const lite = quality < .8;
+    const inst = new Float32Array([0, W.PLAZA.y, 0, 0, 1, 1, 1, 9]);
+    for (let lod = 0; lod < 3; lod++) {
+      out.push({ name: 'bigFir', inst, lod, shadow: lod === 1, mesh: christmasTree(lod) });
+    }
+    // 잎 전용 패스와 일반 재질을 분리. 구슬 수백 개에는 개별 그림자를 그리지 않는다.
+    add('firDecor', () => treeOrnaments(quality <= 1), 0, W.PLAZA.y, 0, 0, 1, 1, .5, false);
+    add('firBase', () => treeBase(lite), 0, W.PLAZA.y, 0, 0, 1, 1, .5);
+    dressVillage(W, groups, lite);
+    snowmen(W, groups.get('house').list, add, obstacle, lite);
+  }
   for (const [name, g] of groups) out.push({ name, mesh: g.mesh, inst: new Float32Array(g.list), shadow: g.shadow });
   return out;
 }

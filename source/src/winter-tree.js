@@ -103,7 +103,9 @@ export function treeOrnaments(lite = false) {
       if (r() < .1) continue;
       const s = k ? .56 + .12 * r() : .9 + .09 * r(), p = b.at(s), size = (.12 + .1 * r()) * (.72 + .28 * b.reach / TREE.reach) * (k ? .9 : 1.12);
       const y = p[1] - size - .10;
-      m.merge(balls[floor(r() * 6)], xf(p[0], y, p[2], 0, size, size, size));
+      const ball = balls[floor(r() * 6)];
+      if (lite && k) continue; // 잎 속에 가려지는 안쪽 구슬만 생략
+      m.merge(ball, xf(p[0], y, p[2], 0, size, size, size));
       if (!lite) m.merge(cap, xf(p[0], y + size * .94, p[2], 0, size, size, size));
     }
     // 붉은 비단 매듭: 넓은 가지 몇 군데에만

@@ -91,7 +91,8 @@ const NEAR_X = 18, NEAR_Y = 10, NEAR_DEPTH = 600;
 let nearOn = false, nearCx = 0, nearCy = 0, nearCz = 0;
 function fitNear(R, cam, player) {
   const W = R.realm.W;
-  nearOn = R.quality > 0.7 && !W.INDOORS;
+  // 보통 이하의 설경은 고정 달빛 그림자와 토끼 발밑의 접촉 그림자를 사용한다.
+  nearOn = R.quality > (R.realm.tracks ? .95 : .7) && !W.INDOORS;
   if (!nearOn) return;
   let fx = cam.tx - cam.x, fz = cam.tz - cam.z; const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l;
   let x = cam.x + fx * 12, y = player[1], z = cam.z + fz * 12;
@@ -204,6 +205,8 @@ function drawGrove(R, pass, kind, inst, count) {
 // cam: {x,y,z, tx,ty,tz, fov}, sun: [x,y,z,intensity], player: [x,y,z,speed]
 export function drawFrame(R, cam, sun, player, time, exposure) {
   const w = R.w, h = R.h;
+  // 기기를 돌려 달 위치가 바뀌면 고정 그림자도 한 번 갱신한다.
+  if (R.shadowSun !== sun) { R.shadowSun = sun; R.shadowDirty = true; }
   perspectiveRZ(proj, cam.fov, w / h, 0.08);
   lookAt(view, cam.x, cam.y, cam.z, cam.tx, cam.ty, cam.tz);
   mul(vp, proj, view); invert(ivp, vp);
@@ -227,7 +230,7 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
   FU[52] = sun[0]; FU[53] = sun[1]; FU[54] = sun[2]; FU[55] = sun[3];
   FU[56] = w; FU[57] = h; FU[58] = 1 / w; FU[59] = 1 / h;
   FU[60] = px; FU[61] = py; FU[62] = pz; FU[63] = player[3];
-  FU[64] = exposure; FU[65] = 1 / SHADOW; FU[66] = R.quality; FU[67] = 0;
+  FU[64] = R.winterLight ?? exposure; FU[65] = 1 / SHADOW; FU[66] = R.quality; FU[67] = 0;
   FU.set(nvp, 68);
   FU[84] = 0.5 / NEAR_X; FU[85] = 0.5 / NEAR_Y; FU[86] = R.quality > 0.95 ? 1 : 0; FU[87] = nearOn ? 1 : 0;
   device.queue.writeBuffer(R.frameU, 0, FU);
@@ -242,7 +245,14 @@ export function drawFrame(R, cam, sun, player, time, exposure) {
       const x = s[k], y = s[k + 1], z = s[k + 2], sc = Math.max(s[k + 4], s[k + 5], s[k + 6]), r = p.rad * sc;
       const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, d2 = dx * dx + dy * dy + dz * dz;
       const far = 45 + r * 70 * R.quality;
-      if ((p.lod === undefined || p.lod === cherryLod(d2, R.quality)) && d2 < far * far && inFrustum(x, y, z, r)) { for (let j = 0; j < 8; j++) p.mainArr[nm * 8 + j] = s[k + j]; nm++; }
+      let visible = true;
+      if (p.lod !== undefined) {
+        const fir = p.name === 'bigFir';
+        const lod = cherryLod(fir ? d2 * .15 : d2, R.quality);
+        // 보통 이하에서는 겹치는 바늘잎 대신 같은 가지를 묶은 중거리 메시를 쓴다.
+        visible = p.lod === (fir && R.quality < 1 ? Math.max(1, lod) : lod);
+      }
+      if (visible && d2 < far * far && inFrustum(x, y, z, r)) { for (let j = 0; j < 8; j++) p.mainArr[nm * 8 + j] = s[k + j]; nm++; }
       if (nearOn && p.near && castsNear(x, y, z, r)) { for (let j = 0; j < 8; j++) p.nearArr[nn * 8 + j] = s[k + j]; nn++; }
       if (R.shadowDirty && p.shadow) { for (let j = 0; j < 8; j++) p.shArr[ns * 8 + j] = s[k + j]; ns++; }
     }

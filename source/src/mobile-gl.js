@@ -11,6 +11,10 @@ import { blossomAtlas } from './blossom-atlas.js';
 import { flora, cherryLod, contactField } from './cherry.js';
 import { cloudNoise, rippleField, bytes } from './sky-noise.js';
 import { POND } from './heaven-world.js';
+import { WINTER } from './season.js';
+import { turnHeads } from './winter-world.js';
+import { winterField, winterGround, winterLight, winterFloor, winterLeaves, winterObjects,
+  winterIce, winterSky, winterPoints, starFirst } from './winter-gl.js';
 
 const common = `#version 300 es
 precision highp float;
@@ -18,7 +22,7 @@ precision highp int;
 uniform vec4 eye, sun; // xyz, 시간 / xyz, 세기
 uniform int realm;
 vec3 horizon(){
-  return realm==0 ? vec3(1.,.84,.74) : realm==1 ? vec3(.88,.31,.18) : vec3(.29,.44,.55);
+  return realm==0 ? ${WINTER ? 'vec3(.39,.47,.67)' : 'vec3(1.,.84,.74)'} : realm==1 ? vec3(.88,.31,.18) : vec3(.29,.44,.55);
 }
 `;
 
@@ -43,11 +47,11 @@ void main(){
     n=normalize(n);
     mat=-1;
     if(realm==0){
-      local=vec2(data.x,place.x); // 길 마스크, 접지 음영
+      local=vec2(data.x,place.x); // 길 마스크, 접지 음영${WINTER ? winterGround : `
       c=mix(vec3(.16,.39,.085),vec3(.49,.64,.16),data.w);
       c=mix(c,vec3(.92,.82,.59),data.z);
       c=mix(vec3(.44,.38,.49),c,smoothstep(.48,.78,n.y));
-      c=mix(c,vec3(.95,.88,.78),data.y);
+      c=mix(c,vec3(.95,.88,.78),data.y);`}
     }else if(realm==1){
       c=mix(vec3(.088,.073,.098),vec3(.235,.167,.124),data.x);
       c=mix(c,vec3(.107,.09,.12),data.y);
@@ -85,7 +89,7 @@ void main(){
     p.xz=yaw*p.xz; n.xz=yaw*n.xz;
     p+=place.xyz;
     if(mat==3 || mat==8) p.x+=.008*pos.y*pos.y*sin(eye.w*1.5+p.z*.31);
-    if(realm==0 && mat==28){
+    if(realm==0 && mat==28){${WINTER ? '\n      glow=seed;' : ''}
       float breeze=sin(eye.w*1.68+dot(p.xz,vec2(1.11,.52))+.48*sin(eye.w*2.8+p.y));
       p.xz+=vec2(.034,.016)*breeze*(1.-fract(data.y*4.));
     }
@@ -113,7 +117,7 @@ const fragment = common + hashGL + noiseGL + `
 in vec3 world, norm, albedo;
 in vec2 local;
 flat in int mat;
-flat in float glow;
+${WINTER ? 'uniform float ignition;\n' : ''}flat in float glow;
 uniform vec3 player;
 uniform bool preview;
 uniform highp sampler2D blossoms;
@@ -212,8 +216,8 @@ void main(){
   vec3 light;
   if(realm>=3){
     light=vec3(1.);
-  }else if(realm==0){
-    light=mix(vec3(.39,.28,.33),vec3(.65,.75,.95),up)+vec3(1.,.81,.51)*diffuse*sun.w*.29;
+  }else if(realm==0){${WINTER ? winterLight : `
+    light=mix(vec3(.39,.28,.33),vec3(.65,.75,.95),up)+vec3(1.,.81,.51)*diffuse*sun.w*.29;`}
   }else if(realm==1){
     light=vec3(.38,.32,.50)+vec3(1.,.48,.24)*(diffuse+.95*(1.-up));
   }else{
@@ -241,7 +245,7 @@ void main(){
     c=exileLight(mat,albedo,world,n,player,eye.w,pixel);
   }else if(realm==0 && mat==28){
     // 투명 픽셀이 밉에서 꽃 가장자리를 어둡게 만들지 않도록 미리 곱한 알파를 복원한다.
-    vec4 spray=texture(blossoms,albedo.xy);
+    vec4 spray=texture(blossoms,albedo.xy);${WINTER ? winterLeaves : `
     if(spray.a<.36 || dist<.58) discard;
     vec3 petal=spray.rgb/spray.a;
     bool green=albedo.y>.75 || (albedo.y>.5 && albedo.x>.5);
@@ -249,13 +253,13 @@ void main(){
     float through=max(0.,dot(-v,sun.xyz)); through*=through; through*=through;
     float sunlit=(.95*clamp((l+.3)/1.3,0.,1.)+(.16+.7*through)*max(.25,.35-l))*(.42+.58*deep);
     vec3 sky=mix(vec3(.34,.27,.27),vec3(.55,.62,.82),.5+.5*n.y)*(.2+.8*deep*deep)+(green?vec3(.05,.08,.02):vec3(.24,.13,.17));
-    c=petal*petal*(green?vec3(1.05,1.04,.95):vec3(1.))*(sky+vec3(1.55,1.18,.88)*sunlit);
+    c=petal*petal*(green?vec3(1.05,1.04,.95):vec3(1.))*(sky+vec3(1.55,1.18,.88)*sunlit);`}
   }else if(realm==0 && (mat==29 || mat==30)){
     c=treeBark(albedo,pixel,mat==30)*light;
   }else if(mat==-1){
     vec2 xz=world.xz;
-    if(realm==0){
-      c=gardenFloor(xz,pixel,smoothstep(.52,.8,n.y))*light;
+    if(realm==0){${WINTER ? winterFloor : `
+      c=gardenFloor(xz,pixel,smoothstep(.52,.8,n.y))*light;`}
     }else if(realm==1){
       c=basaltFloor(xz,n,pixel);
     }else{
@@ -304,7 +308,7 @@ void main(){
   }else if(mat==20){
     float wave=sin(world.x*2.+eye.w)*sin(world.z*3.2-eye.w);
     c=mix(vec3(.032,.44,.54),vec3(.65,.93,1.),clamp(rim*rim+.09*wave,0.,1.));
-    if(realm==0){
+    if(realm==0){${WINTER ? winterIce : `
       // 물결 두 겹의 기울기로 하늘을 비추고, 연못 가운데로 갈수록 깊은 물빛이 된다.
       vec2 p=world.xz;
       vec4 a=rippleAt(p*.137+vec2(.021,.013)*eye.w,pixel*.137);
@@ -325,9 +329,9 @@ void main(){
       body+=vec3(.20,.22,.15)*net*net*(1.-deep)*(1.-smoothstep(.05,.3,pixel));
       c=mix(body,sky,fresnel);
       float gleam=max(0.,dot(mirrored,sun.xyz));
-      c+=vec3(1.,.83,.56)*(.35*pow(gleam,60.)+3.*pow(gleam,mix(900.,160.,smoothstep(.01,.3,pixel))));
+      c+=vec3(1.,.83,.56)*(.35*pow(gleam,60.)+3.*pow(gleam,mix(900.,160.,smoothstep(.01,.3,pixel))));`}
     }
-  }
+  }${WINTER ? winterObjects : ''}
   c=max(c,vec3(0.));
   if(mat==25) c=sqrt(c/(.49+c));
   else c=sqrt(c/(.82+.52*c));
@@ -433,7 +437,7 @@ vec2 tower(float az, float h, float tiles, float seed, float top, float pixel){
   float light=.5+(a.r-b.r)*1.2+(a.g-b.g)*1.0+(h/max(peak,.01)-.5)*.32;
   return vec2(cover,smoothstep(0.,1.,light));
 }
-vec3 heavenSky(vec3 d, float pixel){
+vec3 heavenSky(vec3 d, float pixel){${WINTER ? winterSky : `
   float h=max(d.y,0.), s=max(0.,dot(d,sun.xyz));
   vec3 c=mix(horizon(),vec3(.47,.69,.97),1.-exp(-h*8.));
   c=mix(c,vec3(.13,.38,.84),smoothstep(.04,.8,h));
@@ -462,7 +466,7 @@ vec3 heavenSky(vec3 d, float pixel){
     t=tower(az,h,7.,.63,.075,pixel);
     c=mix(c,mix(mix(vec3(.66,.63,.80),vec3(1.,.91,.83),t.y),horizon(),.18),t.x);
   }
-  return mix(horizon(),c,smoothstep(0.,.05,h));
+  return mix(horizon(),c,smoothstep(0.,.05,h));`}
 }
 // 구름바다: 해 쪽으로 옮겨 읽은 높이와 견줘 둔덕마다 볕과 골 그늘을 만든다.
 vec3 heavenSea(vec2 p, float depth, float down, float pixel, out float wave){
@@ -472,7 +476,7 @@ vec3 heavenSea(vec2 p, float depth, float down, float pixel, out float wave){
   wave=a.r*.62+a.b*.22+f.g*.16;
   float light=smoothstep(0.,1.,.48+(a.r-b.r)*1.5+(a.g-b.g)*.55+(wave-.5)*.9+(f.g-.5)*.22);
   vec3 c=mix(vec3(.58,.58,.80),vec3(1.05,.95,.88),light);
-  return mix(c,vec3(.47,.50,.76),smoothstep(.42,.16,wave)*.6);
+  ${WINTER ? 'return c*vec3(.48,.59,.81);' : 'return mix(c,vec3(.47,.50,.76),smoothstep(.42,.16,wave)*.6);'}
 }
 void main(){
   vec3 d=normalize(ray);
@@ -521,7 +525,7 @@ void main(){
     if(realm==0){
       c=heavenSky(d,pixel);
     }
-    float s=max(0.,dot(d,sun.xyz));
+    float s=max(0.,dot(d,sun.xyz));${WINTER ? ' if(realm!=0)' : ''}
     c+=(realm==0 ? vec3(1.,.79,.44) : vec3(.57,.77,1.))
       *(.38*pow(s,16.)+.49*pow(s,220.)+smoothstep(.9986,.9991,s));
   }
@@ -577,6 +581,7 @@ export function createGL(canvas) {
   if (!gl) throw new Error('WebGL2 unavailable');
   const R = { gl, realms:{}, dyn:[], stats:{ gpu:0, gpuN:0, tris:0, below:0, gpuHist:new Float32Array(600) } };
   const scene = program(gl, vertex, fragment, 'vp ground player preview blossoms cloudTex rippleTex');
+  if (WINTER) scene.ignition=gl.getUniformLocation(scene.id,'ignition');
   const sky = program(gl, skyVertex, skyFragment, 'view span opening sea cloudTex');
   const proj = new Float32Array(16), view = new Float32Array(16), lowerVP = new Float32Array(16);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.GEQUAL); gl.clearDepth(0);
@@ -599,9 +604,10 @@ export function createGL(canvas) {
   // 구름과 물결 무늬도 천국에 처음 들어갈 때 한 번만 굽는다. 물결 기울기는 0.5를 중심으로 6분의 1로 담는다.
   function uploadPatterns() {
     if (!patterns.length) return;
-    const ripple=rippleField(256);
-    for (let k=0; k<ripple.px.length; k+=4) { ripple.px[k]=ripple.px[k]/6+.5; ripple.px[k+1]=ripple.px[k+1]/6+.5; }
-    for (const [unit,noise] of [[1,cloudNoise(256)],[2,ripple]]) {
+    for (const unit of patterns) {
+      if (WINTER && unit===2) continue; // 얼음에는 물결·굴절 무늬가 필요 없다.
+      const noise=unit===1 ? cloudNoise(256) : rippleField(256);
+      if (unit===2) for (let k=0; k<noise.px.length; k+=4) { noise.px[k]=noise.px[k]/6+.5; noise.px[k+1]=noise.px[k+1]/6+.5; }
       gl.activeTexture(gl.TEXTURE0+unit);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,noise.n,noise.n,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes(noise));
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
@@ -655,20 +661,29 @@ export function createGL(canvas) {
   R.createRealm = (W, protos, S) => {
     const heaven=S.name==='heaven';
     const contact=heaven && contactField(protos,W.HF);
-    const lanterns=S.name==='hell' && lanternField(protos,W.HF);
+    const winter=WINTER && heaven;
+    const lanterns=winter ? winterField(W) : S.name==='hell' && lanternField(protos,W.HF);
     if (heaven) {
       uploadBlossoms(); uploadPatterns();
       protos=flora(protos,true);
     }
     const K = { name:S.name, W, id:{heaven:0,hell:1,exile:2,lodge:3,block:4}[S.name], terrain:W.INDOORS ? null : upload(terrain(W,contact,lanterns)), protos:[] };
+    if (winter) {
+      K.points=winterPoints(gl,program,W);
+      K.heads=[]; K.viewer={x:0,z:0};
+    }
     for (const {name,mesh,inst,lod} of protos) {
-      if (!inst.length) continue;
-      const p = upload(mesh,inst.length/8);
+      // 큰 트리도 근거리에는 묶음 가지, 원거리에는 윤곽만 쓴다.
+      if (!inst.length || (winter && name==='bigFir' && lod===0)) continue;
+      const decoration=winter && name==='firDecor' ? starFirst(mesh) : null;
+      const p = upload(decoration || mesh,inst.length/8);
+      if (decoration) p.starCount=decoration.starCount;
       let r2=0;
       const v=mesh.v;
       for (let j=0; j<v.length; j+=10) r2=Math.max(r2,v[j]**2+v[j+1]**2+v[j+2]**2);
       p.name=name; p.src=inst; p.radius=Math.sqrt(r2);
       if (heaven) p.lod=lod;
+      if (winter && name.startsWith('snowHead')) K.heads.push(p);
       K.protos.push(p);
     }
     if (W.POND) {
@@ -687,12 +702,12 @@ export function createGL(canvas) {
     const d=upload(mesh,maxInst); R.dyn.push(d); return d;
   };
 
-  function drawPart(p) {
+  function drawPart(p,n=p.n) {
     if (!p.count) return 0;
     gl.bindVertexArray(p.vao); gl.bindBuffer(gl.ARRAY_BUFFER,p.instances);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,p.arr,0,p.count*8);
-    gl.drawElementsInstanced(gl.TRIANGLES,p.n,p.type,0,p.count);
-    return p.n*p.count;
+    gl.drawElementsInstanced(gl.TRIANGLES,n,p.type,0,p.count);
+    return n*p.count;
   }
 
   function render(K, m, x,y,z, sun,player,time, preview, opening) {
@@ -700,6 +715,12 @@ export function createGL(canvas) {
       gl.useProgram(p.id); gl.uniform4f(p.eye,x,y,z,time); gl.uniform4fv(p.sun,sun); gl.uniform1i(p.realm,K.id);
     }
     bind(scene);
+    if (K.points) {
+      gl.uniform1f(scene.ignition,R.winterLight ?? 1);
+      K.viewer.x=player[0]; K.viewer.z=player[2];
+      turnHeads(K.heads,K.viewer,Math.min(.05,Math.max(0,time-(K.lastTime ?? time))));
+      K.lastTime=time;
+    }
     gl.uniformMatrix4fv(scene.vp,false,m); gl.uniform1i(scene.preview,preview);
     gl.uniform3f(scene.player,player[0],player[1],player[2]);
     const t=K.terrain;
@@ -717,7 +738,11 @@ export function createGL(canvas) {
       let j=0;
       for (let k=0; k<s.length; k+=8) {
         const dx=s[k]-x, dy=s[k+1]-y, dz=s[k+2]-z;
-        if (p.lod!==undefined && p.lod!==cherryLod(dx*dx+dy*dy+dz*dz,.55)) continue;
+        if (p.lod!==undefined) {
+          const d2=dx*dx+dy*dy+dz*dz;
+          const lod=K.points && p.name==='bigFir' ? (d2<55*55 ? 1 : 2) : cherryLod(d2,.55);
+          if (p.lod!==lod) continue;
+        }
         const r=p.radius*Math.max(s[k+4],s[k+5],s[k+6]);
         const depth=-(dx*view[2]+dy*view[6]+dz*view[10]);
         if (depth < -r || (!preview && depth>45+r*70*(R.quality ?? .55)) ||
@@ -725,7 +750,10 @@ export function createGL(canvas) {
           Math.abs(dx*view[1]+dy*view[5]+dz*view[9])*proj[5]>depth+r*sy) continue;
         for (let a=0; a<8; a++) p.arr[j++]=s[k+a];
       }
-      p.count=j/8; indices+=drawPart(p);
+      p.count=j/8;
+      // 멀리서는 구슬·리본을 생략하되 별과 전구는 유지한다.
+      const farDecor=p.starCount && x*x+z*z>55*55;
+      indices+=drawPart(p,farDecor ? p.starCount : p.n);
     }
     if (!preview) for (const d of R.dyn) indices+=drawPart(d);
     gl.bindVertexArray(null);
@@ -737,6 +765,7 @@ export function createGL(canvas) {
     } else gl.uniform4f(sky.opening,0,0,0,0);
     gl.drawArrays(gl.TRIANGLES,0,3);
     if (opening) gl.disable(gl.BLEND);
+    if (K.points && !preview) K.points(m,R.h*proj[5]*.5,R.winterLight ?? 1,x,y,z,time);
     return indices/3;
   }
 

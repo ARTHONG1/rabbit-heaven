@@ -1,3 +1,5 @@
+import { WINTER } from './season.js';
+import { winterPost } from './shaders/winter.js';
 // 렌더러: 자원 생성과 파이프라인
 import { device, format, buf, ubuf, shader, MESH_LAYOUT, INST_LAYOUT, uploadMesh, FRAME } from './gpu.js';
 import { lanternField } from './lantern-field.js';
@@ -103,7 +105,7 @@ export function createRenderer(quality) {
   const am = shader(AO, 'ao');
   const aoPipe = device.createRenderPipelineAsync({ label: 'ao', layout: lay(R.aoBGL), vertex: { module: am, entryPoint: 'vs' },
     fragment: { module: am, entryPoint: 'fs', targets: [{ format: 'rg16float' }] }, primitive: { topology: 'triangle-list' } });
-  const pm = shader(POST, 'post');
+  const pm = shader(WINTER ? winterPost(POST) : POST, 'post');
   const pp = (entry, fmt, blend) => device.createRenderPipelineAsync({ layout: lay(postBGL), vertex: { module: pm, entryPoint: 'vs' },
     fragment: { module: pm, entryPoint: entry, targets: [{ format: fmt, blend }] }, primitive: { topology: 'triangle-list' } });
   const add = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
@@ -123,7 +125,8 @@ function woodFirst(mesh) {
 
 // Generated once per heaven realm. Downsample with premultiplied alpha before reading back
 // straight RGBA, so transparent borders don't darken the pink petals at a distance.
-function createGrove(R, common) {
+function createGrove(R, S) {
+  const code = patched(S, 'cherry', CHERRY(S.common));
   let image = blossomAtlas(), covered = 0;
   const coverage = (data, gain) => { let n=0; for (let k=3;k<data.length;k+=4) n+=data[k]*gain>102; return n/(data.length/4); };
   const mipLevelCount = 1 + Math.log2(image.width);
@@ -154,28 +157,29 @@ function createGrove(R, common) {
   const bg=device.createBindGroup({layout,entries:[{binding:0,resource:texture.createView()},{binding:1,resource:sampler}]});
   const pipelineLayout=device.createPipelineLayout({bindGroupLayouts:[R.frameBGL,layout]});
   // 파이프라인은 나중에 채워지므로 복사하지 않고 같은 객체에 묶음만 붙인다.
-  const p=R.mk(CHERRY(common),'cherry',pipelineLayout,[MESH_LAYOUT,INST_LAYOUT],{cutout:true});
-  p.wood=R.mk(CHERRY(common),'cherry-wood',pipelineLayout,[MESH_LAYOUT,INST_LAYOUT],{fs:'fsWood'});
+  const p=R.mk(code,'cherry',pipelineLayout,[MESH_LAYOUT,INST_LAYOUT],{cutout:true});
+  p.wood=R.mk(code,'cherry-wood',pipelineLayout,[MESH_LAYOUT,INST_LAYOUT],{fs:'fsWood'});
   p.bg=bg;
   return p;
 }
 
 // 세계 하나의 파이프라인. 이름으로 한 번만 만들므로 미리 불러 두면 첫 진입 때 기다리지 않는다.
+const patched = (S, kind, code) => S.patch ? S.patch(kind, code) : code;
 export function realmPipes(R, W, S) {
   const p = {};
   const terrLayout = { arrayStride: 40, attributes: [
     { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32x4' }] };
-  p.pTerrain = R.mk(TERRAIN(S.common, S.alb), S.name + '-terrain', R.lay.L0, [terrLayout], { cull: 'back' });
-  p.pObject = R.mk(OBJECT(S.common), S.name + '-object', R.lay.L0, [MESH_LAYOUT, INST_LAYOUT]);
+  p.pTerrain = R.mk(patched(S, 'terrain', TERRAIN(S.common, S.alb)), S.name + '-terrain', R.lay.L0, [terrLayout], { cull: 'back' });
+  p.pObject = R.mk(patched(S, 'object', OBJECT(S.common)), S.name + '-object', R.lay.L0, [MESH_LAYOUT, INST_LAYOUT]);
   const skyBlend = { color: {srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'}, alpha: {srcFactor:'one',dstFactor:'one-minus-src-alpha'} };
   p.pSky = R.mk(SKY(S.common, S.name), S.name + '-sky', R.lay.L0, [], { targets:[{format:HDR,blend:skyBlend}], ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater-equal' }, noShadow: true });
   if (S.name !== 'heaven') return p;
   // 토끼가 그려진 샘플에서만 풀잎을 옅게 합성한다. 여러 잎이 겹쳐도 마스크를 유지한다.
   const grassBlend = { color: { srcFactor: 'dst-alpha', dstFactor: 'one-minus-dst-alpha' },
     alpha: { srcFactor: 'zero', dstFactor: 'one' } };
-  p.pGrass = R.mk(GRASS(S.common), S.name + '-grass', R.lay.LG, [],
+  p.pGrass = R.mk(patched(S, 'grass', GRASS(S.common)), S.name + '-grass', R.lay.LG, [],
     { topo: 'triangle-strip', noShadow: true, targets: [{ format: HDR, blend: grassBlend }] });
-  p.pWater = R.mk(WATER(S.common, W), S.name + '-water', R.lay.LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
+  p.pWater = R.mk(patched(S, 'water', WATER(S.common, W)), S.name + '-water', R.lay.LW, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
     { ds: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, noShadow: true });
   return p;
 }
@@ -239,10 +243,26 @@ export function createRealm(R, W, protos, S) {
     const P = W.POND, wx0 = P.x - P.rx * 1.4, wx1 = P.x + P.rx * 1.4, wz0 = P.z - P.rz * 1.4, wz1 = P.z + P.rz * 1.4;
     K.water = buf(new Float32Array([wx0, W.WATER_Y, wz0, wx1, W.WATER_Y, wz0, wx0, W.WATER_Y, wz1, wx1, W.WATER_Y, wz0, wx1, W.WATER_Y, wz1, wx0, W.WATER_Y, wz1]), U.VERTEX);
   }
+  if (S.doors) {
+    // 전구 수와 무관하게 문 앞과 광장 등불의 빛을 이웃 정점에 한 번만 굽는다.
+    const pool = (x,z,gain) => {
+      const u=(x+half)/res, v=(z+half)/res, radius=6/res;
+      for(let j=Math.max(0,Math.ceil(v-radius));j<=Math.min(n-1,v+radius);j++) {
+        for(let i=Math.max(0,Math.ceil(u-radius));i<=Math.min(n-1,u+radius);i++) {
+          const d2=((u-i)**2+(v-j)**2)*res*res;
+          if (d2<36) tv[(j*n+i)*10+9]-=gain*(1-d2/36)**2/(1+.42*d2);
+        }
+      }
+    };
+    for (const [x,z] of S.doors) pool(x,z,1.25);
+    for (const p of protos) if (p.name==='lantern') {
+      for(let k=0;k<p.inst.length;k+=8) pool(p.inst[k],p.inst[k+2],1.5);
+    }
+  }
   K.terrain = { vb: buf(tv, U.VERTEX), ib: buf(ti.subarray(0, p), U.INDEX), n: p, rows };
 
   // ── 인스턴스 원형 ──
-  if (heaven) K.grove = createGrove(R,S.common);
+  if (heaven) K.grove = createGrove(R,S);
   for (const pr of heaven ? flora(protos) : protos) {
     const nWood = pr.lod === undefined ? 0 : woodFirst(pr.mesh), g = uploadMesh(pr.mesh);
     const cnt = pr.inst.length / 8;
@@ -262,7 +282,7 @@ export function createRealm(R, W, protos, S) {
   K.grass = [];
   if (!heaven) return K;
   // 풀 레이어 (가까운 촘촘한 층, 먼 성긴 층)
-  const layers = [[0.11, 16, 0.022, 0, 1.0], [0.26, 48, 0.05, 14, 1.15]];
+  const layers = S.patch ? [[.27, 23, .032, 0, .75]] : [[0.11, 16, 0.022, 0, 1.0], [0.26, 48, 0.05, 14, 1.15]];
   let minY = Infinity, maxY = -Infinity;
   for (const y of W.HGRID) { minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
   K.grass = layers.map(([sp, rad, w, inner, hm]) => {

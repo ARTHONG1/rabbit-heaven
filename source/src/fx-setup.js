@@ -1,3 +1,4 @@
+import { winterFX } from './winter-fx.js';
 // 천국 효과 배치: 폭포(섬 가장자리), 빛기둥, 꽃잎·빛 알갱이
 import { device, buf, shader } from './gpu.js';
 import { FX } from './shaders/fx.js';
@@ -31,10 +32,15 @@ function heavenFX(W, inst) {
 export function createFX(R, K, petals, S) {
   const W = K.W, inst = [];
   (W.fx || heavenFX)(W, inst, edgeAt);
+  if (S.patch) winterFX(K, inst, S.lights, edgeAt);
   K.fxN = inst.length / 8;
   // 꽃잎: 같은 값의 인스턴스를 반복 (정점 셰이더가 인스턴스 번호로 흩뿌림)
   const pv = new Float32Array(petals * 8);
   for (let i = 0; i < petals; i++) pv.set([0, 0, 0, 2, 26, 14, 0, 0], i * 8);
+  if (K.year) {
+    K.yearCount = K.year.length / 8;
+    inst.push(...K.year);
+  }
   K.fxBuf = buf(new Float32Array(inst), GPUBufferUsage.VERTEX);
   K.petalBuf = buf(pv, GPUBufferUsage.VERTEX);
 
@@ -44,7 +50,8 @@ export function createFX(R, K, petals, S) {
 export function fxPipe(R, S) {
   const label = S.name + '-fx';
   if (R.pipes.has(label)) return R.pipes.get(label);
-  const mod = shader(FX(S.common), label), p = { main: null };
+  const src = FX(S.common);
+  const mod = shader(S.patch ? S.patch('fx', src) : src, label), p = { main: null };
   const blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } };
   p.ready = device.createRenderPipelineAsync({
@@ -63,6 +70,6 @@ export function fxPipe(R, S) {
 
 export function drawFX(R, pass) {
   pass.setPipeline(R.pFX.main);
-  pass.setVertexBuffer(0, R.fxBuf); pass.draw(4, R.fxN);
+  pass.setVertexBuffer(0, R.fxBuf); pass.draw(4, R.fxN + (R.realm.yearOn ? R.realm.yearCount : 0));
   if (R.petalN) { pass.setVertexBuffer(0, R.petalBuf); pass.draw(4, R.petalN); }
 }

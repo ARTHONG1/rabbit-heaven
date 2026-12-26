@@ -285,6 +285,16 @@ export function updateCamera(dt) {
   const k = Math.min(1, dt * 12);
   CAM.x += (x - CAM.x) * k; CAM.y += (y - CAM.y) * k; CAM.z += (z - CAM.z) * k;
   CAM.tx = tx; CAM.ty = ty; CAM.tz = tz;
+  // 시작 언덕이 카메라를 밀어 올려도 별이 상단 버튼 아래로 보이도록 한다.
+  // 걸어 내려가거나 시점을 돌리면 토끼의 원래 시선으로 부드럽게 복귀한다.
+  if (CAM.winterIntro) {
+    const distance = Math.hypot(tx - CUR.W.SPAWN.x, tz - CUR.W.SPAWN.z);
+    const fade = Math.max(0, 1 - distance / 13);
+    const facing = Math.max(0, Math.cos(CAM.yaw) * 3 - 2);
+    const tilt = Math.max(0, 1 - Math.abs(CAM.pitch - .06) / .24);
+    CAM.ty += Math.min(1.55, Math.max(0, CAM.y - ty - .27)) * fade * facing * tilt * (1 - close);
+    if (!fade || !facing || !tilt || close >= 1) CAM.winterIntro = false;
+  }
   // 이동 중 보간한 시선도 벽과 가구를 통과하지 않게 한다. 등 뒤가 좁으면 위에서 본다.
   const hit = CUR.W.cameraBlocked;
   if (hit) {

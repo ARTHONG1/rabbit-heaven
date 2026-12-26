@@ -1,7 +1,7 @@
-// Only game actions call cue/sound. A gesture may unlock audio silently before matchmaking.
+// A gesture may unlock audio silently before gameplay.
 const key = 'ace.gameSound';
 let enabled = true, audio, generation = 0;
-const playing = new Set();
+const playing = new Map();
 function readSetting() {
   try { enabled = localStorage.getItem(key) !== 'off'; } catch {}
   if (!enabled) stopSounds();
@@ -15,10 +15,25 @@ export function toggleSound() {
 }
 export function stopSounds() {
   generation++;
-  for (const source of playing) {
+  stopSoundGroup();
+}
+// A scene can leave without cancelling game cues or a pending unlock.
+export function stopSoundGroup(group) {
+  for (const [source, owner] of playing) {
+    if (group !== undefined && owner !== group) continue;
+    playing.delete(source);
     try { source.disconnect(); source.stop(); } catch {}
   }
-  playing.clear();
+}
+export function startSource(source, at, until, group) {
+  source.onended = () => playing.delete(source);
+  source.start(at);
+  if (until !== undefined) source.stop(until);
+  playing.set(source, group);
+}
+// Frame-driven effects can use an unlocked context but must never resume it.
+export function runningAudio() {
+  if (enabled && audio?.state === 'running' && !globalThis.document?.hidden) return audio;
 }
 if (globalThis.window?.addEventListener) {
   window.addEventListener('pagehide', stopSounds);
@@ -48,9 +63,7 @@ export function sound(hz, duration = .12, delay = 0, volume = .055) {
       gain.gain.exponentialRampToValueAtTime(volume, t + .006);
       gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
       source.connect(gain).connect(audio.destination);
-      source.onended = () => playing.delete(source);
-      source.start(t); source.stop(t + duration + .02);
-      playing.add(source);
+      startSource(source, t, t + duration + .02);
     } catch {}
   };
   if (!ready) return play();

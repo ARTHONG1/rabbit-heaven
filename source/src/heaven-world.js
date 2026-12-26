@@ -235,3 +235,5 @@ export function blocked(x, z) {
   if (dx > 2.4 && dx < 3.9 && dz >= -0.55 && dz < 0.85) return true;
   return Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz) < 1.1 && height(x, z) < WATER_Y - 0.35;
 }
+
+export { winterLights, winterDoors } from './winter-world.js';

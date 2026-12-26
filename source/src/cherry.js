@@ -146,7 +146,7 @@ function shrub(seed, lod) {
 // 천국도 전용. 1m 격자에 접지 음영을 한 번만 굽고 두 렌더러의 지형 정점에 복사한다.
 export function contactField(protos, { n, half, res }) {
   const field = new Uint8Array(n*n);
-  const radii = { house:5.6, fountain:6.5, lantern:1.6, tree:3.5, pine:3.2, bush:1.9, rockB:1.7, rockS:1.6, edge:1.8, fence:1.6, pedestal:2.5 };
+  const radii = { bigFir:6.5, snowman:1.6, house:5.6, fountain:6.5, lantern:1.6, tree:3.5, pine:3.2, bush:1.9, rockB:1.7, rockS:1.6, edge:1.8, fence:1.6, pedestal:2.5 };
   for (const {name,inst} of protos) {
     const radius = radii[name.replace(/\d+$/, '')];
     if (!radius) continue;
