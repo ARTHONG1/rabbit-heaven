@@ -1,3 +1,6 @@
+import { festivalDecor } from './festival-decor.js';
+import { snowEvent } from './snow-event.js';
+import { afterPhotoFrame } from './snow-photo.js';
 import { WINTER } from './season.js';
 import { MOONLIGHT, winterCommonCode, winterAlb, winterPatch } from './shaders/winter.js';
 import { turnHeads } from './winter-world.js';
@@ -44,7 +47,7 @@ import { sendExpression, REMOTE, MAXR, NET, netUpdate, startNet, netRealm } from
 const $ = (id) => document.getElementById(id);
 let canvas = $('c');
 const status = (t) => { $('load-t').textContent = t; };
-const portraitMoon = [-.17, .32, -.932, 1.55];
+const portraitSun = [-.17, .36, -.917, 3.5];
 const SUN = [0.52, 0.34, -0.78, 3.2];
 { const l = Math.hypot(SUN[0], SUN[1], SUN[2]); SUN[0] /= l; SUN[1] /= l; SUN[2] /= l; }
 const PLAYER = new Float32Array(4);
@@ -425,6 +428,7 @@ async function main() {
   warmRealms();
   initSchoolUI();
   startNet();
+  const snow=snowEvent(HW,()=>CUR.W===HW && !blocked() && !changing && !warping);
   const frame = (now) => {
     if (!R.realm) { last = now; requestAnimationFrame(frame); return; } // 그리는 방식을 바꾸는 중
     const raw = now - last, dt = Math.min(0.05, raw / 1000); last = now;
@@ -433,12 +437,17 @@ async function main() {
     CAM.fov = mobile && !CAM.free && R.w < R.h ? 1.12 : .95;
     if (vista) overlookCamera(CAM, vista, vista === skylight ? 1 : R.w/R.h);
     if (fly >= 0) { fly += dt; flyAt(fly); }
-    updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateGuide(); updateUI(); poseRabbit(time);
+    updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateGuide(); updateUI();
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
     // 체스·바둑·그레이트 킹덤·오목판이 화면을 덮는 동안에도 시계와 통신은 유지하되 뒤쪽 월드는 그리지 않는다.
     const winter = WINTER && CUR.W === HW;
+    snow.update(R,time,winter);
+    const photo=snow.modal==='photo';
+    if(snow.modal && !photo) { requestAnimationFrame(frame); return; }
+    poseRabbit(time,photo);
     if (WINTER) {
+      festivalDecor(R,HW,P,time,dt,winter,R.plain||Q.tier===0);
       if (winter) light = Math.min(1, light + dt / 3.6);
       R.winterLight = winter ? light : undefined;
       winterSound(winter && !P.lock && !P.lock2 && !P.travel && !P.out && !P.choosing, P, dt, light);
@@ -449,23 +458,25 @@ async function main() {
     }
     if ($('chess') || $('baduk') || $('kingdom') || $('ok')?.classList.contains('table-open')) { requestAnimationFrame(frame); return; }
     let nr = 1;
-    for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
+    for (let i = 0; !photo && NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time, r); }
     // 유리 바로 위에서 전망을 켜도 토끼와 이름표가 아래 풍경을 가리지 않게 한다.
     const glassView = vista === vistas.lodge || vista === skylight;
     setRabbitCount(glassView ? 0 : nr);
     if (now - netT > 500) { netT = now; connection(NET); }
     PLAYER[0] = CAM.free ? CAM.tx : P.x; PLAYER[1] = CAM.free ? CAM.ty : P.y; PLAYER[2] = CAM.free ? CAM.tz : P.z; PLAYER[3] = P.speed;
-    const sun = winter ? (R.w < R.h ? portraitMoon : MOONLIGHT) : SUN;
+    const sun = winter ? (R.w < R.h ? portraitSun : MOONLIGHT) : SUN;
     if (R.gl) R.draw(CAM, sun, PLAYER, time, vp);
     else for (let k = window.__stress || 1; k > 0; k--) drawFrame(R, CAM, sun, PLAYER, time, 1.0); // 부하 측정용 반복
+    if(photo) afterPhotoFrame(canvas);
+    snow.labels(vp);
     // 이름표: 이번 프레임 카메라 행렬로 투영
     if (CUR.W.INDOORS) updateExit(vp, CUR.W.PORTAL);
     placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,indoors()), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);
     let ln = 1;
-    for (let i = 0; NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
+    for (let i = 0; !photo && NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
       placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * rabbitScale(r.look,r.level,indoors(r.x,r.z)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait, r.level); }
-    finishLabels(glassView ? 0 : ln);
+    finishLabels(photo || glassView ? 0 : ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, raw)) applyTier();
     if (!bench) lighten();

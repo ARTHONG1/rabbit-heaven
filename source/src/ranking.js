@@ -51,10 +51,18 @@ export async function loadRanking() {
   try { return await reading; } finally { reading = null; }
 }
 
-// 학교 대항전이 매칭됐을 때만 인증한다. 토큰은 메모리에서만 사용한다.
+// 대항전 매칭 또는 눈사람 등록 때만 익명 인증. 토큰은 메모리에서만 사용한다.
+export const databaseURL = base;
+export async function snowSession() {
+  if (!await authenticate()) throw Error('눈사람 등록 인증 실패');
+  return {uid:session.uid, token:session.token};
+}
 let session, signing, authRetry = 0;
 export async function prepareRank() {
-  if (!school.public || Date.now() < authRetry) return '';
+  return school.public ? authenticate() : '';
+}
+async function authenticate() {
+  if (Date.now() < authRetry) return '';
   if (session?.until > Date.now()) return session.uid;
   if (signing) return signing;
   signing = (async () => {

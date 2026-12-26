@@ -264,8 +264,9 @@ export function setRabbitCount(n) {
   const near = Math.min(n,detailCount);
   countParts(nearParts,near); countParts(farParts,n-near);
 }
-export function poseRabbit(time) {
+export function poseRabbit(time, photo=false) {
   detailCount=0;
+  if(photo) return poseOne(0,0,1.6,10,0,0,0,true,LOOK,time,P);
   poseOne(0,P.x,P.y,P.z,P.ry,P.speed,P.hop,P.ground,LOOK,time,P);
 }
 

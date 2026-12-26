@@ -33,13 +33,13 @@ export function winterField({HF:{n,half,res}, winterLights=village.winterLights,
 }
 
 export const winterGround = `
-      c=mix(vec3(.19,.21,.29),vec3(.89,.93,1.),smoothstep(.48,.79,n.y));
+      c=mix(vec3(.19,.21,.29),vec3(.98,.96,.90),smoothstep(.48,.79,n.y));
       c*=1.-.22*data.y-.15*data.z;
-      c+=vec3(2.62,.86,.18)*data.w;`;
+      c+=vec3(.90,.53,.15)*data.w;`;
 export const winterLight = `
-    light=mix(vec3(.12,.15,.28),vec3(.31,.42,.66),up)+vec3(.32,.40,.51)*diffuse;
+    light=mix(vec3(.32,.36,.50),vec3(.61,.79,1.05),up)+vec3(1.,.84,.55)*diffuse*sun.w*.50;
     float warm=32.*ignition/(32.+dot(world.xz,world.xz));
-    light+=vec3(1.,.48,.12)*warm;`;
+    light+=vec3(.34,.14,.04)*warm;`;
 export const winterFloor = `
       float drift=vnoise(xz*.84), path=smoothstep(.08,.92,local.x+.32*(drift-.5));
       float grain=pixel<.09 ? (vnoise(xz*10.)-.5)*(1.-smoothstep(.02,.09,pixel)) : 0.;
@@ -53,7 +53,7 @@ export const winterLeaves = `
     float value=dot(leaf,vec3(.333)), deep=clamp(albedo.z,0.,1.);
     bool green=albedo.y>.75 || (albedo.y>.5 && albedo.x>.5);
     float cap=smoothstep(.45,.96,.55*n.y+.44*value+.22*(1.-fract(albedo.y*4.))-(fir?.16:0.));
-    vec3 frost=vec3(.78,.88,1.)*(.56+.58*value);
+    vec3 frost=vec3(.96,.96,.93)*(.56+.58*value);
     if(green && albedo.y>.75 && leaf.r>leaf.g+.16) cap=0.;
     c=mix(leaf*leaf*vec3(.65,.85,.98),frost,green ? cap : 1.)*light*(.35+.79*deep);
     if(fir) c+=vec3(.28,.12,.024)*deep*smoothstep(world.y*.039,world.y*.039+.07,ignition)*value;
@@ -66,7 +66,7 @@ export const winterObjects = `
     else if(mat==8) c=vec3(.44,.73,1.)*(.42+.48*up+.24*albedo.r);
     else if((mat>=0 && mat<=4) || mat==7 || mat==11 || (mat>=21 && mat<=24) || mat==29 || mat==30){
       bool covered=(abs(world.x)<2.5 && world.z>74. && world.y<5.2) || (abs(world.x+61.)<5. && world.z< -109. && world.y<9.);
-      if(!covered && n.y>.36) c=mix(c,light*vec3(.83,.89,.97),smoothstep(.36,.79,n.y));
+      if(!covered && n.y>.36) c=mix(c,light*vec3(.96,.95,.90),smoothstep(.36,.79,n.y));
     }
   }`;
 export const winterIce = `
@@ -74,30 +74,26 @@ export const winterIce = `
       float r=length((p-vec2(${POND.x}.,${POND.z}.))/vec2(${POND.rx}.,${POND.rz}.));
       float warp=vnoise(p*.55), ice=smoothstep(.59,.69,r+.17*(warp-.5));
       float crack=1.-smoothstep(.0,.045,abs(vnoise(p*1.2+warp)-.52));
-      vec3 water=mix(vec3(.025,.089,.15),vec3(.12,.37,.44),rim*rim+.12*warp);
+      vec3 water=mix(vec3(.023,.57,.46),vec3(.62,.91,.96),rim*rim+.12*warp);
       water+=vec3(.64,.32,.1)*ignition*smoothstep(.97,1.,dot(normalize(-p),-v.xz)+.03*warp);
-      c=mix(water,vec3(.42,.67,.89)*light*(.55+.47*warp+.41*crack),ice);`;
+      c=mix(water,mix(vec3(.14,.77,.64),vec3(.86,1.,.96),crack)*light*(.65+.42*warp),ice);`;
 
 export const winterSky = `
   float h=max(0.,d.y), mu=max(0.,dot(d,sun.xyz));
-  vec3 c=mix(horizon(),vec3(.068,.115,.255),1.-exp(-h*5.8));
-  c+=vec3(.29,.10,.052)*max(0.,dot(d.xz,vec2(.8,-.6))-.36)*(1.-smoothstep(0.,.18,h));
-  if(h>.03){
-    vec2 q=d.xz*(55./(1.+h)), cell=floor(q);
-    float s=starHash(cell), px=clamp(55.*pixel,.034,.15);
-    vec2 r=fract(q)-.2-.6*vec2(starHash(cell+2.),starHash(cell+7.));
-    c+=smoothstep(.78,1.,s)*(1.-smoothstep(0.,px*1.6,length(r)))*smoothstep(.03,.2,h);
-    // 한 겹의 커튼. 방위별로 같은 높이의 구름 무늬를 읽어 세로 결을 낸다.
-    vec2 az=d.xz/max(.1,length(d.xz));
-    float phase=dot(az,vec2(5.,3.))+.085*eye.w;
-    float band=h-.28-.065*sin(phase)-.03*sin(phase*2.7);
-    vec4 raylet=cloudAt(az*.31+eye.w*.002,pixel*.31);
-    float veil=smoothstep(-.04,.02,band)*(1.-smoothstep(.02,.24,band))*(.16+.76*raylet.a);
-    c+=mix(vec3(.02,.56,.38),vec3(.29,.08,.41),smoothstep(.01,.18,band))*veil;
+  vec3 c=mix(horizon(),vec3(.40,.72,1.),1.-exp(-h*10.));
+  c=mix(c,vec3(.10,.40,.87),smoothstep(.05,.86,h));
+  if(h>.05){
+    float r=1./(.13+h);
+    vec2 uv=d.xz*(.155*r)+eye.w*vec2(.0011,.0004);
+    vec4 a=cloudAt(uv,pixel*.155*r*sqrt(r));
+    float cover=smoothstep(.65,.81,a.r*.70+a.b*.36+(a.g-.5)*.18)*smoothstep(.05,.27,h);
+    c=mix(c,mix(vec3(.73,.85,.98),vec3(1.,.99,.94),a.g),cover);
   }
-  c+=vec3(.34,.46,.61)/(1.+190.*(1.-mu));
-  if(mu>.9987) c=mix(c,vec3(.85,.9,1.)+.14*clouds(d.xy*67.),smoothstep(.9987,.9991,mu));
-  return c;`;
+  if(h<.24){
+    vec2 bank=tower(atan(d.z,d.x)/6.2831853,h,4.,.21,.103,pixel);
+    c=mix(c,mix(vec3(.69,.82,.98),vec3(1.,.99,.94),bank.y),bank.x*smoothstep(0.,.045,h));
+  }
+  return c+vec3(1.,.82,.53)*(.52/(1.+120.*(1.-mu))+smoothstep(.9991,.99939,mu));`;
 
 // 눈송이·전구·별무리·불꽃을 정적 버퍼 하나에 담는다. 눈의 이동과 점등은 정점에서만 계산.
 const points = `#version 300 es
@@ -112,15 +108,17 @@ void main(){
   vec3 p=origin.xyz;
   float t=eye.w, size=origin.w, phase=info.y;
   if(size<0.){
-    float box=info.x;
-    p+=vec3(t*.34+.54*sin(t*.81+phase)+.7*sin(t*.52),-t*info.z,.35*cos(t+phase));
+    float box=info.x, snow=.5+.5*sin(t*.05236+.45);
+    float amount=.31+.77*snow, wind=.22*t+8.*sin(t*.076)+.62*sin(.51*t);
+    p+=vec3(wind+.29*sin(t*.81+phase),-t*info.z,4.*cos(t*.051)+.35*cos(t+phase));
     vec3 delta=mod(p-eye.xyz+box*.5,box)-box*.5;
     p=eye.xyz+delta;
     float d=length(delta), alpha=smoothstep(.38,1.6,d)*(1.-smoothstep(box*.38,box*.5,d));
+    alpha*=1.-smoothstep(amount-.16,amount,info.w);
     if((abs(p.x)<3. && p.z>73. && p.z<90.) || (abs(p.x+61.)<8. && p.z< -109. && p.z> -122.)) alpha=0.;
     float warm=ignition/(1.+dot(p.xz,p.xz)*.021);
-    tint=vec4(mix(vec3(.81,.90,1.),vec3(1.,.83,.57),warm),1.)*alpha;
-    size=-size;
+    tint=vec4(mix(vec3(1.,1.02,1.06),vec3(1.,.96,.84),warm),1.)*alpha;
+    size=-size*(.74+.58*snow);
   }else if(size==0.){
     float age=mod(t,17.);
     p+=info.xyz*(1.-exp(-age*1.8)); p.y-=.45*age*age;
@@ -129,9 +127,12 @@ void main(){
   }else{
     vec3 toEye=eye.xyz-p;
     float dist=length(toEye), kind=info.x;
-    float gain=smoothstep(info.z,info.z+.064,ignition)*(.85+.15*sin(.87*t+phase));
+    float pulse=smoothstep(.82,1.,sin(t*(1.3+.45*fract(phase))+phase*4.));
+    float gain=smoothstep(info.z,info.z+.064,ignition)*(.86+.56*pulse);
+    if(info.z>0.) size*=1.+.33*pulse;
     if(kind<3.) gain*=smoothstep(.8,2.1,dist)*(1.-smoothstep(info.w*.65,info.w,dist));
-    vec3 rgb=kind==2. ? vec3(1.,.19,.075) : kind==1. ? vec3(1.,.78,.39) : vec3(1.,.58,.21);
+    bool ruby=kind==2. || (kind<3. && info.z>0. && phase<2.);
+    vec3 rgb=ruby ? vec3(1.,.064,.026) : vec3(1.,.57,.12);
     p+=toEye*((kind==3. ? .4 : .18)/max(.4,dist));
     tint=vec4(rgb*gain,0.);
   }
@@ -160,14 +161,14 @@ export function winterPoints(gl, program, W) {
   for (const [x,y,z,s=.06,h=0,p=0] of W.winterLights ?? village.winterLights) data.push(x,y,z,s*8,h,p,0,114);
   for (let i=0;i<240;i++) {
     const span=i<100 ? 13 : 35;
-    data.push(random()*span,random()*span,random()*span,-(.06+random()*.084),span,random()*6.28,.69+random()*.76,0);
+    data.push(random()*span,random()*span,random()*span,-(.06+random()*.084),span,random()*6.28,.69+random()*.76,random());
   }
+  const count=data.length/8; // 아래의 불꽃과 숫자는 새해 첫 1분에만 그린다.
   const {x,y,z}=W.OBS;
   for(let i=0;i<48;i++) {
     const a=i*2.4, h=i/24-.98, r=9*Math.sqrt(1-h*h);
     data.push(x,y+38,z,0,r*Math.cos(a),9*h,r*Math.sin(a),0);
   }
-  const count=data.length/8;
   [[7,1,7,4,7],[7,5,5,5,7],[7,1,7,4,7],[7,1,2,2,2]].forEach((rows,i)=>rows.forEach((bits,j)=>{
     for(let k=0;k<3;k++) if(bits & (4>>k)) data.push(x+(4*i+k-7)*2.3,y+64-j*2.3,z,4,3,0,0,0);
   }));

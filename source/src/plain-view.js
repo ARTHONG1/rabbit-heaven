@@ -365,14 +365,14 @@ export function createPlain(canvas) {
     if (dy < -.002 && y > sea) {
       const t = (sea - y) / dy, px = x + dx * t, pz = z + dz * t, k = step(.002, .16, -dy);
       const a = cloud(px * .0105 + now * .0016, pz * .0105 + now * .0008, 0), s = step(.35, .75, a);
-      if (winter) { r = .18 + .24 * s; g = .26 + .26 * s; b = .48 + .25 * s; }
+      if (winter) { r = .57 + .43 * s; g = .76 + .23 * s; b = .96 - .01 * s; }
       else if (id === 0) { r = .62 + .38 * s; g = .62 + .31 * s; b = .80 + .07 * s; }
       else if (id === 1) { const hot = 1 - step(.0, .09, abs(cloud(px * .021 + now * .002, pz * .021, 2) - .5)); r = .30 + .1 * s + .6 * hot; g = .17 + .03 * s + .3 * hot; b = .2 + .02 * s; }
       else { r = .17 + .1 * s; g = .33 + .16 * s; b = .43 + .15 * s; }
       r = h[0] + (r - h[0]) * k; g = h[1] + (g - h[1]) * k; b = h[2] + (b - h[2]) * k;
     } else {
       const up = max(0, dy), s = max(0, dx * sun[0] + dy * sun[1] + dz * sun[2]), k = sqrt(up);
-      if (winter) return winterSky(dx, up, dz, s, now, paint);
+      if (winter) return winterSky(dx, up, dz, s, now, paint, cloud);
       if (id === 0) {
         const a = 1 - Math.exp(-up * 8), c = step(.04, .8, up); r = 1 - .53 * a; g = .84 - .15 * a; b = .74 + .23 * a;
         r += (.13 - r) * c; g += (.38 - g) * c; b += (.84 - b) * c;
@@ -441,7 +441,7 @@ export function createPlain(canvas) {
       const { x, z, rx, rz } = World.POND, v = [], i = [];
       for (let ring = 0; ring < 7; ring++) for (let j = 0; j < 32; j++) {
         const a = j * Math.PI / 16, k = ring / 6 * 1.14, deep = 1 - step(.35, 1, k), glint = .92 + .16 * ((ring * 5 + j * 3) % 4) / 3;
-        if (K.winter) v.push(k * rx * cos(a), 0, k * rz * sin(a), 0, 1, 0, (.68 - .63 * deep) * glint, (.88 - .59 * deep) * glint, (.95 - .47 * deep) * glint, 20);
+        if (K.winter) v.push(k * rx * cos(a), 0, k * rz * sin(a), 0, 1, 0, (.67 - .64 * deep) * glint, (.98 - .48 * deep) * glint, (.94 - .58 * deep) * glint, 20);
         else v.push(k * rx * cos(a), 0, k * rz * sin(a), 0, 1, 0, (.62 - .42 * deep) * glint, (.72 - .22 * deep) * glint, (.74 - .10 * deep) * glint, 20);
         if (ring) { const o = ring * 32 + j, u = ring * 32 + (j + 1) % 32; i.push(o - 32, o, u, o - 32, u, u - 32); }
       }

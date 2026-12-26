@@ -22,7 +22,7 @@ precision highp int;
 uniform vec4 eye, sun; // xyz, 시간 / xyz, 세기
 uniform int realm;
 vec3 horizon(){
-  return realm==0 ? ${WINTER ? 'vec3(.39,.47,.67)' : 'vec3(1.,.84,.74)'} : realm==1 ? vec3(.88,.31,.18) : vec3(.29,.44,.55);
+  return realm==0 ? ${WINTER ? 'vec3(.83,.93,1.)' : 'vec3(1.,.84,.74)'} : realm==1 ? vec3(.88,.31,.18) : vec3(.29,.44,.55);
 }
 `;
 
@@ -476,7 +476,7 @@ vec3 heavenSea(vec2 p, float depth, float down, float pixel, out float wave){
   wave=a.r*.62+a.b*.22+f.g*.16;
   float light=smoothstep(0.,1.,.48+(a.r-b.r)*1.5+(a.g-b.g)*.55+(wave-.5)*.9+(f.g-.5)*.22);
   vec3 c=mix(vec3(.58,.58,.80),vec3(1.05,.95,.88),light);
-  ${WINTER ? 'return c*vec3(.48,.59,.81);' : 'return mix(c,vec3(.47,.50,.76),smoothstep(.42,.16,wave)*.6);'}
+  ${WINTER ? 'return mix(vec3(.57,.76,.96),vec3(1.,.99,.95),light);' : 'return mix(c,vec3(.47,.50,.76),smoothstep(.42,.16,wave)*.6);'}
 }
 void main(){
   vec3 d=normalize(ray);

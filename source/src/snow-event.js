@@ -1,0 +1,194 @@
+import { WINTER } from './season.js';
+import { CAM,P,clearInput } from './player.js';
+import { NICK,ensureNick } from './names.js';
+import { notify } from './game-ui.js';
+import { gate,drawGate } from './snow-gate.js';
+import { drawFigures } from './snow-figures.js';
+import { openPhoto } from './snow-photo.js';
+import { openMeadow } from './snow-meadow.js';
+import { openWorkshop,openWish } from './snow-workshop.js';
+import { loadSnow,queueSnow,sendSnow,waiting,lastSnow,inPlaza,snowNow,HOURS } from './snow-store.js';
+
+const controls=`<style>
+#snow-tools{left:var(--edge);top:calc(var(--edge) + 5.2em);text-align:left;pointer-events:none}
+#snow-tools button,#snow-sign,#snow-owner{color:#fff;font:800 15px/1.35 system-ui,sans-serif;border-radius:21px;padding:9px 15px;background:linear-gradient(#236589,#17375d);box-shadow:inset 0 1px #fffa,0 3px #153258,0 5px 14px #11295b42;border:1px solid #ccf7ff}
+#snow-tools button{display:block;margin:0 0 8px;min-height:40px}
+#snow-tools #snow-menu{color:#fff9de;background:linear-gradient(#cb4455,#962443);border-color:#ffecae;box-shadow:inset 0 1px #fff7,0 3px #691937,0 6px 15px #40335b45}
+#snow-tools #snow-build{background:linear-gradient(#188b84,#125964)}
+#snow-tools [hidden],#play-ui.view #snow-tools,#play-ui.view #snow-sign,#play-ui.view #snow-owner{display:none}
+#snow-tools small{font-size:12px;display:block;color:#b4f6ff}#snow-sign,#snow-owner{transform:translate(-50%,-100%);padding:5px 10px;font-size:13px;pointer-events:none}
+#snow-owner{background:#23334be6;color:#fff1bd;border-color:#ffdb88}
+#snow-tools progress{height:8px;width:100%;display:block;accent-color:#ffce65;margin-top:4px}
+@media(max-width:760px),(max-height:550px){#snow-tools button{font-size:13px;padding:7px 12px;min-height:35px}#snow-tools{top:calc(var(--edge) + 74px)}}
+@media(max-width:600px){#snow-tools{top:calc(var(--edge) + 124px)}}
+@media(max-width:470px) and (any-pointer:fine){#snow-tools{top:158px}}
+@media(max-height:490px){#snow-tools{display:flex;gap:6px;max-width:85vw;align-items:flex-start}#snow-tools div:not([hidden]){display:flex;gap:6px;flex-wrap:wrap}#snow-tools div button{margin:0}#snow-tools small{display:none}}
+</style><section id="snow-tools" hidden><button id="snow-menu" aria-expanded="false" aria-controls="snow-actions">☃ 눈사람</button>
+<div id="snow-actions" hidden><button id="snow-build" aria-keyshortcuts="G">눈사람 만들기 · G<small>걸어서 눈덩이 굴리기</small></button>
+<button id="snow-visit">❄ 눈사람 광장</button><button id="snow-wish">★ 소원 빌기</button><button id="snow-photo" hidden>기념사진 찍기</button></div>
+<button id="snow-roll" hidden><span></span>　×<progress max="100"></progress><small>걸으면 커져요 · 눌러 취소</small></button></section>
+<div id="snow-sign" hidden>❄ 눈사람 광장</div><div id="snow-owner" hidden></div>`;
+const $=id=>document.getElementById('snow-'+id);
+const spots=Array.from({length:24},(_,i)=>{
+  const a=(i%2?1:-1)*(.19+.252*(i>>1));
+  return {x:13.4*Math.sin(a),y:1.6,z:13.4*Math.cos(a),yaw:a,scale:.91};
+});
+function label(el,m,x,y,z) {
+  const w=m[3]*x+m[7]*y+m[11]*z+m[15];
+  if(w<=.5) {el.hidden=true;return;}
+  const u=(1+(m[0]*x+m[4]*y+m[8]*z+m[12])/w)*innerWidth/2;
+  const v=(1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)*innerHeight/2;
+  el.hidden=u<40||u>innerWidth-40||v<35||v>innerHeight;
+  if(!el.hidden) {el.style.left=u+'px'; el.style.top=v+'px';}
+}
+export function snowEvent(W,available) {
+  document.getElementById('play-ui').insertAdjacentHTML('beforeend',controls);
+  const tools=$('tools'),menu=$('menu'),actions=$('actions'),roll=$('roll'),sign=$('sign'),owner=$('owner');
+  const state={modal:'',update,labels};
+  let cleanup,rolling,mine=lastSnow(),wish,finish,gateLock=false,clock=0,nearest,showGate=false;
+  let direct=new URLSearchParams(location.search).has('snowman');
+  let page=[],cursor=null,refresh=0,sync=0,reading=false,sending=false,version=0;
+  const trail=[],models=[];
+  const can=()=>available()&&!CAM.free&&!P.choosing&&!state.modal;
+  function expand(open) {
+    menu.setAttribute('aria-expanded',String(open)); actions.hidden=!open;
+    $('photo').hidden=!mine;
+    menu.textContent=WINTER?(open?'☃ 닫기':waiting()?'☃ 저장 대기 중':'☃ 눈사람'):'☃ 눈사람 광장';
+  }
+  function close() {
+    const end=cleanup; cleanup=null; state.modal=''; end?.();
+    P.lock2=!!P.out; clearInput(); document.activeElement?.blur();
+  }
+  function show(kind,fn,opts) {
+    if(!can()) return;
+    clearInput(); expand(false); P.lock2=true; state.modal=kind;
+    try {cleanup=fn({...opts,close});} catch(err) {close(); notify('화면을 열지 못했어요. 다시 시도해 주세요.'); console.error(err);}
+  }
+  function visit() {gateLock=true;show('meadow',openMeadow,{load:loadSnow});}
+  menu.onclick=()=>{menu.blur();if(WINTER) expand(actions.hidden);else visit();};
+  $('visit').onclick=visit;
+  $('photo').onclick=()=>show('photo',openPhoto,{style:mine.style});
+  $('wish').onclick=()=>show('wish',openWish,{finish(index){
+    close(); wish={index,x:P.x,y:P.y,z:P.z,time:clock};
+    notify(['행복','공부','행운','승리','우정'][index]+'의 별을 트리로 보냈어요!');
+  }});
+  function stop(){rolling=null;menu.hidden=false;roll.hidden=true;document.activeElement?.blur();}
+  function start() {
+    if(!WINTER||!can()) return;
+    if(rolling) {stop();return;}
+    clearInput(); expand(false); document.activeElement?.blur(); menu.hidden=true;roll.hidden=false;
+    rolling={x:P.x,z:P.z,d:0,mark:0};finish=null;
+    notify('앞으로 걸어 보세요! 몸통과 머리를 차례로 굴려요.');
+  }
+  $('build').onclick=start;roll.onclick=stop;
+  addEventListener('keydown',e=>{
+    if(!can()||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target.matches?.('input,textarea')) return;
+    if(e.code==='KeyG'&&WINTER) {e.preventDefault();start();}
+  });
+  addEventListener('online',()=>{sync=refresh=0;});
+  expand(false);
+  function publish() {
+    if(!waiting()||sending||navigator.onLine===false) return;
+    sending=true;
+    sendSnow().then(item=>{
+      if(!item)return;
+      if(mine?.id===item.id) mine=item;
+      page=[item,...page.filter(o=>o.id!==item.id)].slice(0,24);
+      version++;cursor=null;refresh=0;sync=clock+5.2;
+      if(can())notify('눈사람 광장에 보관했어요! 천국도에도 3시간 전시돼요.');
+    }).catch(()=>{
+      sync=clock+18;
+      if(can())notify('등록 대기 중이에요. 연결되면 자동으로 다시 시도해요.');
+    }).finally(()=>{sending=false;expand(!actions.hidden);});
+  }
+  function exhibit() {
+    if(reading||clock<refresh||document.hidden)return;
+    reading=true; const at=version;
+    loadSnow(cursor).then(r=>{
+      if(at!==version)return;
+      const now=snowNow();
+      const older=cursor!==null;
+      page=r.items.filter(o=>inPlaza(o,now));
+      cursor=page.length===r.items.length?r.next:null;
+      refresh=clock+(cursor!==null||older?20:45);
+    }).catch(()=>{refresh=clock+45;}).finally(()=>{reading=false;});
+  }
+  function complete(style) {
+    close();stop();
+    const x=P.x+Math.sin(P.ry-.52)*2.6,z=P.z+Math.cos(P.ry-.52)*2.6;
+    finish={x,z,y:W.groundY(x,z),time:clock,style,yaw:P.ry+Math.PI,wave:true};
+    const save=n=>{
+      mine=queueSnow(n,style); expand(true); publish();
+      notify(n+'번 토끼의 눈사람 완성! '+(navigator.onLine?'광장에 등록 중…':'오프라인 · 등록 대기 중'));
+    };
+    if(NICK.code) save(NICK.code); else ensureNick().then(save);
+  }
+  function move() {
+    const b=rolling,delta=Math.hypot(P.x-b.x,P.z-b.z);
+    if(P.ground&&delta<2)b.d+=delta;
+    b.x=P.x;b.z=P.z;
+    const head=b.d>=23,ratio=head?(b.d-23)/17:b.d/23;
+    if(head&&!b.body){b.body={...b.front,ball:.76};notify('몸통 완성! 조금만 더 걸어 머리도 만들어요.');}
+    const x=P.x+Math.sin(P.ry)*1.48,z=P.z+Math.cos(P.ry)*1.48;
+    const y=W.groundY(x,z),ball=.24+ratio*(head?.29:.52);
+    b.front={x,y,z,ball,yaw:P.ry,roll:b.d/ball};models.push(b.front);
+    if(b.body) models.push(b.body);
+    const percent=Math.min(100,Math.floor(ratio*100));
+    if(percent!==b.percent){
+      roll.querySelector('span').textContent=(head?'② 머리 ':'① 몸통 ')+percent+'%';
+      roll.querySelector('progress').value=b.percent=percent;
+    }
+    if(b.d-b.mark>.45){b.mark=b.d;trail.push({x,y,z,r:ball*.88,time:clock}); if(trail.length>32)trail.shift();}
+    if(b.d>=40)show('workshop',openWorkshop,{finish:complete,close:()=>{close();stop();}});
+  }
+  function update(R,time,active) {
+    clock=time;
+    if(state.modal && (P.out||P.travel||P.lock)) close();
+    const free=can();
+    if(tools.hidden===free) tools.hidden=!free;
+    if(free&&direct){direct=false;visit();return;}
+    if(time>=sync&&waiting()&&!document.hidden)publish();
+    models.length=0;nearest=null;showGate=false;
+    if(!active) {
+      if(rolling)stop();finish=wish=null;trail.length=0;
+    } else if(state.modal==='photo') {
+      models.push({x:2,y:W.PLAZA.y,z:10,style:mine.style,wave:true});
+    } else if(!state.modal) {
+      const dist=Math.hypot(P.x-gate.x,P.z-gate.z);
+      if(dist>3)gateLock=false;
+      if(free&&dist<1.78&&!rolling&&!gateLock){visit();return;}
+      showGate=free&&dist<34;
+      if(free&&rolling)move();
+      else if(rolling){rolling.x=P.x;rolling.z=P.z;}
+      if(finish&&time-finish.time<7){
+        const age=time-finish.time;
+        models.push({...finish,y:finish.y+.56*Math.sin(Math.PI*Math.min(1,age/.84))});
+      }else finish=null;
+      if(Math.hypot(P.x,P.z)<55||Math.hypot(CAM.x,CAM.z)<48) {
+        exhibit();let closest=8;
+        const now=snowNow();
+        for(let i=0;i<page.length;i++) {
+          const row=page[i],spot=spots[i];
+          if(!inPlaza(row,now)||finish&&row.id===mine?.id) continue;
+          const d=Math.hypot(spot.x-P.x,spot.z-P.z);
+          const range=Math.hypot(spot.x-CAM.x,spot.z-CAM.z);
+          if(range>(R.plain?19:R.quality<.7?27:40))continue;
+          if(range>5 && (spot.x-CAM.x)*(CAM.tx-CAM.x)+(spot.z-CAM.z)*(CAM.tz-CAM.z)<-2) continue;
+          models.push({...spot,style:row.style,wave:d<5,far:range>(R.plain?8:16)});
+          if(d<closest){closest=d;nearest={...spot,row};}
+        }
+      }
+    }
+    drawGate(R,time,active&&!state.modal,Math.hypot(CAM.x-gate.x,CAM.z-gate.z)<(R.plain?38:65),wish,trail,finish);
+    drawFigures(R,models,time);
+  }
+  function labels(m) {
+    if(showGate)label(sign,m,9,6.95,15);else sign.hidden=true;
+    if(!nearest||!can()){owner.hidden=true;return;}
+    const {x,y,z,row}=nearest;
+    const text=row.n+'번 토끼 · '+Math.ceil((row.t+HOURS-snowNow())/60000)+'분 남음';
+    if(owner.textContent!==text)owner.textContent=text;
+    label(owner,m,x,y+2.84,z);
+  }
+  return state;
+}

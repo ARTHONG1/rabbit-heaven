@@ -4,27 +4,27 @@ import { smooth, rng } from './math.js';
 import { TREE, STAR } from './winter-tree.js';
 
 const { sin, cos, min, max, abs, PI, floor } = Math;
-const frost = [.89, .97, 1], bark = [.24, .13, .09], red = [.95, .018, .035], gold = [1, .51, .085];
-export const dusk = [.55, .59, .78];
-export const moon = [[.23,.26,.43], [.49,.65,.97], [.45,.56,.68]];
+const frost = [.97, .96, .92], bark = [.24, .13, .09], red = [.95, .018, .035], gold = [1, .51, .085];
+export const dusk = [.83,.93,1];
+export const moon = [[.32,.36,.50], [.61,.79,1.05], [1.75,1.47,.96]];
 
-export function winterSky(x, y, z, mu, time, out) {
-  const a = 1 / (1 + 7 * y), q = x * 5 + z * 3 + time * .08;
-  const dy = y - .31 - .085 * sin(q) - .028 * sin(q * 3);
-  const veil = max(0, 1 - abs(dy) * (dy < 0 ? 22 : 6)) * (.75 + .25 * sin(q * 8));
-  const halo = .42 / (1 + 100 * (1 - mu)), disc = smooth(.9988, .9993, mu);
-  out[0] = .035 + .515 * a + .04 * veil + halo + .55 * disc;
-  out[1] = .08 + .51 * a + .38 * veil + halo + .57 * disc;
-  out[2] = .22 + .56 * a + .31 * veil + halo + .62 * disc;
+export function winterSky(x, y, z, mu, time, out, cloud) {
+  const air = 1 / (1 + 10*y), high = smooth(.05,.86,y);
+  const scale = .155 / (.13+y);
+  const cover = cloud && y>.05 ? smooth(.60,.79,cloud(x*scale+time*.0011,z*scale+time*.0004,0))*smooth(.05,.27,y) : 0;
+  const sun = .52 / (1 + 120 * (1 - mu)) + smooth(.9991,.99939,mu);
+  out[0] = (.40 + .43*air - .30*high)*(1-cover) + .96*cover + sun;
+  out[1] = (.72 + .21*air - .32*high)*(1-cover) + .98*cover + .82*sun;
+  out[2] = 1 - .13*high*(1-cover) + .53*sun;
 }
 
 // 표면 마스크와 빛은 지형 조각을 만들 때 한 번만 읽는다.
 export function snowSoil(mask, x, z, ny, light, out) {
   const cover = smooth(.43, .84, ny), path = mask[0], plaza = mask[1];
   const warm = plaza * max(0, 1 - (x*x + z*z) / 225) ** 2;
-  out[0] = (.16 + .59 * cover - .22 * path + .13 * plaza) * light[0] + .72 * warm;
-  out[1] = (.19 + .69 * cover - .38 * path + .02 * plaza) * light[1] + .29 * warm;
-  out[2] = (.29 + .71 * cover - .52 * path - .12 * plaza) * light[2] - .19 * warm;
+  out[0] = (.18 + .80 * cover - .38 * path - .09 * plaza) * light[0] + .32 * warm;
+  out[1] = (.20 + .76 * cover - .39 * path - .09 * plaza) * light[1] + .12 * warm;
+  out[2] = (.29 + .61 * cover - .31 * path - .05 * plaza) * light[2] - .07 * warm;
 }
 
 // 들쭉날쭉한 가지 끝과, 그 위에만 얹힌 눈. 큰 나무는 그 끝에 전구를 매단다.
@@ -50,7 +50,7 @@ function fir(lights, base) {
       m.tri(root,i,l); m.tri(i,l,i+1); m.tri(i+1,l,l+1);
       m.tri(i+1,l+1,i+2); m.tri(i+2,l+1,l+2); m.tri(i+2,l+2,tip);
       if (big && (j < 5 || k % 2 === 0)) {
-        lights.push([R*u,base+b+.14,R*v, .15, (k+j)%7 === 0, .89*(b-1)/top]);
+        lights.push([R*u,base+b+.14,R*v, .15, (k+j)%3 === 0, .89*(b-1)/top]);
       }
     }
   }
@@ -197,16 +197,21 @@ export function winterFX(K, vp, cam, player, time, light, zoom, W, H, C, Z) {
     const v = (1-(vp[1]*x+vp[5]*y+vp[9]*z+vp[13])/w)*H*.5;
     if (u<0 || u>=W || v<0 || v>=H) continue;
     const depth = 1/(w-size), r = max(size<.1 ? 1.1 : 1.65,min(7,size*zoom/w));
-    const power = smooth(on,on+.08,light);
+    const pulse = on > 0 ? smooth(.82,1,sin(time*1.67+i*2.4)) : 0;
+    const power = smooth(on,on+.08,light)*(.86+.75*pulse);
     if (Z[floor(v)*W+floor(u)]>depth) continue;
     dot(C,Z,W,H,u,v,depth,r*2.7,ruby ? 0x213bff : 0x158bff,95*power);
-    dot(C,Z,W,H,u,v,depth,r,ruby ? 0x4552ff : 0xa5eeff,410*power);
+    dot(C,Z,W,H,u,v,depth,r*(1+.3*pulse),ruby ? 0x2832ff : 0xa5eeff,410*power);
   }
   const B = K.W.BURROW;
   if (B && ((player[2]>B.z && abs(player[0]-B.x)<2.6) || (cam.z>B.z && abs(cam.x-B.x)<2.6 && cam.y<B.y+3.3))) return;
-  const f = K.flakes, wind = .018*time + .022*sin(.77*time);
+  const f = K.flakes, snow = .5+.5*sin(time*.05236+.45), amount = .31+.77*snow;
+  const wind = .012*time+.41*sin(time*.076)+.022*sin(.51*time);
   for (let i=0; i<f.length; i+=4) {
+    const fade = 1-smooth(amount-.16,amount,f[i+3]);
+    if (!fade) continue;
     const near = f[i+2], x = f[i]+wind+.019*sin(time+f[i+3]*21), y = f[i+1]+time*(.055+.15*near);
-    dot(C,Z,W,H,(x-floor(x))*W,(y-floor(y))*H,1/(1.2+15*(1-near)),1.25+2.2*near**4,0xfffaff,130+95*near);
+    const size = (1.25+2.2*near**4)*(.74+.58*snow);
+    dot(C,Z,W,H,(x-floor(x))*W,(y-floor(y))*H,1/(1.2+15*(1-near)),size,0xffffff,(160+90*near)*fade);
   }
 }

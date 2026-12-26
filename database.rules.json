@@ -20,6 +20,43 @@
             ".validate": false
           }
         }
+      },
+      "snowHead": {
+        ".read": "($scope === 'v1' || $scope === 'trial')",
+        ".write": "($scope === 'v1' || $scope === 'trial') && auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && newData.hasChildren(['q','id']) && newData.child('id').isString() && newData.child('id').val().matches(/^[a-f0-9]{32}$/) && ((!data.exists() && newData.child('q').val() === 1) || newData.child('q').val() === data.child('q').val() + 1) && newData.parent().child('snowmen').child(newData.child('id').val()).child('q').val() === newData.child('q').val() && newData.parent().child('snowmen').child(newData.child('id').val()).child('t').val() === now",
+        "id": {},
+        "q": {},
+        "$other": {
+          ".validate": false
+        }
+      },
+      "snowStamp": {
+        "$uid": {
+          ".write": "($scope === 'v1' || $scope === 'trial') && auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && auth.uid === $uid && newData.val() === now && (!data.exists() || data.val() + 5000 <= now)"
+        }
+      },
+      "snowmen": {
+        ".read": "($scope === 'v1' || $scope === 'trial') && query.orderByChild === 'q' && query.limitToLast != null && query.limitToLast <= 25",
+        ".indexOn": [
+          "q"
+        ],
+        "$id": {
+          ".read": "($scope === 'v1' || $scope === 'trial')",
+          ".write": "($scope === 'v1' || $scope === 'trial') && auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && !data.exists() && $id.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['t','n','s','q']) && newData.child('t').val() === now && newData.parent().parent().child('snowStamp').child(auth.uid).val() === now && newData.parent().parent().child('snowHead').child('id').val() === $id && newData.parent().parent().child('snowHead').child('q').val() === newData.child('q').val()",
+          "t": {},
+          "q": {
+            ".validate": "newData.isNumber()"
+          },
+          "n": {
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() < 10000000"
+          },
+          "s": {
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() < 720"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
       }
     }
   }
