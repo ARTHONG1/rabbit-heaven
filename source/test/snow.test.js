@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { page, encode, decode, inPlaza, HOURS, loadSnow, queueSnow, waiting, sendSnow } from '../src/snow-store.js';
+import { page, encode, decode, inPlaza, PLAZA_MS, plazaDisplay, loadSnow, queueSnow, waiting, sendSnow } from '../src/snow-store.js';
 globalThis.matchMedia=()=>({matches:false}); const { drawFigures }=await import('../src/snow-figures.js');
 
 test('720 distinct decorations survive storage and use a bounded pool',()=>{
@@ -19,14 +19,42 @@ test('720 distinct decorations survive storage and use a bounded pool',()=>{
   drawFigures(R,[]);assert(batch.every(d=>!d.count));
   assert.throws(()=>decode(720));assert.throws(()=>encode([3,5,3,2,2]));
 });
-test('3 hours is an exclusive plaza boundary, not an archive deadline',()=>{
+test('10 minutes is an exclusive plaza boundary, not an archive deadline',()=>{
   const t=Date.UTC(2026,11,26),data={first:{n:5,t,q:1,s:1},second:{n:5,t:t+1,q:2,s:1}};
   const rows=page(data).items;
-  assert.equal(HOURS,10800000);
-  assert.equal(rows.filter(a=>inPlaza(a,t+HOURS-1)).length,2);
-  assert.deepEqual(rows.filter(a=>inPlaza(a,t+HOURS)).map(o=>o.id),['second']);
-  assert.equal(rows.filter(a=>inPlaza(a,t+HOURS+1)).length,0);
+  assert.equal(PLAZA_MS,600000);
+  assert.equal(rows.filter(a=>inPlaza(a,t+PLAZA_MS-1)).length,2);
+  assert.deepEqual(rows.filter(a=>inPlaza(a,t+PLAZA_MS)).map(o=>o.id),['second']);
+  assert.equal(rows.filter(a=>inPlaza(a,t+PLAZA_MS+1)).length,0);
   assert.deepEqual(page(data).items,rows);
+});
+test('one active work per rabbit across pages, timestamp ties, rotations and retries',()=>{
+  const t=1e9, plaza=plazaDisplay();
+  const data=Array.from({length:53},(_,i)=>['id'+i,{n:i%26+1,q:i+1,t,s:i}]);
+  const read=end=>page(Object.fromEntries(data.slice(0,end).slice(-25)));
+  plaza.receive(read(53),t);
+  assert.equal(plaza.cursor,29);
+  plaza.receive(read(29),t);assert.equal(plaza.cursor,5);
+  plaza.restart();plaza.receive(read(53),t);assert.equal(plaza.cursor,29);
+  plaza.receive(read(29),t);plaza.receive(read(5),t);
+  const all=[...plaza.visible(t),...plaza.visible(t,true)];
+  assert.equal(plaza.cursor,null);assert.equal(new Set(all.map(a=>a.n)).size,26);
+  assert.deepEqual(all.map(a=>a.q),Array.from({length:26},(_,i)=>53-i));
+  const newest={id:'new',q:54,n:1,t:t+300000,style:decode(710)};
+  plaza.publish(newest,newest.t);plaza.receive(read(53),newest.t);
+  assert.equal(plaza.visible(newest.t)[0],newest);assert.equal(plaza.cursor,null);
+  assert.deepEqual(plaza.visible(t+600000),[newest]);
+  assert.deepEqual(plaza.visible(t+900000),[]);
+  assert.equal(read(53).items[0].q,53);
+});
+test('duplicate-only pages and offline reads do not lose distinct older rabbits',()=>{
+  const p=plazaDisplay(), t=1e9;
+  const batch=Array.from({length:25},(_,i)=>['id'+i,{n:9,q:i+2,t,s:i}]);
+  const r=page(Object.fromEntries(batch));
+  p.receive({...r,offline:true},t);p.receive(r,t);assert.equal(p.cursor,2);
+  p.receive(page({a:{n:9,q:2,t,s:0},b:{n:7,q:1,t:t-20,s:1}}),t);
+  assert.deepEqual(p.visible(t).map(a=>a.q),[26,1]);
+  assert.deepEqual(p.visible(t+PLAZA_MS-10).map(a=>a.q),[26]);
 });
 test('same timestamp, newest insertion between pages: all older works exactly once',()=>{
   const list=Array.from({length:73},(_,i)=>['x'+i,{n:1,t:123,q:i+1,s:i}]);

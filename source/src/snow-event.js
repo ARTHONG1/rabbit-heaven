@@ -7,7 +7,7 @@ import { drawFigures } from './snow-figures.js';
 import { openPhoto } from './snow-photo.js';
 import { openMeadow } from './snow-meadow.js';
 import { openWorkshop,openWish } from './snow-workshop.js';
-import { loadSnow,queueSnow,sendSnow,waiting,lastSnow,inPlaza,snowNow,HOURS } from './snow-store.js';
+import { loadSnow,queueSnow,sendSnow,waiting,lastSnow,inPlaza,snowNow,PLAZA_MS,plazaDisplay } from './snow-store.js';
 
 const controls=`<style>
 #snow-tools{left:var(--edge);top:calc(var(--edge) + 5.2em);text-align:left;pointer-events:none}
@@ -47,7 +47,8 @@ export function snowEvent(W,available) {
   const state={modal:'',update,labels};
   let renderMode=0,cleanup,rolling,mine=lastSnow(),wish,finish,gateLock=false,clock=0,nearest,showGate=false;
   let direct=new URLSearchParams(location.search).has('snowman');
-  let page=[],cursor=null,refresh=0,sync=0,reading=false,sending=false,version=0;
+  const plaza=plazaDisplay();
+  let page=[],rotate=0,refresh=0,sync=0,reading=false,sending=false;
   const trail=[],models=[];
   const can=()=>available()&&!CAM.free&&!P.choosing&&!state.modal;
   function expand(open) {
@@ -93,31 +94,33 @@ export function snowEvent(W,available) {
     sendSnow().then(item=>{
       if(!item)return;
       if(mine?.id===item.id) mine=item;
-      page=[item,...page.filter(o=>o.id!==item.id)].slice(0,24);
-      version++;cursor=null;refresh=0;sync=clock+5.2;
-      if(can())notify('눈사람 광장에 보관했어요! 천국도에도 3시간 전시돼요.');
+      const now=snowNow();
+      plaza.publish(item,now);page=plaza.visible(now);rotate=clock+20;
+      refresh=0;sync=clock+5.2;
+      if(can())notify(inPlaza(item,now)?'설원에 보관했어요! 천국도에는 최신 1개만 10분간 전시돼요.':'눈사람 광장에 보관했어요!');
     }).catch(()=>{
       sync=clock+18;
       if(can())notify('등록 대기 중이에요. 연결되면 자동으로 다시 시도해요.');
     }).finally(()=>{sending=false;expand(!actions.hidden);});
   }
   function exhibit() {
-    if(reading||clock<refresh||document.hidden)return;
-    reading=true; const at=version;
-    loadSnow(cursor).then(r=>{
-      if(at!==version)return;
+    if(document.hidden)return;
+    if(clock>=rotate){page=plaza.visible(snowNow(),true);rotate=clock+20;}
+    if(reading||clock<refresh)return;
+    reading=true;
+    loadSnow(plaza.cursor).then(r=>{
       const now=snowNow();
-      const older=cursor!==null;
-      page=r.items.filter(o=>inPlaza(o,now));
-      cursor=page.length===r.items.length?r.next:null;
-      refresh=clock+(cursor!==null||older?20:45);
-    }).catch(()=>{refresh=clock+45;}).finally(()=>{reading=false;});
+      plaza.receive(r,now);page=plaza.visible(now);
+      refresh=clock+(plaza.cursor!==null?1:20);
+    }).catch(()=>{plaza.restart();refresh=clock+20;}).finally(()=>{reading=false;});
   }
   function complete(style) {
     close();
     const x=P.x+Math.sin(P.ry-.52)*2.6,z=P.z+Math.cos(P.ry-.52)*2.6;
     finish={x,z,y:W.groundY(x,z),time:clock,style,yaw:P.ry+Math.PI,wave:true};
+    const preview=finish;
     const save=n=>{
+      preview.n=n;
       mine=queueSnow(n,style); expand(true); publish();
       notify(n+'번 토끼의 눈사람 완성! '+(navigator.onLine?'광장에 등록 중…':'오프라인 · 등록 대기 중'));
     };
@@ -174,7 +177,7 @@ export function snowEvent(W,available) {
         const now=snowNow();
         for(let i=0;i<page.length;i++) {
           const row=page[i],spot=spots[i];
-          if(!inPlaza(row,now)||finish&&row.id===mine?.id) continue;
+          if(!inPlaza(row,now)||finish&&row.n===finish.n) continue;
           const d=Math.hypot(spot.x-P.x,spot.z-P.z);
           const range=Math.hypot(spot.x-CAM.x,spot.z-CAM.z);
           if(range>(R.plain?19:R.quality<.7?27:40))continue;
@@ -191,7 +194,9 @@ export function snowEvent(W,available) {
     if(showGate)label(sign,m,9,6.95,15);else sign.hidden=true;
     if(!nearest||!can()){owner.hidden=true;return;}
     const {x,y,z,row}=nearest;
-    const text=row.n+'번 토끼 · '+Math.ceil((row.t+HOURS-snowNow())/60000)+'분 남음';
+    const remaining=row.t+PLAZA_MS-snowNow();
+    if(remaining<=0){owner.hidden=true;return;}
+    const text=row.n+'번 토끼 · '+(remaining<60000?Math.ceil(remaining/1000)+'초':Math.min(10,Math.ceil(remaining/60000))+'분')+' 남음';
     if(owner.textContent!==text)owner.textContent=text;
     label(owner,m,x,y+2.84,z);
   }

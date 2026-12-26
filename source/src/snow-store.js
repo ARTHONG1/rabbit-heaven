@@ -1,7 +1,43 @@
 import { databaseURL, snowSession } from './ranking.js';
 
-export const HOURS = 3 * 3600000;
-export const inPlaza = (item, now) => item.t + HOURS > now;
+export const PLAZA_MS = 10 * 60000;
+export const inPlaza = (item, now) => item.t + PLAZA_MS > now;
+
+// The permanent archive is append-only. Its short-lived plaza view is keyed by
+// rabbit number, not by work ID. Server sequence wins even on timestamp ties.
+export function plazaDisplay() {
+  const latest=new Map();
+  let cursor=null, head=0, until=0, rows=[], start=0;
+  function merge(items,now) {
+    for(const [n,row] of latest) if(!inPlaza(row,now)) latest.delete(n);
+    for(const row of items) {
+      if(inPlaza(row,now) && row.q>(latest.get(row.n)?.q??0)) latest.set(row.n,row);
+    }
+    rows=Array.from(latest.values()).sort((a,b)=>b.q-a.q);
+    if(start>=rows.length)start=0;
+  }
+  return {
+    get cursor(){return cursor;},
+    receive({items,next,offline},now) {
+      merge(items,now);
+      // Read backwards only through the unvisited part of the live window.
+      // Never infer the end from the deduplicated length, or skip on offline reads.
+      if(offline)return;
+      if(cursor===null && items.length) {
+        until=head;
+        head=items[0].q;
+      }
+      cursor=next>until && items.length && inPlaza(items.at(-1),now)?next:null;
+    },
+    restart(){if(cursor!==null)head=until;cursor=null;},
+    publish(item,now){merge([item],now);start=0;},
+    visible(now,advance=false) {
+      if(rows.some(row=>!inPlaza(row,now)))merge([],now);
+      if(advance) start=start+24<rows.length?start+24:0;
+      return rows.slice(start,start+24);
+    }
+  };
+}
 const sizes = [4,5,4,3,3];
 export function encode(style) {
   if (style?.length !== sizes.length || !sizes.every((m,i)=>Number.isInteger(style[i]) && style[i]>=0 && style[i]<m)) throw RangeError('눈사람 꾸미기');

@@ -3,11 +3,19 @@
 import { faces, simplify } from './plain-view.js';
 import { smooth, rng } from './math.js';
 
-const NEAR = .08, FAR = 58, sun = [-.42,.64,-.65];
+const NEAR = .08, FAR = 58, sun = [-.778,.592,.211];
 const floats = new Float32Array(1), bits = new Int32Array(floats.buffer);
 const rgb = (r,g,b) => 0xff000000 | (b << 16) | (g << 8) | r;
-const tone = x => x > 0 ? min(255, sqrt(x / (.81 + .24*x)) * 255) : 0;
 const { min, max, abs, floor, ceil, sqrt, sin, cos, hypot } = Math;
+const sunXZ = hypot(sun[0],sun[2]), castX = -sun[0]/sunXZ, castZ = -sun[2]/sunXZ;
+const haze = rgb(229,239,248);
+// 밝은 눈에서도 명암이 남도록 하이라이트만 완만하게 압축한다.
+const tones = new Float32Array(4096);
+for (let i=0; i<tones.length; i++) {
+  const x = i/1024;
+  tones[i] = x < .8 ? 255*sqrt(x/(.81+.28*x)) : 224.3 + 30.7*(x-.8)/(x-.52);
+}
+const tone = x => tones[min(4095,max(0,x*1024)) | 0];
 const COATS = [[.8,.69,.55],[.94,.92,.89],[.36,.35,.345],[.44,.206,.092],[.084,.063,.055],[.74,.404,.153],[.74,.504,.425],[.31,.319,.39]];
 // 토끼의 털색·목도리색 (rabbit.js의 rabbitPaintGL과 같은 식)
 function painted(m, look) {
@@ -164,48 +172,56 @@ export function createCPUMeadow(canvas) {
       const nx = nrm[i]*ix, ny = nrm[i+1]*iy, nz = nrm[i+2]*izScale;
       const inv = 1 / (sqrt(nx*nx + ny*ny + nz*nz) || 1);
       const up = (A[3]*nx + A[4]*ny + A[5]*nz) * inv;
-      const light = max(0, (lx*nx + ly*ny + lz*nz) * inv);
+      const ndl = (lx*nx + ly*ny + lz*nz) * inv;
+      // 눈·솔잎의 명암 경계는 산란광으로 풀고, 아래쪽은 설면 반사광으로 채운다.
+      const snow = t === 38 || t === 40;
+      const light = (snow || t === 43) && ndl < .25 ? max(0,ndl+.25)**2 : max(0,ndl);
       const halo = t === 10 || t === 17 ? 0 : glow * .16;
       const shine = t === 36 ? .16 + .38*light : t === 41 ? .06 : 0;
-      let r = col[i] * (.41 + .18*up + .80*light) + shine + halo;
-      let g = col[i+1] * (.49 + .19*up + .68*light) + shine + .64*halo;
-      let b2 = col[i+2] * (.64 + .21*up + .50*light) + shine + .22*halo;
+      const bounce = snow ? .08 : t === 42 ? .045 : 0;
+      let r = col[i] * (.405 + .135*up + .93*light + bounce) + shine + halo;
+      let g = col[i+1] * (.485 + .155*up + .76*light + .8*bounce) + shine + .64*halo;
+      let b2 = col[i+2] * (.61 + .19*up + .52*light + .55*bounce) + shine + .22*halo;
       if (t === 39) { r = 1.9*col[i]; g = 1.45*col[i+1]; b2 = 1.12*col[i+2]; }
       let dist = w;
       if (w > 8) {
         const dx = (cx[a]+cx[b]+cx[c])/3, dy = (cy[a]+cy[b]+cy[c])/3;
         dist = sqrt(w*w + dx*dx/(fx*fx-1) + dy*dy/(fy*fy-1));
       }
-      const fog = smooth(26, FAR, dist), near = 1 - fog;
-      const color = rgb(tone(r)*near + 230*fog, tone(g)*near + 243*fog, tone(b2)*near + 254*fog);
+      const fog = smooth(13, FAR, dist), near = 1 - fog;
+      const color = rgb(tone(r)*near + 229*fog, tone(g)*near + 239*fog, tone(b2)*near + 248*fog);
       draw(a, b, c, how, color, t === 40 || t === 41 ? 1 : 0);
     }
   }
 
   // 시선 벡터로 산의 방위각과 고도를 얻는다. 카메라가 움직여도 산은 무한 원경에 남는다.
   function sky(x, y, z) {
-    if (y <= 0) return rgb(230,243,254);
+    if (y <= 0) return haze;
     const len = 1 / sqrt(x*x + y*y + z*z), up = y * len;
     if (up < .46) {
-      const a = Math.atan2(x,-z) * (1024/Math.PI) + 1024;
+      // 수평 방향을 마름모 둘레에 펼쳐 픽셀당 atan2 없이 능선을 보간한다.
+      const quadrant = 512*abs(x)/(abs(x)+abs(z));
+      const a = 1024 + (x < 0 ? -1 : 1) * (z > 0 ? 1024-quadrant : quadrant);
       const i = floor(a) & 2047, u = a - floor(a);
       const h = hills[i] + u*(hills[i+1] - hills[i]);
       if (up < h) {
-        const m = smooth(0,.17,up) * (.85 + .15 * smooth(-.025,.025,hills[(i+5)&2047] - hills[(i-5)&2047]));
-        return rgb(230-96*m,243-65*m,254-46*m);
+        const m = smooth(0,.17,up) * (.78 + .22 * smooth(-.025,.025,hills[(i+5)&2047] - hills[(i-5)&2047]));
+        return rgb(229-107*m,239-78*m,248-55*m);
       }
       const p = peaks[i] + u*(peaks[i+1] - peaks[i]);
       if (up < p) {
         const j = (i + floor((p-up)*108)) & 2047;
         const slope = peaks[(j+5)&2047] - peaks[(j-5)&2047];
-        const snow = smooth(.14,.21, up + .23 * (up - p) + slope*.4);
-        const light = smooth(-.015,.035,slope) * snow;
-        return rgb(139+46*snow+69*light, 173+37*snow+44*light, 212+29*snow+12*light);
+        const crag = peaks[(j+1)&2047] - peaks[(j-1)&2047];
+        const snow = smooth(.125,.225, up - .21*(p-up) - .64*abs(slope) + crag);
+        const light = smooth(-.022,.028,(slope+.65*crag)*(sun[0]*z-sun[2]*x)*len);
+        const mist = 1-smooth(.025,.19,up);
+        return rgb(138+44*snow+62*light+24*mist,167+38*snow+40*light+18*mist,203+29*snow+16*light+10*mist);
       }
     }
-    const k = smooth(.02,.93,up), dot = (-.42*x+.64*y-.65*z)*len;
-    const glow = .52*smooth(.92,1,dot) + .5*smooth(.998,.9995,dot);
-    return rgb(min(255,233-155*k+151*glow),min(255,246-89*k+83*glow),min(255,255-27*k+14*glow));
+    const k = smooth(.02,.93,up), dot = (sun[0]*x+sun[1]*y+sun[2]*z)*len;
+    const glow = .36*smooth(.82,1,dot) + .36*smooth(.974,1,dot) + .28*smooth(.999,1,dot);
+    return rgb(229-142*k+(26+142*k)*glow,239-87*k+(15+87*k)*glow,248-36*k+(2+36*k)*glow);
   }
 
   // 화면 좌표와 역깊이로 눈 표면을 복원한다. 그림자는 경사면을 따라가고 사물 뒤로 가려진다.
@@ -229,28 +245,47 @@ export function createCPUMeadow(canvas) {
           if (d > 15) continue;
           const a = floor((ox + xw*d)*21), b = floor((oz + zw*d)*21);
           const hash = Math.imul(a, 374761393) ^ Math.imul(b, 668265263);
-          const speck = (Math.imul(hash ^ (hash >>> 13), 1274126177) >>> 29) * (1 - d/15) | 0;
-          const c = C[i];
-          C[i] = rgb(max(0,(c&255)-speck),max(0,((c>>>8)&255)-speck),max(0,((c>>>16)&255)-speck));
+          const grain = Math.imul(hash ^ (hash >>> 13), 1274126177) >>> 24;
+          const speck = (grain === 255 ? 7 : (grain-128)*.025) * (1 - d/15) | 0;
+          if (speck) {
+            const c = C[i];
+            C[i] = rgb(min(255,max(0,(c&255)+speck)),min(255,max(0,((c>>>8)&255)+speck)),min(255,max(0,((c>>>16)&255)+speck)));
+          }
         }
       }
     }
   }
   function shadow(vp, x,y,z,r) {
-    const d = vp[3]*x+vp[7]*y+vp[11]*z+vp[15];
-    if (r <= 0 || d+r <= NEAR || d-r >= FAR) return;
-    const cx = vp[0]*x+vp[4]*y+vp[8]*z+vp[12], cy = vp[1]*x+vp[5]*y+vp[9]*z+vp[13];
-    if (abs(cx) > d + r*fx || abs(cy) > d + r*fy) return;
-    const u = (1+cx/max(d,NEAR))*W*.5, v = (1-cy/max(d,NEAR))*H*.5;
-    const size = d <= r ? W+H+abs(u)+abs(v) : (zoom+max(abs(u-W*.5),abs(v-H*.5)))*r/(d-r);
-    const x0 = max(0,floor(u-size)), x1 = min(W,ceil(u+size)), y1 = min(H,ceil(v+size));
-    const power = 1-smooth(26,FAR,d);
-    for (let j=max(0,floor(v-size)); j<y1; j++) for (let i=j*W+x0; i<j*W+x1; i++) {
-      if (!ground[i]) continue;
-      const t = 1-((X[i]-x)**2 + (Y[i]-y)**2 + (ZW[i]-z)**2)/(r*r);
-      if (t <= 0) continue;
-      const q = t*t*power, c = C[i];
-      C[i] = rgb((c&255)*(1-.39*q), ((c>>>8)&255)*(1-.29*q), ((c>>>16)&255)*(1-.16*q));
+    if (!(r > 0)) return;
+    // 높이 정보가 없는 발자국: 반지름으로 높이를 추정해 해 반대쪽으로 늘린다.
+    // 접지 구와 긴 타원체를 함께 감싸는 구로 화면 안의 후보만 검사한다.
+    const offset = min(.88*r,2.1)*sunXZ/sun[1], bound = r+offset;
+    const mx = x+castX*offset, mz = z+castZ*offset;
+    const d = vp[3]*mx+vp[7]*y+vp[11]*mz+vp[15];
+    if (d+bound <= NEAR || d-bound >= FAR) return;
+    const cx = vp[0]*mx+vp[4]*y+vp[8]*mz+vp[12], cy = vp[1]*mx+vp[5]*y+vp[9]*mz+vp[13];
+    if (abs(cx) > d + bound*fx || abs(cy) > d + bound*fy) return;
+    let x0=0, x1=W, y0=0, y1=H;
+    if (d > bound) {
+      // 투영된 구의 접선으로 경계를 잡아 카메라 근처에서도 여백을 줄인다.
+      const den = d*d-bound*bound;
+      const rx = bound*sqrt(cx*cx+(fx*fx-1)*den), ry = bound*sqrt(cy*cy+(fy*fy-1)*den);
+      x0 = max(0,floor((1+(cx*d-rx)/den)*W*.5)); x1 = min(W,ceil((1+(cx*d+rx)/den)*W*.5));
+      y0 = max(0,floor((1-(cy*d+ry)/den)*H*.5)); y1 = min(H,ceil((1-(cy*d-ry)/den)*H*.5));
+    }
+    const power = 1-smooth(13,FAR,d), invR2 = 1/(r*r), invL2 = 1/(offset+.62*r)**2;
+    const farZ = 1/(d+bound), nearZ = 1/max(NEAR,d-bound);
+    for (let j=y0; j<y1; j++) for (let i=j*W+x0; i<j*W+x1; i++) {
+      if (!ground[i] || Z[i] < farZ || Z[i] > nearZ) continue;
+      const dx = X[i]-x, dy = Y[i]-y, dz = ZW[i]-z;
+      const along = dx*castX+dz*castZ, across = dx*castZ-dz*castX;
+      const side = (across*across+dy*dy)*invR2;
+      if (side >= 1) continue;
+      const contact = max(0,1-side-along*along*invR2);
+      const cast = max(0,1-1.45*side-(along-offset)**2*invL2);
+      if (!cast && !contact) continue;
+      const q = power*(.72*contact*contact + .58*cast*cast*(3-2*cast)), c = C[i];
+      C[i] = rgb((c&255)*(1-.34*q), ((c>>>8)&255)*(1-.25*q), ((c>>>16)&255)*(1-.14*q));
     }
   }
 

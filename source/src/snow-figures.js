@@ -1,5 +1,5 @@
 // 조립식 눈사람. +Z가 앞, 발밑이 원점. 앨범도 같은 팔 관절과 표정, 배색을 쓴다.
-import { Mesh, xf, lathe, cyl } from './mesh.js';
+import { Mesh, xf, lathe } from './mesh.js';
 import { tube } from './skeleton.js';
 import { addDynamic } from './draw.js';
 import { GLASS, CLOTH, SNOW } from './winter-tree.js';
@@ -16,7 +16,7 @@ function rgb(hex) {
   return colours.get(hex);
 }
 
-// 위도선마다 정점을 공유한다. 작은 장식은 3~4단, 큰 눈덩이만 10단.
+// 위도선마다 정점을 공유한다. 작은 장식은 3~4단, 큰 눈덩이는 거리별로 세분한다.
 function oval(m, colour, x,y,z, w,h=w,d=w, n=4, mat=SNOW, tilt=0) {
   const c = cos(tilt), s = sin(tilt), col = rgb(colour), row = n*2;
   let prev;
@@ -35,66 +35,197 @@ function oval(m, colour, x,y,z, w,h=w,d=w, n=4, mat=SNOW, tilt=0) {
     prev = start;
   }
 }
-function band(m, colour, profile, mat=CLOTH) {
-  m.merge(lathe(profile,20,rgb(colour),mat),xf(0,0,0));
+// 이음매와 극점이 공유된 메시만. 변형이 끝난 뒤 실제 삼각형 넓이로 법선을 평균한다.
+function smoothMesh(m, first, index) {
+  const v=m.v;
+  for (let k=first;k<v.length;k+=10) v[k+3]=v[k+4]=v[k+5]=0;
+  for (let i=index;i<m.i.length;i+=3) {
+    const a=10*m.i[i], b=10*m.i[i+1], c=10*m.i[i+2];
+    const x=v[b]-v[a], y=v[b+1]-v[a+1], z=v[b+2]-v[a+2];
+    const u=v[c]-v[a], w=v[c+1]-v[a+1], t=v[c+2]-v[a+2];
+    for (let j=i;j<i+3;j++) {
+      const k=10*m.i[j];
+      v[k+3]+=y*t-z*w; v[k+4]+=z*u-x*t; v[k+5]+=x*w-y*u;
+    }
+  }
+  for (let k=first;k<v.length;k+=10) {
+    const len=Math.hypot(v[k+3],v[k+4],v[k+5]) || 1;
+    v[k+3]/=len; v[k+4]/=len; v[k+5]/=len;
+  }
 }
+// 열린 단면을 따라 한 줄씩 잇는다. 정점·법선 계산은 부품을 처음 올릴 때뿐이다.
+function rings(m, profile, n, mat, sample, cap=false) {
+  const first=m.v.length, index=m.i.length;
+  for (let j=0;j<profile.length;j++) {
+    const start=m.count;
+    for (let i=0;i<n;i++) {
+      const [p,col]=sample(profile[j],TAU*i/n);
+      m.vert(p,[0,0,0],col,mat);
+      if (j) {
+        const a=start+i, b=start+(i+1)%n;
+        m.tri(a-n,a,b); m.tri(a-n,b,b-n);
+      }
+    }
+  }
+  if (cap) {
+    const a=m.count-n;
+    for (let i=1;i<n-1;i++) m.tri(a,a+i+1,a+i);
+  }
+  smoothMesh(m,first,index);
+}
+const tint = (hex,f) => rgb(hex).map(c=>c*f);
 function cord(m, colour, points, radii, mat=SNOW, n=6) {
   tube(m,points,radii,n,mat,{colour:rgb(colour)});
 }
 
-function body() {
+// 같은 눈덩이 함수를 장식의 뒷면에도 쓴다. b는 중심에서 잰 높이(-1~1).
+const head = {y:1.61,h:.55,w:.607,d:.564}, belly = {y:.60,h:.69,w:.75,d:.707};
+function centre(o,b) { return o===head ? .009-.022*b : -.012+.026*b; }
+function packed(o,b,x,z) {
+  const u = o===head ? b+2 : b;
+  return 1-(o===head ? .028 : .083)*b + .021*sin(4*x+3*u)*cos(5*z-2*u)
+    + .013*sin(7*z+6*u+2*x)*cos(6*x-3*u) + .006*cos(13*x+9*z)*sin(15*u-6*z);
+}
+function depth(o,x,y) {
+  const b=(y-o.y)/o.h, u=(x-centre(o,b))/o.w;
+  let r=1, z=0;
+  for (let j=0;j<3;j++) {
+    z=sqrt(Math.max(0,1-b*b-(u/r)**2));
+    r=packed(o,b,u/r,z);
+  }
+  return o.d*z*r;
+}
+const buttons = [[.028,.32],[.049,.58],[.036,.84]];
+const falloff = x => Math.exp(-x*x);
+function lump(m,o,n) {
+  const v=m.v, first=v.length, index=m.i.length;
+  oval(m,snow,0,0,0,1,1,1,n,SNOW);
+  for (let k=first;k<v.length;k+=10) {
+    const a=v[k], b=v[k+1], f=v[k+2], r=packed(o,b,a,f);
+    const x=v[k]=centre(o,b)+a*o.w*r, y=v[k+1]=o.y+b*o.h;
+    v[k+2]=f*o.d*r;
+    // 모자, 목도리, 바닥에 눌린 곳은 차가운 색. 앞쪽에만 표정과 단추의 접촉 그림자.
+    let ao;
+    if (o===head) {
+      ao=.31*falloff((y-1.2)/.124)+.23*falloff((y-1.975)/.114);
+      if (f>0) ao+=.26*falloff(x/.116)*falloff((y-1.542)/.09)
+        +.15*falloff((Math.abs(x)-.205)/.09)*falloff((y-1.65)/.077);
+    } else {
+      ao=.38*falloff(y/.20)+.31*falloff((y-1.105)/.126)
+        +.24*falloff(f/.15)*falloff((y-.982)/.09);
+      if (f>0) {
+        ao+=.23*falloff((x+.35-.18*(y-.56))/.134)*falloff((y-.856)/.345);
+        for (const [u,t] of buttons) ao+=.28*falloff((x-u)/.083)*falloff((y-t+.018)/.076);
+      }
+    }
+    const light=.985+.015*sin(15*a+7*b)*cos(17*f-8*b);
+    v[k+6]*=light-ao; v[k+7]*=light-.79*ao; v[k+8]*=light-.51*ao;
+  }
+  smoothMesh(m,first,index);
+}
+// 납작하게 깨진 석탄 조각. 가장자리는 눈에 묻히고 윗면은 조각마다 달라진다.
+function coal(m,o,x,y,w,h,seed) {
+  rings(m,[[1,-.028],[1,.012],[.73,.036],[.32,.042]],8,GLASS,([r,d],a)=>{
+    const size=r*(1+.105*sin(3*a+seed)+.068*cos(5*a-seed));
+    const u=x+w*size*cos(a), t=y-h*size*sin(a+.11*cos(a+seed));
+    const z=depth(o,u,t)+d+.005*size*sin(2*a+seed);
+    return [[u,t,z],tint('#29293b',.85+.39*cos(3*a+seed)+.28*sin(5*a+d*80)+d*6)];
+  },true);
+}
+function body(inspect) {
   const m = new Mesh();
-  oval(m,snow,0,.60,0,.70,.68,.66,10);
-  oval(m,snow,0,1.61,0,.58,.535,.54,10);
-  for (const y of [.32,.58,.84]) {
-    const z = .66*sqrt(1-((y-.60)/.68)**2);
-    oval(m,ink,.045,y,z,.063,.064,.035,4,GLASS);
-    oval(m,gold,.045,y,z+.031,.026,.026,.012,3);
+  lump(m,belly,inspect ? 30 : 10);
+  lump(m,head,inspect ? 30 : 10);
+  // 아랫단을 둘러싸고 바닥 속으로 사라지는 다진 눈더미.
+  rings(m,[[.82,-.025,.78],[.692,.058,.97],[.55,.103,.88],[.34,.085,.62]],inspect ? 52 : 16,SNOW,([r,y,f],a)=>{
+    const lobe=.049*cos(5*a)+.036*sin(3*a+.3)+.019*sin(9*a);
+    return [[(r+lobe)*cos(a),y*(1+.22*sin(4*a)+.16*cos(7*a)),.94*(r+lobe)*sin(a)],tint(snow,f)];
+  });
+  if (inspect) for (let j=0;j<25;j++) {
+    const a=j*2.4, r=.68+.095*sin(j*1.7), w=.026+.034*cos(j*1.1)**2;
+    oval(m,snow,r*cos(a),.016+.014*sin(3*a),.94*r*sin(a),w,w*.78,w*1.26,3);
+  }
+  for (const [x,y] of buttons) {
+    coal(m,belly,x,y,.066,.065,y*12);
+    oval(m,gold,x,y,depth(belly,x,y)+.042,.025,.026,.012,3,GLASS);
   }
   return m;
 }
+
+// 목도리와 모자의 줄무늬도 바탕과 같은 주름을 따라간다.
+function band(m, colour, profile, drape=false) {
+  rings(m,profile,drape ? 18 : 20,CLOTH,([r,y,f=1],a)=>{
+    const fold=.012*sin(3*a+.35)+.007*cos(6*a-.8), radius=r*(1+fold);
+    const sag=drape ? -.043*sin(a)+.022*cos(a)+.008*sin(3*a) : .009*sin(3*a);
+    return [[radius*cos(a),y+sag,radius*sin(a)],tint(colour,f*(.958+3*fold))];
+  });
+}
 function scarf(i) {
   const m = new Mesh(), wool = scarves[i];
-  band(m,wool,[[.38,1.035],[.51,1.055],[.535,1.12],[.50,1.215],[.44,1.25],[.31,1.23]]);
-  band(m,cream,[[.530,1.095],[.539,1.12],[.536,1.132]]);
-  const tail = t => [-.235-.12*t,1.15-.59*t,.469+.135*sin(t*1.8)];
-  const knots = [0,.4,.71,.80,1];
-  cord(m,wool,knots.map(tail),knots.map(()=>.107),CLOTH,10);
-  cord(m,cream,[tail(.71),tail(.80)],[.112,.112],CLOTH,10);
-  oval(m,wool,-.235,1.14,.47,.14,.125,.126,5,CLOTH);
-  oval(m,wool,...tail(1),.109,.05,.11,4,CLOTH);
-  for (let j=-2;j<=2;j++) cord(m,j%2 ? cream : wool,
-    [[-.355+j*.038,.56,.60],[-.38+j*.042,.45+.01*(j%2),.60]],[.022,.016],CLOTH,5);
+  band(m,wool,[[.39,1.051,.51],[.549,1.053,.74],[.573,1.095],[.565,1.136,.8],
+    [.559,1.17,.72],[.56,1.214],[.518,1.258],[.395,1.257,.65],[.325,1.184,.48]],true);
+  band(m,cream,[[.576,1.1,.92],[.571,1.136,1]],true);
+  // 납작한 천 끝은 배를 감싸고 살짝 비틀린다.
+  function tail(t,u,d) {
+    const x=-.232-.127*t+.018*sin(5*t)+u, y=1.15-.59*t-.16*u;
+    return [x,y,Math.max(.493+.39*u,depth(belly,x,y)+.034)+d+.01*sin(19*u+4*t)];
+  }
+  const cloth = (colour,rows) => rings(m,rows,10,CLOTH,([t,r,f],a)=>
+    [tail(t,.112*r*cos(a),-.056*r*sin(a)),tint(colour,f*(.92+.08*cos(4*a)))],colour===wool);
+  cloth(wool,[[0,.77,.68],[.23,.93,.8],[.45,1,1],[.71,1,.92],[.80,1,.88],[.968,1.04,1],[1,.95,.88],[1.02,.19,.64]]);
+  cloth(cream,[[.709,1.067,.92],[.802,1.067,1]]);
+  oval(m,wool,-.235,1.132,.518,.152,.129,.121,5,CLOTH,-.32);
+  cord(m,wool,[[-.326,1.183,.577],[-.287,1.122,.63],[-.22,1.054,.598]],[.022,.023,.016],CLOTH);
+  for (let j=-2;j<=2;j++) {
+    const [x,y,z]=tail(1,j*.041,0);
+    cord(m,j%2 ? cream : wool,[[x,y+.025,z],[x-.009,y-.042,z+.006],[x-.028+.009*sin(j*4),y-.104+.012*cos(j*2),z+.018]],
+      [.021,.018,.009],CLOTH,5);
+  }
   return m;
+}
+function pom(m,col,x,y,z,r) {
+  const first=m.v.length, index=m.i.length, v=m.v;
+  oval(m,col,0,0,0,1,1,1,6,CLOTH);
+  for (let k=first;k<v.length;k+=10) {
+    const tuft=sin(8*v[k]+5*v[k+2])*cos(9*v[k+1]-4*v[k]);
+    const size=r*(1+.108*tuft);
+    v[k]=x+size*v[k]; v[k+1]=y+size*v[k+1]; v[k+2]=z+size*v[k+2];
+    for(let j=6;j<=8;j++) v[k+j]*=.88+.12*tuft;
+  }
+  smoothMesh(m,first,index);
 }
 function hat(i) {
   const m = new Mesh();
   if (i===0) {
     // 꼬리가 옆으로 접힌 산타 모자
-    cord(m,red,[[0,1.96,0],[0,2.10,0],[.05,2.23,0],[.19,2.357,0],[.37,2.37,0],[.575,2.20,.04]],
-      [.485,.447,.36,.21,.133,.035],CLOTH,16);
-    band(m,cream,[[.34,1.91],[.507,1.92],[.54,2],[.495,2.08],[.39,2.09]]);
-    oval(m,cream,.578,2.16,.05,.145,.15,.145,6);
+    tube(m,[[0,1.96,0],[0,2.10,0],[.05,2.23,0],[.19,2.357,0],[.37,2.37,0],[.575,2.20,.04]],
+      [.485,.447,.36,.21,.133,.035],16,CLOTH,{colour:rgb(red),
+        shape:(a,p,t)=>1+.033*cos(5*a+3*t)+.024*sin(3*a-6*t)});
+    band(m,cream,[[.34,1.914,.59],[.503,1.918,.82],[.54,1.955],[.55,2.016],[.506,2.079],[.39,2.09,.68]]);
+    pom(m,cream,.578,2.16,.05,.148);
   } else if (i===1) {
-    band(m,ink,[[.32,1.94],[.63,1.95],[.64,2.006],[.39,2.024],[.414,2.48],[.44,2.505],[.426,2.55],[0,2.55]]);
-    band(m,red,[[.397,2.032],[.405,2.165]]);
+    // 챙의 모서리는 매끈한 털모자와 달리 각을 살린다.
+    m.merge(lathe([[.32,1.94],[.63,1.95],[.64,2.006],[.39,2.024],[.414,2.48],[.44,2.505],[.426,2.55],[0,2.55]],20,rgb(ink),CLOTH),xf(0,0,0));
+    band(m,red,[[.384,2.034,.55],[.408,2.05,.88],[.412,2.15],[.389,2.164,.6]]);
+    band(m,gold,[[.41,2.062],[.412,2.071]]);
     for (const s of sides) oval(m,green,-.24+s*.076,2.164,.353,.052,.095,.04,4,CLOTH,-s*.94);
     oval(m,gold,-.24,2.105,.37,.071,.073,.06,5,GLASS);
   } else if (i===2) {
-    band(m,mint,[[.495,1.945],[.464,2.11],[.37,2.275],[.22,2.375],[0,2.41]]);
-    band(m,blue,[[.34,1.90],[.52,1.92],[.535,1.972],[.513,2.066],[.434,2.084]]);
+    band(m,mint,[[.495,1.945,.58],[.464,2.11,.8],[.37,2.275],[.22,2.375],[.03,2.41,.63]]);
+    band(m,blue,[[.34,1.90,.55],[.52,1.92,.86],[.535,1.972],[.513,2.066],[.434,2.084,.6]]);
     band(m,cream,[[.535,1.99],[.527,2.022]]);
     for (let j=0;j<12;j++) {
       const a = j*TAU/12;
       oval(m,cream,.429*sin(a),2.163,.429*cos(a),.038,.052,.038,3,CLOTH);
     }
-    oval(m,gold,0,2.433,0,.132,.13,.132,6,CLOTH);
+    pom(m,gold,0,2.433,0,.132);
   } else {
     for (const s of sides) {
       oval(m,cream,.235*s,2.245,0,.145,.34,.124,7,SNOW,-s*.28);
       oval(m,blush,.244*s,2.27,.091,.078,.24,.041,6,CLOTH,-s*.28);
     }
-    band(m,rose,[[.37,1.942],[.51,1.97],[.467,2.034],[.32,2.046]]);
+    band(m,cream,[[.521,1.979],[.509,1.994]]);
+    band(m,rose,[[.37,1.942,.58],[.498,1.955],[.517,1.98],[.467,2.034],[.32,2.046,.66]]);
   }
   return m;
 }
@@ -121,25 +252,36 @@ function expression(i, dot, line) {
 }
 function face(i) {
   const m = new Mesh();
-  const depth = (x,y) => .54*sqrt(1-(x/.58)**2-((y-1.61)/.535)**2);
   expression(i,(col,x,y,w,h,lift=0) => {
-    const z = depth(x,y)+lift, start = m.v.length;
-    oval(m,col,x,y,z,w,h,lift ? .013 : col===blush ? .028 : .038,4,SNOW);
-    if (col===blush) { // 양 볼의 바깥쪽은 뒤로 감긴다.
-      const slope = x*(.54/.58)**2/z;
-      for (let k=start;k<m.v.length;k+=10) m.v[k+2]-=slope*(m.v[k]-x);
+    if (col===ink) return coal(m,head,x,y,w,h,x*9+y);
+    const z=depth(head,x,y), start=m.v.length, index=m.i.length;
+    oval(m,col,x,y,z+lift,w,h,lift ? .013 : .026,lift ? 3 : 4,SNOW);
+    // 볼과 눈의 반짝임도 얼굴의 곡률에 맞춘다.
+    for (let k=start;k<m.v.length;k+=10) {
+      m.v[k+2]+=depth(head,m.v[k],m.v[k+1])-z;
     }
-  },(points,r) => cord(m,ink,points.map(([x,y])=>[x,y,depth(x,y)+.004]),points.map(()=>r)));
+    smoothMesh(m,start,index);
+  },(points,r) => {
+    const path=points.map(([x,y])=>[x,y,depth(head,x,y)-.005]);
+    cord(m,ink,path,[r*.78,r,r,r,r*.78]);
+  });
   return m;
 }
 function nose(i) {
-  const m = new Mesh();
+  const m = new Mesh(), z=depth(head,0,1.565);
   if (!i) {
-    m.merge(cyl(.091,.012,.32,10,rgb(orange),SNOW),xf(0,1.566,.51,.36,1,1,1,1.51));
+    // 당근은 살짝 휘고 칼자국마다 밝기와 굵기가 달라진다. 뿌리는 눈 안쪽에 묻는다.
+    rings(m,[[0,.088,.56],[.053,.098,.91],[.089,.092,1],[.098,.084,.66],[.109,.087,.96],
+      [.17,.071,.98],[.183,.062,.75],[.194,.064,.93],[.267,.044,1],[.313,.023,.86],[.35,.002,.96]],
+      9,SNOW,([t,r,f],a)=>{
+        const cut=sin(3*a+9*t), u=r*(1+.048*cut), v=t+.065*r*sin(a+t*27);
+        return [[.32*v+.27*v*v+u*cos(a),1.565+.04*v+.012*sin(16*v)-u*sin(a),z-.055+.92*v-.36*u*cos(a)],
+          tint(orange,f*(.923+.077*cut))];
+      },true);
   } else {
-    if (i===2) oval(m,'#92b7de',0,1.555,.535,.111,.10,.054,5);
-    oval(m,i===1 ? red : '#ffffff',0,1.565,.572,.099,.094,.105,6,i===1 ? GLASS : SNOW);
-    oval(m,'#ffffff',-.028,1.6,.658,.025,.021,.018,3);
+    if (i===2) oval(m,'#92b7de',0,1.555,z,.111,.10,.054,5);
+    oval(m,i===1 ? red : '#ffffff',0,1.565,z+.035,.099,.094,.105,6,i===1 ? GLASS : SNOW);
+    oval(m,'#ffffff',-.028,1.6,z+.121,.025,.021,.018,3);
   }
   return m;
 }
@@ -156,11 +298,28 @@ function heart(m) {
   }
   for (const s of sides) oval(m,cream,.48,.075,s*.05,.027,.035,.018,3);
 }
+function twig(m,points,radii) {
+  const v=m.v, first=v.length;
+  tube(m,points,radii,5,SNOW,{colour:rgb(bark),shape:(a,p,t)=>1+.093*cos(3*a+5*t)});
+  for (let k=first;k<v.length;k+=10) {
+    const grain=.79+.31*sin(3*v[k+4]+v[k]*8)+.185*cos(v[k+5]*4+v[k]*17);
+    for (let j=6;j<=8;j++) v[k+j]*=grain;
+  }
+}
 function arm(i) {
   const m = new Mesh();
-  cord(m,bark,[[0,0,0],[.24,-.02,0],[.40,.012,0],[.624,0,0]],[.047,.036,.032,.017]);
+  const stem=[[0,0,0],[.161,-.006,.013],[.24,-.023,.004],[.326,.001,-.013],[.397,.015,0]];
+  const radii=[.05,.04,.037,.043,.035];
   if (!i) {
-    for (const s of sides) cord(m,bark,[[.33,0,0],[.445,s*.113,0],[.506,s*.16,0]],[.032,.019,.005]);
+    stem.push([.485,.002,.018],[.573,.004,.012],[.627,.022,.014],[.635,.026,.014]);
+    radii.push(.026,.021,.015,.001);
+  }
+  twig(m,stem,radii);
+  twig(m,[[.215,-.016,.01],[.238,-.045,.03],[.245,-.051,.047]],[.024,.019,.003]);
+  if (!i) {
+    twig(m,[[.323,.003,-.014],[.397,.065,-.029],[.423,.119,-.022],[.503,.167,-.04]],[.031,.023,.016,.004]);
+    twig(m,[[.393,.062,-.025],[.449,.07,.022],[.472,.091,.04]],[.015,.009,.002]);
+    twig(m,[[.354,.008,-.012],[.412,-.081,-.021],[.471,-.112,.005],[.509,-.165,.01]],[.026,.019,.014,.003]);
   } else {
     oval(m,cream,.392,0,0,.062,.12,.10,4);
     if (i===1) {
@@ -190,10 +349,10 @@ function ball() {
 // 먼 곳에서는 얼굴의 실밥과 손가락을 그리지 않고 모자와 목도리 색만 남긴다.
 function distant(i) {
   const m=new Mesh();
-  oval(m,snow,0,.6,0,.70,.68,.66,5);
-  oval(m,snow,0,1.61,0,.58,.535,.54,5);
+  oval(m,snow,0,.6,0,belly.w,belly.h,belly.d,5);
+  oval(m,snow,0,1.61,0,head.w,head.h,head.d,5);
   oval(m,scarves[i],0,1.13,0,.55,.14,.55,4,CLOTH);
-  for(const k of sides) oval(m,ink,.21*k,1.68,.50,.062,.062,.04,3);
+  for(const k of sides) oval(m,ink,.21*k,1.68,.515,.062,.062,.04,3);
   oval(m,orange,0,1.54,.6,.085,.08,.18,3);
   return m;
 }
@@ -228,7 +387,7 @@ export function drawFigures(R, items, time=0) {
       put(part(1,style[0]),x,y,z,yaw,scale);
       continue;
     }
-    put(part(0),x,y,z,yaw,scale);
+    put(part(0,items[j].inspect && R.gl ? 1 : 0),x,y,z,yaw,scale);
     for (let k=0;k<4;k++) put(part(k+1,style[k]),x,y,z,yaw,scale);
     const hand = part(5,style[4]);
     for (const s of sides) {

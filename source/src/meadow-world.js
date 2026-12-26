@@ -19,9 +19,9 @@ export function terrain(ix,iz,step){
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
     const x=ix*TILE+i*step,z=iz*TILE+j*step,y=h[at(i,j)];
     const nx=h[at(i-1,j)]-h[at(i+1,j)],nz=h[at(i,j-1)]-h[at(i,j+1)],d=hypot(nx,2*step,nz);
-    const ice=channel(x,z)<4.8||abs(x)<1.35;
+    const ice=channel(x,z)<4.8;
     const b=.93+.058*vnoise(x*.49,z*.49)+.06*vnoise(x*.11,z*.11);
-    const c=ice?[.36*b,.76*b,.97*b]:[.85*b,.94*b,b];
+    const c=ice?[.24*b,.58*b,.81*b]:[.86*b,.94*b,b];
     const k=m.vert([i*step,y,j*step],[nx/d,2*step/d,nz/d],c,ice?41:40);
     if(i&&j){m.tri(k-n-2,k-1,k);m.tri(k-n-2,k,k-n-1);}
   }
@@ -156,7 +156,7 @@ export function meadowWorld(R,low,cpu,look){
       const x=w.x-ox,z=w.z-oz;
       place(prop('dais',d>17),x,0,z,0,1);
       if(d<15)shadows.push([x,0,z,1.55]);
-      models.push({x,y:.18,z,style:w.item.style,yaw:w.yaw,wave:d<6,far:d>(cpu?7:low?13:23),distance:d});
+      models.push({x,y:.18,z,inspect:!cpu&&w===inspect,style:w.item.style,yaw:w.yaw,wave:d<6,far:d>(cpu?7:low?13:23),distance:d});
     }
     for(const {x,z,yaw,style} of sculptures(works)){
       const d=hypot(focus.x-x,focus.z-z);
@@ -187,10 +187,14 @@ export function meadowWorld(R,low,cpu,look){
     for(const [x,z,yaw,at] of prints)if(time-at<6&&hypot(x-focus.x,z-focus.z)<22)
       place(feet,x-ox,ground(x,z)+.008,z-oz,yaw,.105,.014,.17);
     snow.count=0;
+    // Wrap in world space so flakes drift past the lens rather than following it.
+    const wrap=(x,n)=>x-n*Math.floor(x/n+.5);
     for(const [x,y,z,r] of flakes){
-      const u=eye.x+x+sin(time*.65+y)*1.2,v=eye.z+z+cos(time*.4+x);
-      if(front(u,v)<1.7)continue;
-      place(snow,u-ox,eye.y+((y-time*(1+12*r))%15+15)%15-5,v-oz,0,r);
+      const u=eye.x+wrap(x-eye.x+sin(time*.65+y)*1.2+time*.34,32);
+      const v=eye.z+wrap(z-eye.z+cos(time*.4+x),32),depth=front(u,v);
+      if(depth<1.7)continue;
+      const size=r*(inspect?.48:.68)*smooth(1.7,4,depth);
+      place(snow,u-ox,eye.y+2+wrap(y-eye.y-time*(.72+11*r),15),v-oz,0,size,size*1.26,size);
     }
     return {origin:[ox,oz],shadows};
   }

@@ -69,6 +69,24 @@ test('both model detail levels have finite vertices and valid triangles',()=>{
   }
 });
 
+test('close inspection swaps in a detailed snow body and reuses the wardrobe',async()=>{
+  const {drawFigures}=await import('../src/snow-figures.js');
+  const meshes=[];
+  const R={gl:true,addDynamic(m,n){
+    assert.ok(m.v.every(Number.isFinite)&&m.i.every(i=>Number.isInteger(i)&&i>=0&&i<m.count));
+    const batch={arr:new Float32Array(n*8),count:0,triangles:m.i.length/3};
+    meshes.push(batch);return batch;
+  }};
+  const item={style:[3,4,3,2,2],x:0,y:0,z:0};
+  drawFigures(R,[item]);
+  const size=meshes.length;
+  drawFigures(R,[{...item,inspect:true}]);
+  const old=meshes.find(m=>!m.count),detail=meshes[size];
+  assert.ok(old&&detail.triangles>old.triangles&&detail.count===1);
+  drawFigures(R,[item]);
+  assert.equal(old.count,1);assert.equal(detail.count,0);assert.equal(meshes.length,size+1);
+});
+
 test('jump, collision and an unobstructed 11 km path without a world clamp',()=>{
   const p=player(),run={x:0,z:1,run:true};
   walk(p,{...run,jump:true},0,.05,[]);assert.ok(!p.ground&&p.y>0);

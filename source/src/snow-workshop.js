@@ -192,7 +192,7 @@ export function openWorkshop({ finish, close }) {
     <header><h2 id="sk-title">${icon('M12 2V22M3 7L21 17M3 17L21 7M9 4L12 7L15 4M9 20L12 17L15 20M3 11L7 9L6 5M18 19L17 15L21 13M3 13L7 15L6 19M18 5L17 9L21 11')}눈사람 공방</h2>
       <button type="button" class="sk-reset">${icon('M4 5V11H10M4 11A8 8 0 1 1 5 17')}초기화</button>
       <button type="button" class="sk-random">${icon('M3 6H6C12 6 12 18 18 18H21M18 15L21 18L18 21M3 18H6Q8 18 10 15M14 9Q16 6 18 6H21M18 3L21 6L18 9')}랜덤</button></header>
-    <p id="sk-note">토끼 번호와 함께 공개 · 천국도 <b>3시간</b> · <strong>눈사람 광장에 계속 보관</strong></p>
+    <p id="sk-note">천국도에 토끼 번호당 <b>최신 1개 · 10분</b> 공개 · <strong>눈사람 광장에 모두 보관</strong></p>
     <section><canvas role="img" aria-label="내 눈사람 미리보기"></canvas><div class="sk-options">${rows}</div></section>`, () => style.slice());
   const card = preview(dialog.querySelector('canvas'), style);
   function update() {

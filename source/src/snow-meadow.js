@@ -86,11 +86,11 @@ export function openMeadow({load,close,plain=false,lite=false}){
   }
   function inspect(w){
     if(busy||!w)return;
-    input.clear();selected=w;angle=-w.yaw;lift=.12;distance=4.65;
+    input.clear();selected=w;angle=-w.yaw;lift=.095;distance=4.65;projection();
     buttons();field.focus();
   }
   function back(){
-    input.clear();selected=null;buttons();field.focus();
+    input.clear();selected=null;projection();buttons();field.focus();
   }
   async function travel(i,mode='jump'){
     if(disposed||i<0||i>=store.count)return;
@@ -103,7 +103,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
       if(disposed||revision!==rev)return;
       ready=true;busy=false;near=null;page=i;store.focus(i);store.pages.set(i,data);visibleWorks();
       if(mode!=='walk'){
-        Object.assign(p,start(i));yaw=0;pitch=.038;zoom=6.45;selected=null;
+        Object.assign(p,start(i));yaw=0;pitch=.038;zoom=6.45;selected=null;projection();
       }
       if(mode==='first'||mode==='last')inspect(data.works.at(mode==='first'?0:-1));
       message(data.offline?'오프라인 · 최근 전시만 표시 중':'');
@@ -154,12 +154,17 @@ export function openMeadow({load,close,plain=false,lite=false}){
     const w=field.clientWidth||1,h=field.clientHeight||1;
     const ratio=Math.min(cpu?1:Math.min(devicePixelRatio,1.5),Math.sqrt((cpu?152000:low?680000:1900000)/(w*h)))*scale;
     field.width=Math.max(1,Math.round(w*ratio));field.height=Math.max(1,Math.round(h*ratio));
-    perspectiveRZ(proj,w<h?1.24:1.175,w/h,.08);
+    projection(w,h);
+  }
+  function projection(w=field.clientWidth,h=field.clientHeight){
+    // Narrower portrait lens for closeups, keeping space for the info panel.
+    const aspect=w/Math.max(1,h);
+    perspectiveRZ(proj,selected?Math.max(.94,2*Math.atan(.30/aspect)):w<h?1.24:1.175,aspect,.08);
   }
   function camera(){
     const o=selected||p, a=selected?angle:yaw, b=selected?lift:pitch;
     let d=selected?distance:zoom;
-    aim.x=o.x;aim.z=o.z;aim.y=selected?1.34:p.y+1.47;
+    aim.x=o.x;aim.z=o.z;aim.y=selected?1.10:p.y+1.47;
     // Shorten the boom before it crosses a chalet, fir or a neighboring pedestal.
     const dx=-sin(a)*cos(b),dz=cos(a)*cos(b);
     for(const t of world.obstacles(o,works)){
@@ -188,7 +193,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
       [ox,oz]=origin;
       const from=[eye.x-ox,eye.y,eye.z-oz],to=[aim.x-ox,aim.y,aim.z-oz];
       lookAt(view,...from,...to);mul(vp,proj,view);
-      R.render({vp,eye:from,target:to,origin,shadows,time:motion?time:0,low});
+      R.render({vp,eye:from,target:to,origin,shadows,time:motion?time:0,low,portrait:!!selected});
       if(first){first=false;field.dataset.renderer=cpu?'cpu':low?'gl-lite':'gl';}
       if(now-lastHUD>165){
         lastHUD=now;
