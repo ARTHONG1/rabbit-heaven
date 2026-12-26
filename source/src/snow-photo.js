@@ -8,13 +8,14 @@ let active;
 
 // 세로 화면도 가로 엽서의 중앙 크롭을 쓴다. 잘리는 만큼 뒤로 물러나고,
 // 눈사람 어깨와 금색 첫 숫자가 겹치지 않도록 오른쪽에서 약간 비껴 본다.
-function compose(aspect, wide, pair) {
+function compose(aspect, wide, pair, span, size) {
   const k = Math.min(1, aspect * h / w);
   const half = Math.tan(.95 / 2) * k;
-  const angle = wide ? .035 : pair ? .42 : .13;
-  const cx = wide ? .6 : pair ? 2.16 : 1.5;
+  // Keep the camera in the clear central aisle even on a tall phone or at 6.6×.
+  const angle = (wide ? .035 : pair ? .42 : .13)*k/(size*size);
+  const cx = wide ? span*.3 : pair ? Math.min(4,span*.58+1) : 1.5;
   // 전경은 광장 진입로를 따라 높은 곳에서 내려다봐 나무와 집을 피한다.
-  const d = wide ? 28.5 / k - 8 : 7 / k;
+  const d = wide ? Math.max(28.5/k-8,4.6*size/k) : (4.6*size+2.4)/k;
   const lift = wide ? Math.max(2.6, (d-15)*.28) : Math.max(2.05,d*.23);
   const pitch = Math.atan(.69 * half) - Math.atan(lift / d);
   const y = 1.6 + lift;
@@ -99,7 +100,7 @@ const css = `
 @media(max-width:540px),(max-height:470px){.snow-photo button{padding:5px 11px}.snow-photo footer{gap:8px}.snow-photo canvas{margin:8px auto 12px}}
 `;
 
-export function openPhoto({ close, style }) {
+export function openPhoto({ close, style, span=2, size=1 }) {
   const dialog = document.createElement('dialog');
   dialog.className = 'snow-photo'; dialog.setAttribute('aria-label','겨울 엽서');
   dialog.innerHTML = `<style>${css}</style><header><strong>❄ 겨울 엽서</strong><button class="back">닫기 ×</button></header>
@@ -114,7 +115,7 @@ export function openPhoto({ close, style }) {
   let aspect, pending, closed = false;
   function shoot(ratio) {
     aspect = ratio; pending = 2; save.disabled = true; note.textContent = '';
-    compose(aspect, wide.getAttribute('aria-pressed') === 'true', !!style);
+    compose(aspect, wide.getAttribute('aria-pressed') === 'true', !!style, span, size);
   }
   function frame(canvas) {
     if (!canvas.width || !canvas.height) return;

@@ -356,7 +356,58 @@ function distant(i) {
   oval(m,orange,0,1.54,.6,.085,.08,.18,3);
   return m;
 }
-const cache = new WeakMap(), builders = [body,hat,scarf,face,nose,arm,ball,distant];
+// Convex enamel maker's pin, attached to the middle button. One shared mesh
+// for the bezel and one per numeral, not one GPU allocation per creator.
+function pin() {
+  const m=new Mesh();
+  function plate(w,h,z,colour,mat){
+    const path=[],r=h*.69;
+    for(let j=0;j<4;j++)for(let i=0;i<=4;i++){
+      const a=(j+i/4)*PI/2;
+      path.push([(j===0||j===3?w-r:r-w)+r*cos(a),(j<2?h-r:r-h)+r*sin(a)]);
+    }
+    const center=m.vert([0,0,z],[0,0,1],rgb(colour),mat);
+    for(const [x,y] of path)m.vert([x,y,z],[0,0,1],rgb(colour),mat);
+    for(let i=0;i<path.length;i++){
+      const a=i+1,b=(i+1)%path.length+1;
+      m.tri(center,center+a,center+b);
+      const [x,y]=path[i],[u,v]=path[b-1],d=Math.hypot(v-y,u-x),n=[(v-y)/d,(x-u)/d,0];
+      const k=m.count;
+      for(const point of [[x,y,z],[x,y,z-.043],[u,v,z-.043],[u,v,z]])m.vert(point,n,rgb(colour),mat);
+      m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);
+    }
+  }
+  plate(.492,.157,0,'#ba6322',GLASS);
+  plate(.485,.15,.015,'#ffc961',GLASS);
+  plate(.463,.126,.024,'#102744',CLOTH);
+  // Gold rabbit seal and a pair of ears.
+  for(const s of sides)oval(m,cream,-.354+s*.028,.046,.034,.021,.056,.009,4,SNOW,-s*.26);
+  oval(m,'#ffe1a0',-.354,-.029,.034,.062,.052,.013,5,GLASS);
+  return m;
+}
+function digitStrokes(i,draw) {
+  const mask=[63,6,91,79,102,109,125,7,127,111][i];
+  // Seven strokes in clockwise order from the top, then the crossbar.
+  const strokes=[[0,.063],[.034,.032],[.034,-.032],[0,-.063],[-.034,-.032],[-.034,.032],[0,0]];
+  strokes.forEach(([x,y],bit)=>{
+    if(!(mask&(1<<bit)))return;
+    draw(x,y,x ? .011 : .034,x ? .032 : .011);
+  });
+}
+function numeral(i) {
+  const m=new Mesh();
+  digitStrokes(i,(x,y,w,h)=>{
+    const k=m.count;
+    for(const [u,v] of [[-w,-h],[w,-h],[w,h],[-w,h]])m.vert([x+u,y+v,0],[0,0,1],rgb('#fff5ce'),39);
+    m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);
+  });
+  return m;
+}
+function badgeDigits(n,draw){
+  const text=String(n),font=Math.min(1.24,6.6/text.length);
+  for(let k=0;k<text.length;k++)draw(+text[k],.076+(k-(text.length-1)/2)*.104*font,font);
+}
+const cache = new WeakMap(), builders = [body,hat,scarf,face,nose,arm,ball,distant,pin,numeral];
 function lift(s, t, wave) {
   return !wave ? .39 : s>0 ? .94+.34*sin(5.8*t) : .39+.085*sin(2.9*t);
 }
@@ -373,7 +424,7 @@ export function drawFigures(R, items, time=0) {
   if (!items.length) return;
   if (!parts) cache.set(R,parts=[]);
   function part(kind, i=0) {
-    return parts[kind*5+i] ??= addDynamic(R,builders[kind](i),kind===5 ? 64 : 32);
+    return parts[kind*10+i] ??= addDynamic(R,builders[kind](i),kind===9 ? 32*7 : kind===5 ? 64 : 32);
   }
   for (let j=0;j<items.length && j<32;j++) {
     const {x,y,z,yaw=0,scale=1,style,wave,ball:r,roll=0} = items[j];
@@ -381,6 +432,13 @@ export function drawFigures(R, items, time=0) {
       // 로컬 Z를 진행 방향의 가로축으로 돌려 pitch의 각도 제한 없이 굴린다.
       if (r>0) put(part(6),x,y+r,z,yaw+PI/2,r,Math.atan2(sin(roll),cos(roll)));
       continue;
+    }
+    const n=items[j].n;
+    if(Number.isInteger(n)&&n>0&&n<1e7) {
+      const c=cos(yaw),s=sin(yaw);
+      const stamp=(batch,u,v,k)=>put(batch,x+(u*c+v*s)*scale,y+.58*scale,z+(v*c-u*s)*scale,yaw,scale*k);
+      stamp(part(8),0,.763,1);
+      badgeDigits(n,(i,u,font)=>stamp(part(9,i),u,.796,font));
     }
     if(items[j].far) {
       put(part(7,style[1]),x,y,z,yaw,scale);
@@ -398,7 +456,7 @@ export function drawFigures(R, items, time=0) {
 }
 
 // 앨범용 벡터 그림. 작은 카드에서도 눈과 코가 묻히지 않도록 테두리를 더한다.
-export function drawSnowCard(ctx, style, x, y, height, time=0) {
+export function drawSnowCard(ctx, style, x, y, height, time=0, n) {
   const [cap,sc,eyes,snout,hands] = style, wool = scarves[sc];
   const scale = height/[2.56,2.55,2.563,2.58][cap];
   ctx.save(); ctx.translate(x,y); ctx.scale(scale,-scale);
@@ -500,6 +558,17 @@ export function drawSnowCard(ctx, style, x, y, height, time=0) {
       dot(blush,.244*s,2.27,.078,.24,null,-s*.28);
     }
     line(rose,.079,[-.44,1.972],[-.227,2.006],[.227,2.006],[.44,1.972]);
+  }
+  if(n){
+    ctx.translate(0,.58);
+    line('#ffc961',.30,[-.34,0],[.34,0]);
+    line('#102744',.246,[-.34,0],[.34,0]);
+    for(const s of sides)dot(cream,-.354+s*.028,.046,.021,.056,null,-s*.26);
+    dot('#ffe1a0',-.354,-.029,.062,.052);
+    ctx.fillStyle='#fff5ce';
+    badgeDigits(n,(i,u,font)=>digitStrokes(i,(x,y,w,h)=>{
+      ctx.fillRect(u+(x-w)*font,(y-h)*font,2*w*font,2*h*font);
+    }));
   }
   ctx.restore();
 }

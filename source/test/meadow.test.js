@@ -148,3 +148,28 @@ test('software renderer draws real geometry and changes viewpoint without WebGL'
   assert.ok(new Set(new Uint32Array(a.buffer)).size>100);
   assert.ok(a.reduce((n,x,i)=>n+(x!==b[i]),0)>5000);R.dispose();
 });
+
+test('giants extend the snowfield without shifting earlier or evicted districts',async()=>{
+  const head=122;
+  const store=archive(async cursor=>{
+    const rows={};
+    for(let q=cursor??head;q>0&&q>(cursor??head)-25;q--){
+      const code=q<=26?'00000000':q%3?'5a0b1e2a':'5a0b1e00';
+      rows[code+q.toString(16).padStart(24,'0')]={q,n:q,t:100,s:12};
+    }
+    return page(rows);
+  });
+  const all=[];
+  for(let i=0;i<store.count;i++){
+    store.focus(i);const {works}=await store.get(i);
+    assert.equal(store.at(8-SPAN*store.block(i)),i);
+    for(const w of works){
+      assert.equal(store.at(w.z),i);assert(Math.abs(w.x)>1.24*w.scale);
+      for(const b of all)assert(Math.hypot(b.x-w.x,b.z-w.z)>=1.24*(b.scale+w.scale));
+      all.push(w);
+    }
+  }
+  assert.equal(all.length,head);assert.equal(all[0].scale,6.6);assert.equal(all.at(-1).scale,1);
+  assert(store.block(1)>1);assert(!store.pages.has(1));
+  store.focus(1);assert.deepEqual((await store.get(1)).works,all.slice(24,48));
+});

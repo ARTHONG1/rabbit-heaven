@@ -52,8 +52,8 @@ export function drawGate(R,time,active,near,wish,trail,finish) {
   }
   for(const t of trail) if(time-t.time<5) put(p.track,t.x,t.y+.012,t.z,0,t.r*Math.min(1,5-time+t.time),.016);
   if(finish && time-finish.time<1.5) {
-    const u=(time-finish.time)/1.5;
-    for(let i=0;i<17;i++) put(p.spark,finish.x+Math.sin(i*2.4)*u*2,finish.y+.3+(2+i%3)*Math.sin(u*Math.PI),finish.z+Math.cos(i*2.4)*u*2,0,.085*(1-u));
+    const u=(time-finish.time)/1.5,s=finish.scale;
+    for(let i=0;i<17;i++) put(p.spark,finish.x+Math.sin(i*2.4)*u*2*s,finish.y+s*(.3+(2+i%3)*Math.sin(u*Math.PI)),finish.z+Math.cos(i*2.4)*u*2*s,0,.085*s*(1-u));
   }
   if(!wish) return;
   const age=time-wish.time;

@@ -123,18 +123,23 @@ export function meadowWorld(R,low,cpu,look){
     scenery.length=0;
     for(const zone of zones.values())for(const o of zone.items)if(hypot(o.x-ox,o.z-oz)<radius+26)scenery.push(o);
   }
+  // A giant replaces intersecting scenery, both for drawing and collision.
+  function displaced(o,works){
+    if(abs(o.x)>23||!o.r)return false;
+    return works.some(w=>w.scale>1.55&&abs(w.z-o.z)<14&&hypot(w.x-o.x,w.z-o.z)<o.r+1.25*w.scale);
+  }
   function obstacles(p,works){
     stream(p);blocks.length=0;
     for(const o of scenery){
       if(abs(o.x-p.x)>20||abs(o.z-p.z)>20)continue;
-      if(o.r)blocks.push(o);
+      if(o.r&&!displaced(o,works))blocks.push(o);
       if(o.name==='palace'||o.name==='arch')for(const s of [-1,1]){
         if(o.name==='palace')for(const t of [5.6,10])blocks.push({x:o.x+s*t,z:o.z,r:3.2});
         else blocks.push({x:o.x+s*5,z:o.z,r:.51});
       }
     }
-    for(const o of sculptures(works))if(hypot(p.x-o.x,p.z-o.z)<15)blocks.push(o);
-    for(const w of works)if(hypot(p.x-w.x,p.z-w.z)<15)blocks.push({x:w.x,z:w.z,r:1.07});
+    for(const o of sculptures(works))if(hypot(p.x-o.x,p.z-o.z)<15&&!displaced(o,works))blocks.push(o);
+    for(const w of works)if(hypot(p.x-w.x,p.z-w.z)<15)blocks.push({x:w.x,z:w.z,r:Math.max(1.07,.84*w.scale)});
     return blocks;
   }
   const shadows=[],models=[];
@@ -149,16 +154,25 @@ export function meadowWorld(R,low,cpu,look){
     for(const d of batches.values())d.count=0;
     shadows.length=0;models.length=0;
     const focus=inspect||p;
+    // Clear the sight line instead of forcing the portrait camera into a giant.
+    function occludes(o,r){
+      if(!inspect||o===inspect)return false;
+      const t=clamp(((o.x-eye.x)*a+(o.z-eye.z)*b)*inv*inv,0,1);
+      return hypot(o.x-eye.x-a*t,o.z-eye.z-b*t)<r+inspect.scale*.84;
+    }
     if(!inspect)shadows.push([p.x-ox,ground(p.x,p.z),p.z-oz,.74]);
     for(const w of works){
       const d=hypot(w.x-focus.x,w.z-focus.z);
-      if(d>(cpu?26:low?34:48)||front(w.x,w.z)<-2)continue;
+      if(d>(cpu?26:low?34:48)||front(w.x,w.z)<-2||occludes(w,w.scale))continue;
       const x=w.x-ox,z=w.z-oz;
-      place(prop('dais',d>17),x,0,z,0,1);
-      if(d<15)shadows.push([x,0,z,1.55]);
-      models.push({x,y:.18,z,inspect:!cpu&&w===inspect,style:w.item.style,yaw:w.yaw,wave:d<6,far:d>(cpu?7:low?13:23),distance:d});
+      const pad=Math.max(1,.82*w.scale);
+      place(prop('dais',d>17),x,0,z,0,pad,1,pad);
+      if(d<15)shadows.push([x,0,z,1.55*pad]);
+      models.push({x,y:.18,z,scale:w.scale,n:w.item.n,inspect:!cpu&&w===inspect,style:w.item.style,yaw:w.yaw,wave:d<6*w.scale,far:d/w.scale>(cpu?7:low?13:23),distance:d});
     }
-    for(const {x,z,yaw,style} of sculptures(works)){
+    for(const mascot of sculptures(works)){
+      if(displaced(mascot,works)||occludes(mascot,1))continue;
+      const {x,z,yaw,style}=mascot;
       const d=hypot(focus.x-x,focus.z-z);
       if(d<30&&front(x,z)>0){
         models.push({x:x-ox,y:0,z:z-oz,yaw,wave:d<10,style,far:d>16,distance:d});
@@ -169,7 +183,8 @@ export function meadowWorld(R,low,cpu,look){
     drawFigures(R,models,time);
     for(const o of scenery){
       const d=hypot(o.x-eye.x,o.z-eye.z),wide=o.name==='palace';
-      if(d>radius||front(o.x,o.z)<(wide?-16:-8))continue;
+      if(d>radius||front(o.x,o.z)<(wide?-16:-8)||displaced(o,works))continue;
+      if(occludes(o,wide?13:o.name==='arch'?6:o.r||1))continue;
       const x=o.x-ox,z=o.z-oz;
       if(o.name==='gondola')place(prop(o.name,d>55),x+sin(time*.17)*2.5,o.y+.8*cos(time*.51+o.x),z,time*.11,o.s);
       else place(prop(o.name,!wide&&d>(o.name==='fir'?27:44)),x,o.y,z,o.yaw,o.s);

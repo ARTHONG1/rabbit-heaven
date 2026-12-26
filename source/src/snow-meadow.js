@@ -5,7 +5,7 @@ import {createGLMeadow} from './meadow-gl.js';
 import {createCPUMeadow} from './meadow-cpu.js';
 import {meadowControls} from './meadow-controls.js';
 import {meadowWorld,ground,walk} from './meadow-world.js';
-import {archive,district,SPAN} from './meadow-archive.js';
+import {archive,SPAN} from './meadow-archive.js';
 
 const date=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'long'});
 const {sin,cos,hypot,abs}=Math;
@@ -69,7 +69,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
     if(!selected)return;
     $('section small').textContent=`${page+1}구역 · ${selected.i+1} / ${data.works.length}　드래그로 둘러보기`;
     $('section strong').textContent=`${selected.item.n}번 토끼`;
-    $('section span').textContent=date.format(selected.item.t);
+    $('section span').textContent=date.format(selected.item.t)+' · '+selected.scale+'배';
     $('.before').disabled=busy||!page&&!selected.i;
     $('.after').disabled=busy||last&&selected.i===data.works.length-1;
   }
@@ -81,7 +81,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
   }
   function nearby(){
     let next=null,best=36;
-    for(const w of store.pages.get(page)?.works||[]){const d=hypot(p.x-w.x,p.z-w.z);if(d<best){next=w;best=d;}}
+    for(const w of store.pages.get(page)?.works||[]){const d=hypot(p.x-w.x,p.z-w.z)-.8*w.scale;if(d<best){next=w;best=d;}}
     if(near!==next){near=next;buttons();}
   }
   function inspect(w){
@@ -111,7 +111,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
       if(disposed||revision!==rev)return;
       ready=true;busy=false;near=null;page=i;store.focus(i);store.pages.set(i,data);visibleWorks();
       if(mode!=='walk'){
-        Object.assign(p,start(i));yaw=0;pitch=.038;zoom=6.45;selected=null;projection();
+        Object.assign(p,start(store.block(i)));yaw=0;pitch=.038;zoom=6.45;selected=null;projection();
       }
       if(mode==='first'||mode==='last')inspect(data.works.at(mode==='first'?0:-1));
       if(mode==='pick')inspect(data.works[pickIndex]);
@@ -142,11 +142,11 @@ export function openMeadow({load,close,plain=false,lite=false}){
     const w=field.clientWidth,h=field.clientHeight;
     let best=Infinity,chosen;
     for(const a of works){
-      const b=a.x-ox,c=a.z-oz,r=vp[3]*b+vp[7]*1.45+vp[11]*c+vp[15];
+      const b=a.x-ox,c=a.z-oz,mid=.18+1.27*a.scale,r=vp[3]*b+vp[7]*mid+vp[11]*c+vp[15];
       if(r<.4||r>42)continue;
-      const u=(1+(vp[0]*b+vp[4]*1.45+vp[8]*c+vp[12])/r)*w*.5;
-      const v=(1-(vp[1]*b+vp[5]*1.45+vp[9]*c+vp[13])/r)*h*.5;
-      const s=Math.max(15,h*proj[5]*.5/r),dist=hypot((u-x)/s,(v-y)/(s*1.52));
+      const u=(1+(vp[0]*b+vp[4]*mid+vp[8]*c+vp[12])/r)*w*.5;
+      const v=(1-(vp[1]*b+vp[5]*mid+vp[9]*c+vp[13])/r)*h*.5;
+      const s=Math.max(15,h*proj[5]*.5*a.scale/r),dist=hypot((u-x)/s,(v-y)/(s*1.52));
       if(dist<1&&dist<best){best=dist;chosen=a;}
     }
     if(chosen){if(chosen.index===page)inspect(chosen);else travel(chosen.index,'pick',chosen.i);}
@@ -172,11 +172,11 @@ export function openMeadow({load,close,plain=false,lite=false}){
   }
   function camera(){
     const o=selected||p, a=selected?angle:yaw, b=selected?lift:pitch;
-    let d=selected?distance:zoom;
-    aim.x=o.x;aim.z=o.z;aim.y=selected?1.10:p.y+1.47;
+    let d=selected?distance*selected.scale:zoom;
+    aim.x=o.x;aim.z=o.z;aim.y=selected ? .18+.92*selected.scale : p.y+1.47;
     // Shorten the boom before it crosses a chalet, fir or a neighboring pedestal.
     const dx=-sin(a)*cos(b),dz=cos(a)*cos(b);
-    for(const t of world.obstacles(o,works)){
+    if(!selected)for(const t of world.obstacles(o,works)){
       const x=t.x-o.x,z=t.z-o.z,along=(dx*x+dz*z)/cos(b);
       if(along<=.1||along>d+t.r)continue;
       const width=t.r+.15,det=width*width-(x*x+z*z-along*along);
@@ -192,7 +192,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
     try{
       if(!selected){
         walk(p,input.read(),yaw,Math.min(.066,elapsed*.001),world.obstacles(p,works));
-        const index=Math.min(store.count-1,district(p.z));
+        const index=store.at(p.z);
         if(ready&&!busy&&page!==index&&$('.retry').hidden)travel(index,'walk');
         nearby();
       }
@@ -202,7 +202,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
       [ox,oz]=origin;
       const from=[eye.x-ox,eye.y,eye.z-oz],to=[aim.x-ox,aim.y,aim.z-oz];
       lookAt(view,...from,...to);mul(vp,proj,view);
-      R.render({vp,eye:from,target:to,origin,shadows,time:motion?time:0,low,portrait:!!selected});
+      R.render({vp,eye:from,target:to,origin,shadows,time:motion?time:0,low,portrait:selected?.scale||0});
       if(first){first=false;field.dataset.renderer=cpu?'cpu':low?'gl-lite':'gl';}
       if(now-lastHUD>165){
         lastHUD=now;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { page, encode, decode, inPlaza, PLAZA_MS, plazaDisplay, loadSnow, queueSnow, waiting, sendSnow } from '../src/snow-store.js';
+import { page, encode, decode, inPlaza, PLAZA_MS, snowScale, plazaSpots, plazaDisplay, loadSnow, queueSnow, waiting, sendSnow } from '../src/snow-store.js';
 globalThis.matchMedia=()=>({matches:false}); const { drawFigures }=await import('../src/snow-figures.js');
 
 test('720 distinct decorations survive storage and use a bounded pool',()=>{
@@ -84,11 +84,12 @@ test('a lost response retries the same ID; offline archive exposes only cached r
     assert.equal(new URL(url).searchParams.get('limitToLast'),'25');
     return Response.json({[id]:row});
   });
-  const made=queueSnow(9,decode(555));
+  const made=queueSnow(9,decode(555),128,10);
   await assert.rejects(sendSnow());assert.equal(waiting(),1);
   online=true;assert.equal((await sendSnow()).id,made.id);assert.equal(waiting(),0);
   const fresh=await loadSnow();online=false;const cached=await loadSnow();
   assert(cached.offline);assert.deepEqual(cached.items,fresh.items);await assert.rejects(loadSnow(20));
+  assert.equal(snowScale(cached.items[0].id),6.6);assert.equal(cached.items[0].n,9);
 });
 test('a first visit and concurrent snowman completion share one rabbit number',async t=>{
   let calls=0;
@@ -141,4 +142,49 @@ test('archive is authenticated and append only; list size is bounded; unknown fi
   assert.match(snowmen['.read'],/limitToLast <= 25/);assert.match(snowmen.$id['.write'],/!data.exists\(\)/);
   assert.equal(snowmen.$id.$other['.validate'],false);assert.match(snowmen.$id.s['.validate'],/< 720/);
   for(const path of [snowHead,snowStamp.$uid,snowmen.$id])assert.match(path['.write'],/anonymous/);
+});
+
+test('the maker’s build and winning streak are frozen in a compatible work ID',async()=>{
+  const {queueSnow}=await import('../src/snow-store.js?sizes');
+  const ids=new Set();
+  for(const look of [0,63,64,127,128,191])for(let level=0;level<=10;level++){
+    const {id}=queueSnow(42,decode(719),look,level);
+    assert.match(id,/^[a-f0-9]{32}$/);ids.add(id);
+    const {items}=page({[id]:{n:42,s:719,q:1,t:100}});
+    assert.equal(snowScale(items[0].id),(9+(look>>6))*(2+level)/20);
+    assert.equal(encode(items[0].style),719);
+  }
+  assert.equal(ids.size,66);
+  for(const id of [undefined,'a'.repeat(32),'5a0b1e2a','5a0b1e2b'+'0'.repeat(24),'5a0b1e30'+'0'.repeat(24)])assert.equal(snowScale(id),1);
+  assert.throws(()=>queueSnow(42,decode(1),192,0),RangeError);
+  assert.throws(()=>queueSnow(42,decode(1),64,11),RangeError);
+});
+
+test('plaza rotates mixed-size groups without collisions, duplicates or expired works',()=>{
+  const rows=Array.from({length:120},(_,i)=>({id:'5a0b1e'+['2a','00','14','10','2a'][i%5]+i.toString(16).padStart(24,'0'),q:120-i,n:i+1,t:100}));
+  const groups=plazaSpots(rows),plaza=plazaDisplay();
+  plaza.receive({items:rows,next:null},100);
+  assert.deepEqual(groups.flat().map(a=>a.row),rows);
+  for(const [i,g] of groups.entries()){
+    assert(g.length<=24);assert.deepEqual(plaza.visible(100,!!i,true),g);
+    for(const a of g){
+      assert(Math.hypot(a.x-9,a.z-15)>1.78+.8*a.scale);
+      for(const b of g)if(a!==b)assert(Math.hypot(a.x-b.x,a.z-b.z)>=1.24*(a.scale+b.scale));
+    }
+  }
+  assert.deepEqual(plaza.visible(100+PLAZA_MS),[]);
+});
+
+test('number pins follow yaw and scale with bounded near and far digit pools',()=>{
+  const batches=[];
+  const R={gl:true,addDynamic(m,n){const b={arr:new Float32Array(n*8),count:0};batches.push(b);return b;}};
+  const obj={x:2,y:1,z:3,scale:6.6,yaw:Math.PI/2,style:decode(718),n:9999999};
+  drawFigures(R,Array.from({length:32},(_,i)=>({...obj,far:!!(i%2)})));
+  const [pin,digits]=batches;
+  assert.equal(pin.count,32);assert.equal(digits.count,224);
+  assert(Math.abs(pin.arr[0]-(2+.763*6.6))<1e-5);assert(Math.abs(pin.arr[1]-(1+.58*6.6))<1e-5);
+  assert(batches.every(b=>b.count*8<=b.arr.length&&b.arr.every(Number.isFinite)));
+  drawFigures(R,[{...obj,n:1},{...obj,n:197,far:true},{...obj,n:0}]);
+  assert.equal(pin.count,2);assert.equal(batches.filter(b=>b.arr.length===224*8).reduce((s,b)=>s+b.count,0),4);
+  drawFigures(R,[]);assert(batches.every(b=>!b.count));
 });

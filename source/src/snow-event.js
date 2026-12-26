@@ -1,5 +1,6 @@
 import { WINTER } from './season.js';
-import { CAM,P,clearInput } from './player.js';
+import { rabbitScale } from './growth.js';
+import { CAM,P,LOOK,clearInput } from './player.js';
 import { NICK,ensureNick } from './names.js';
 import { notify } from './game-ui.js';
 import { gate,drawGate } from './snow-gate.js';
@@ -7,7 +8,7 @@ import { drawFigures } from './snow-figures.js';
 import { openPhoto } from './snow-photo.js';
 import { openMeadow } from './snow-meadow.js';
 import { openWorkshop,openWish } from './snow-workshop.js';
-import { loadSnow,queueSnow,sendSnow,waiting,lastSnow,inPlaza,snowNow,PLAZA_MS,plazaDisplay } from './snow-store.js';
+import { snowScale,loadSnow,queueSnow,sendSnow,waiting,lastSnow,inPlaza,snowNow,PLAZA_MS,plazaDisplay } from './snow-store.js';
 
 const controls=`<style>
 #snow-tools{left:var(--edge);top:calc(var(--edge) + 5.2em);text-align:left;pointer-events:none}
@@ -29,10 +30,6 @@ const controls=`<style>
 <button id="snow-roll" hidden><span></span>　×<progress max="100"></progress><small>걸으면 커져요 · 눌러 취소</small></button></section>
 <div id="snow-sign" hidden>❄ 눈사람 광장</div><div id="snow-owner" hidden></div>`;
 const $=id=>document.getElementById('snow-'+id);
-const spots=Array.from({length:24},(_,i)=>{
-  const a=(i%2?1:-1)*(.19+.252*(i>>1));
-  return {x:13.4*Math.sin(a),y:1.6,z:13.4*Math.cos(a),yaw:a,scale:.91};
-});
 function label(el,m,x,y,z) {
   const w=m[3]*x+m[7]*y+m[11]*z+m[15];
   if(w<=.5) {el.hidden=true;return;}
@@ -68,7 +65,10 @@ export function snowEvent(W,available) {
   function visit() {gateLock=true;show('meadow',openMeadow,{load:loadSnow,plain:renderMode===2,lite:renderMode===1});}
   menu.onclick=()=>{menu.blur();if(WINTER) expand(actions.hidden);else visit();};
   $('visit').onclick=visit;
-  $('photo').onclick=()=>show('photo',openPhoto,{style:mine.style});
+  const size=()=>+rabbitScale(LOOK,P.level).toFixed(2);
+  const photoScale=()=>snowScale(mine.id);
+  const photoX=()=>size()+photoScale();
+  $('photo').onclick=()=>show('photo',openPhoto,{style:mine.style,span:photoX(),size:Math.max(size(),photoScale())});
   $('wish').onclick=()=>show('wish',openWish,{finish(index){
     close(); wish={index,x:P.x,y:P.y,z:P.z,time:clock};
     notify(['행복','공부','행운','승리','우정'][index]+'의 별을 트리로 보냈어요!');
@@ -95,7 +95,7 @@ export function snowEvent(W,available) {
       if(!item)return;
       if(mine?.id===item.id) mine=item;
       const now=snowNow();
-      plaza.publish(item,now);page=plaza.visible(now);rotate=clock+20;
+      plaza.publish(item,now);page=plaza.visible(now,false,true);rotate=clock+20;
       refresh=0;sync=clock+5.2;
       if(can())notify(inPlaza(item,now)?'설원에 보관했어요! 천국도에는 최신 1개만 10분간 전시돼요.':'눈사람 광장에 보관했어요!');
     }).catch(()=>{
@@ -105,35 +105,36 @@ export function snowEvent(W,available) {
   }
   function exhibit() {
     if(document.hidden)return;
-    if(clock>=rotate){page=plaza.visible(snowNow(),true);rotate=clock+20;}
+    if(clock>=rotate){page=plaza.visible(snowNow(),true,true);rotate=clock+20;}
     if(reading||clock<refresh)return;
     reading=true;
     loadSnow(plaza.cursor).then(r=>{
       const now=snowNow();
-      plaza.receive(r,now);page=plaza.visible(now);
+      plaza.receive(r,now);page=plaza.visible(now,false,true);
       refresh=clock+(plaza.cursor!==null?1:20);
     }).catch(()=>{plaza.restart();refresh=clock+20;}).finally(()=>{reading=false;});
   }
   function complete(style) {
     close();
-    const x=P.x+Math.sin(P.ry-.52)*2.6,z=P.z+Math.cos(P.ry-.52)*2.6;
-    finish={x,z,y:W.groundY(x,z),time:clock,style,yaw:P.ry+Math.PI,wave:true};
+    const level=P.level,scale=size(),reach=2.6*scale;
+    const x=P.x+Math.sin(P.ry-.52)*reach,z=P.z+Math.cos(P.ry-.52)*reach;
+    finish={x,z,y:W.groundY(x,z),time:clock,style,scale,yaw:P.ry+Math.PI,wave:true};
     const preview=finish;
     const save=n=>{
       preview.n=n;
-      mine=queueSnow(n,style); expand(true); publish();
-      notify(n+'번 토끼의 눈사람 완성! '+(navigator.onLine?'광장에 등록 중…':'오프라인 · 등록 대기 중'));
+      mine=queueSnow(n,style,LOOK,level); expand(true); publish();
+      notify(n+'번 토끼 · '+scale+'배 눈사람 완성! '+(navigator.onLine?'광장에 등록 중…':'오프라인 · 등록 대기 중'));
     };
     if(NICK.code) save(NICK.code); else ensureNick().then(save);
   }
   function move() {
-    const b=rolling,delta=Math.hypot(P.x-b.x,P.z-b.z);
-    if(P.ground&&delta<2)b.d+=delta;
+    const b=rolling,scale=size(),delta=Math.hypot(P.x-b.x,P.z-b.z);
+    if(P.ground&&delta<Math.max(2,.06*P.speed+.1))b.d+=delta;
     b.x=P.x;b.z=P.z;
     const head=b.d>=23,ratio=head?(b.d-23)/17:b.d/23;
-    if(head&&!b.body){b.body={...b.front,ball:.76};notify('몸통 완성! 조금만 더 걸어 머리도 만들어요.');}
-    const x=P.x+Math.sin(P.ry)*1.48,z=P.z+Math.cos(P.ry)*1.48;
-    const y=W.groundY(x,z),ball=.24+ratio*(head?.29:.52);
+    if(head&&!b.body){b.body={...b.front,ball:.76*scale};notify('몸통 완성! 조금만 더 걸어 머리도 만들어요.');}
+    const x=P.x+Math.sin(P.ry)*1.48*scale,z=P.z+Math.cos(P.ry)*1.48*scale;
+    const y=W.groundY(x,z),ball=scale*(.24+Math.min(1,ratio)*(head?.29:.52));
     b.front={x,y,z,ball,yaw:P.ry,roll:b.d/ball};models.push(b.front);
     if(b.body) models.push(b.body);
     const percent=Math.min(100,Math.floor(ratio*100));
@@ -145,7 +146,7 @@ export function snowEvent(W,available) {
     if(b.d>=40){
       // 공방을 닫은 다음 프레임에 같은 40m 기록으로 다시 열리지 않게 한다.
       stop();
-      show('workshop',openWorkshop,{finish:complete});
+      show('workshop',openWorkshop,{finish:complete,scale,n:NICK.code});
     }
   }
   function update(R,time,active) {
@@ -160,7 +161,7 @@ export function snowEvent(W,available) {
     if(!active) {
       if(rolling)stop();finish=wish=null;trail.length=0;
     } else if(state.modal==='photo') {
-      models.push({x:2,y:W.PLAZA.y,z:10,style:mine.style,wave:true});
+      models.push({x:photoX(),y:W.PLAZA.y,z:10,scale:photoScale(),n:mine.n,style:mine.style,wave:true});
     } else if(!state.modal) {
       const dist=Math.hypot(P.x-gate.x,P.z-gate.z);
       if(dist>3)gateLock=false;
@@ -170,20 +171,20 @@ export function snowEvent(W,available) {
       else if(rolling){rolling.x=P.x;rolling.z=P.z;}
       if(finish&&time-finish.time<7){
         const age=time-finish.time;
-        models.push({...finish,y:finish.y+.56*Math.sin(Math.PI*Math.min(1,age/.84))});
+        models.push({...finish,y:finish.y+.56*finish.scale*Math.sin(Math.PI*Math.min(1,age/.84))});
       }else finish=null;
       if(Math.hypot(P.x,P.z)<55||Math.hypot(CAM.x,CAM.z)<48) {
         exhibit();let closest=8;
         const now=snowNow();
         for(let i=0;i<page.length;i++) {
-          const row=page[i],spot=spots[i];
+          const spot=page[i],{row,scale}=spot;
           if(!inPlaza(row,now)||finish&&row.n===finish.n) continue;
-          const d=Math.hypot(spot.x-P.x,spot.z-P.z);
+          const d=Math.hypot(spot.x-P.x,spot.z-P.z)-.78*scale;
           const range=Math.hypot(spot.x-CAM.x,spot.z-CAM.z);
-          if(range>(R.plain?19:R.quality<.7?27:40))continue;
+          if(range>(R.plain?19:R.quality<.7?27:40)+scale)continue;
           if(range>5 && (spot.x-CAM.x)*(CAM.tx-CAM.x)+(spot.z-CAM.z)*(CAM.tz-CAM.z)<-2) continue;
-          models.push({...spot,style:row.style,wave:d<5,far:range>(R.plain?8:16)});
-          if(d<closest){closest=d;nearest={...spot,row};}
+          models.push({...spot,n:row.n,style:row.style,wave:d<5,far:range/scale>(R.plain?9:18)});
+          if(d<closest){closest=d;nearest=spot;}
         }
       }
     }
@@ -198,7 +199,8 @@ export function snowEvent(W,available) {
     if(remaining<=0){owner.hidden=true;return;}
     const text=row.n+'번 토끼 · '+(remaining<60000?Math.ceil(remaining/1000)+'초':Math.min(10,Math.ceil(remaining/60000))+'분')+' 남음';
     if(owner.textContent!==text)owner.textContent=text;
-    label(owner,m,x,y+2.84,z);
+    label(owner,m,x,y+3.12*nearest.scale,z);
+    if(owner.hidden&&nearest.scale>1.4)label(owner,m,x,y+1.25*nearest.scale,z);
   }
   return state;
 }

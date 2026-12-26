@@ -396,7 +396,7 @@ export function createGLMeadow(canvas) {
     footprints(eye,shadows);
     // Orthographic light space, snapped to whole texels as the camera travels.
     const x=target[0], y=target[1], z=target[2];
-    const span=portrait?6:21;
+    const span=portrait?6*portrait:21;
     lookAt(light,x-.778,y+.592,z+.211,x,y,z);
     for(let i=0;i<16;i+=4){light[i]/=span; light[i+1]/=span; light[i+2]/=-60;}
     light[12]=Math.round(light[12]*512)/512;

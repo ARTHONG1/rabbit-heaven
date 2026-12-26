@@ -1,4 +1,38 @@
+import { rabbitScale, validLevel } from './growth.js';
 import { databaseURL, snowSession } from './ranking.js';
+
+// Versioned work IDs: tag + build and streak at completion + 96 random bits.
+// This keeps the immutable Firebase row and all 720 styles readable by old clients.
+const mark='5a0b1e';
+export function snowScale(id) {
+  if(typeof id!=='string'||!id.startsWith(mark)||!/^[a-f0-9]{32}$/.test(id))return 1;
+  const code=parseInt(id.slice(6,8),16), level=code&15, body=code>>4;
+  return body<3&&validLevel(level) ? +rabbitScale(body<<6,level).toFixed(2) : 1;
+}
+function snowId(look,level) {
+  if(!validLevel(level)||!(look>=0&&look<192))throw RangeError('토끼 크기');
+  const code=(look>>6)*16+level;
+  const salt=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+  return mark+code.toString(16).padStart(2,'0')+salt;
+}
+
+// Reserve a full arm span on the ring, leaving the entry and ice gate clear.
+export function plazaSpots(rows) {
+  const pages=[];
+  let angles, group;
+  for(const row of rows){
+    const scale=.91*snowScale(row.id), half=Math.max(.126,Math.asin(1.25*scale/13.4));
+    if(!group||group.length>=24||Math.min(...angles)+2*half>Math.PI){
+      group=[];pages.push(group);angles=[.064,.064];
+    }
+    const left=angles[0],right=scale>1.4?Math.max(1.06,angles[1]):angles[1];
+    const side=left<=right?0:1;
+    const yaw=(side?1:-1)*((side?right:left)+half);
+    angles[side]=Math.abs(yaw)+half;
+    group.push({row,scale,yaw,x:13.4*Math.sin(yaw),y:1.6,z:13.4*Math.cos(yaw)});
+  }
+  return pages;
+}
 
 export const PLAZA_MS = 10 * 60000;
 export const inPlaza = (item, now) => item.t + PLAZA_MS > now;
@@ -7,14 +41,14 @@ export const inPlaza = (item, now) => item.t + PLAZA_MS > now;
 // rabbit number, not by work ID. Server sequence wins even on timestamp ties.
 export function plazaDisplay() {
   const latest=new Map();
-  let cursor=null, head=0, until=0, rows=[], start=0;
+  let cursor=null, head=0, until=0, groups=[], start=0;
   function merge(items,now) {
     for(const [n,row] of latest) if(!inPlaza(row,now)) latest.delete(n);
     for(const row of items) {
       if(inPlaza(row,now) && row.q>(latest.get(row.n)?.q??0)) latest.set(row.n,row);
     }
-    rows=Array.from(latest.values()).sort((a,b)=>b.q-a.q);
-    if(start>=rows.length)start=0;
+    groups=plazaSpots(Array.from(latest.values()).sort((a,b)=>b.q-a.q));
+    if(start>=groups.length)start=0;
   }
   return {
     get cursor(){return cursor;},
@@ -31,10 +65,11 @@ export function plazaDisplay() {
     },
     restart(){if(cursor!==null)head=until;cursor=null;},
     publish(item,now){merge([item],now);start=0;},
-    visible(now,advance=false) {
-      if(rows.some(row=>!inPlaza(row,now)))merge([],now);
-      if(advance) start=start+24<rows.length?start+24:0;
-      return rows.slice(start,start+24);
+    visible(now,advance=false,spots=false) {
+      if(groups.some(g=>g.some(({row})=>!inPlaza(row,now))))merge([],now);
+      if(advance) start=start+1<groups.length?start+1:0;
+      const group=groups[start]||[];
+      return spots?group:group.map(({row})=>row);
     }
   };
 }
@@ -123,9 +158,9 @@ try {
   }
 } catch {}
 export const waiting=()=>pending.size;
-export function queueSnow(n,style) {
+export function queueSnow(n,style,look=64,level=0) {
   encode(style);
-  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  const id=snowId(look,level);
   queuedAt=Math.max(snowNow(),queuedAt+1);
   const item={id,n,style,t:queuedAt};
   pending.set(id,item); save(queue+id,item); save(prefix+'last',item);
