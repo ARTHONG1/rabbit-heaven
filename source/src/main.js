@@ -447,7 +447,7 @@ async function main() {
     if(snow.modal && !photo) { requestAnimationFrame(frame); return; }
     poseRabbit(time,photo);
     if (WINTER) {
-      festivalDecor(R,HW,P,time,dt,winter,R.plain||Q.tier===0);
+      festivalDecor(R,HW,P,time,dt,winter,R.plain||Q.tier===0,CAM);
       if (winter) light = Math.min(1, light + dt / 3.6);
       R.winterLight = winter ? light : undefined;
       winterSound(winter && !P.lock && !P.lock2 && !P.travel && !P.out && !P.choosing, P, dt, light);

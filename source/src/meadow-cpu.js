@@ -1,6 +1,6 @@
 // WebGL이 없는 겨울 들판. plain-view의 메시 전처리·격자 LOD와 같은 형식으로
 // 역깊이 스캔라인을 칠하고, 비어 있는 픽셀에만 원경을 그린다.
-import { faces, simplify } from './plain-view.js';
+import { faces, simplify, eyeTone } from './plain-view.js';
 import { smooth, rng } from './math.js';
 
 const NEAR = .08, FAR = 58, sun = [-.778,.592,.211];
@@ -28,7 +28,7 @@ function painted(m, look) {
     const t = m.mat[f], k = f * 3, r = m.col[k], g = m.col[k + 1], b = m.col[k + 2];
     for (let c = 0; c < 3; c++) {
       if (t === 10) out[k + c] = r * (.08 + .75 * min(1, max(0, abs((hue + [0, .667, .333][c]) % 1 * 6 - 3) - 1)));
-      else if (t === 17) out[k + c] = [.022, .01, .006][c];
+      else if (t === 17) out[k + c] = eyeTone(r,g,b,c);
       else if (t === 6 || (t >= 14 && t <= 16)) {
         const base = coat[c] * (1 + [.08, -.03, -.13][c] * b), tip = (t === 15 ? [.92, .34, .28] : [.94, .87, .76])[c];
         out[k + c] = r * (base + (tip - base) * g);

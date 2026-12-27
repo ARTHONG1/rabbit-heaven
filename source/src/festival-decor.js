@@ -250,7 +250,7 @@ function put(d,x,y,z,a,s) {
   const k=8*d.count++, b=d.arr;
   b[k]=x; b[k+1]=y; b[k+2]=z; b[k+3]=a; b[k+4]=b[k+5]=b[k+6]=s; b[k+7]=.5;
 }
-export function festivalDecor(R,W,P,time,dt,active,lite) {
+export function festivalDecor(R,W,P,time,dt,active,lite,cam) {
   let state=states.get(R);
   if (state) for(const d of state.all) d.count=0;
   if (!active) {
@@ -297,11 +297,18 @@ export function festivalDecor(R,W,P,time,dt,active,lite) {
   }
   if (P.travel || P.out) { state.ground=undefined; state.landing=1; return; }
   const head=(P.lamb?R.lambs:R.rabbits)?.[0]?.head?.arr, s=head?.[4] || 1, yaw=head?.[3] ?? P.ry ?? 0;
-  for(let i=0;i<(lite?2:4);i++) {
+  // 정면에서 불투명한 겨울 입김이 코와 눈을 가리지 않게 옆모습에서만 서서히 키운다.
+  let breath=1;
+  if(P.lamb && head && cam){
+    const dx=cam.x-head[0],dz=cam.z-head[2];
+    const facing=(dx*sin(yaw)+dz*cos(yaw))/Math.max(.001,hypot(dx,dz));
+    breath=Math.max(0,Math.min(1,(.76-facing)*4));
+  }
+  for(let i=0;breath>0 && i<(lite?2:4);i++) {
     const t=time%2.48-i*.078;
     if(t<0 || t>.87) continue;
-    const d=((P.lamb?.47:.42)+.74*t)*s;
-    puff((head?.[0]??P.x)+d*sin(yaw)+t*t*.2,(head?.[1]??P.y+s)+(.36*t-(P.lamb?.137:.035))*s,(head?.[2]??P.z)+d*cos(yaw),s*(.038+.12*t)*(1-t**3));
+    const d=(.42+.74*t)*s;
+    puff((head?.[0]??P.x)+d*sin(yaw)+t*t*.2,(head?.[1]??P.y+s)+(.36*t-(P.lamb?.082:.035))*s,(head?.[2]??P.z)+d*cos(yaw),s*breath*(.038+.12*t)*(1-t**3));
   }
   if (P.ground && state.ground===false) {
     state.landing=0; state.x=P.x; state.y=P.y; state.z=P.z;

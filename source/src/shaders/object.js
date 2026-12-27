@@ -228,7 +228,8 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
         emit += vec3f(.105,.034,.021)*pow(1.0-facing,3.)*(.5+.5*n.y);
       } else if (i.mat == 47u) {
         alb = i.c;
-        emit = alb * (.22+.085*n.y);
+        // 눈밭의 푸른 그늘에서도 살구빛 솜털과 볼의 혈색을 살린다.
+        emit = alb * vec3f(.42,.313,.257) * (.92+.15*n.y+.12*max(0.,dot(n,normalize(view))));
       } else { alb *= i.c.r; }
       alb *= 1.0+grain;
       // 털 뭉치의 결을 따라 빛이 갈라지고, 안쪽 골에는 하늘빛이 덜 든다.
@@ -255,14 +256,20 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       alb = mix(vec3f(.004,.002,.002),vec3f(.115,.048,.017),iris*(.78-.48*i.c.y));
       if (i.c.z > 1.5) {
         // 양의 가로로 긴 동공, 황갈색 섬유가 방사형으로 퍼지는 홍채.
-        let slit = length(i.c.xy*vec2f(1.46,3.65));
+        let slit = length(i.c.xy*vec2f(1.29,1.87));
         let spokes = vnoise(normalize(i.c.xy+vec2f(.0001))*24.0);
-        let amber = vec3f(.226,.094,.032)*(.67+.46*spokes-.48*i.c.y);
-        alb = mix(vec3f(.004,.002,.001),amber,smoothstep(.81,1.14,slit)*(1.-smoothstep(.71,.98,radius)));
+        let amber = vec3f(.128,.046,.016)*(.81+.43*spokes-.72*i.c.y);
+        alb = mix(vec3f(.004,.002,.001),amber,smoothstep(.78,1.06,slit)*(1.-smoothstep(.77,.99,radius)));
       }
       let refl = reflect(-v,n);
       let glint = clamp(dot(n,normalize(v + vec3f(-.29,.54,.09))),0.0,1.0);
       emit = vec3f(.065,.096,.14)*smoothstep(.07,.98,refl.y) + vec3f(.62,.65,.7)*pow(glint,150.0);
+      if (i.c.z > 1.5) {
+        // 넓은 창의 반사와 눈밭에서 튀는 작은 반사광. 시선에 따라 각막 위를 움직인다.
+        let pinpoint = max(0.,dot(n,normalize(v+vec3f(.23,.34,.06))));
+        emit = vec3f(.047,.065,.091)*smoothstep(.21,.96,refl.y)
+          + vec3f(1.,.96,.89)*(1.34*pow(glint,82.)+.52*pow(pinpoint,398.));
+      }
       rough = .17;
     }
     case 18u: { rough=.58; sss=.48; emit=alb*.106; }

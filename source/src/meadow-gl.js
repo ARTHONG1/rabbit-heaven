@@ -270,10 +270,11 @@ void main(){
     c*=1.+(.34*(tuft.r-.5)+.42*(curl-.5))*(1.-smoothstep(4.,11.,dist));
   }else if(kind==17){
     if(objectPos.z>1.5){
-      float slit=length(objectPos.xy*vec2(1.46,3.65));
-      c+=vec3(.133,.062,.02)*smoothstep(.81,1.14,slit)*(1.-smoothstep(.71,.98,length(objectPos.xy)));
-    }
-    c+=.95*pow(gloss,43.);
+      float slit=length(objectPos.xy*vec2(1.29,1.87));
+      c=vec3(.005,.003,.002)+vec3(.12,.043,.015)*(.85-.69*objectPos.y)*smoothstep(.78,1.06,slit)*(1.-smoothstep(.77,.99,length(objectPos.xy)));
+      c+=vec3(.047,.065,.091)*smoothstep(.21,.96,reflect(-v,n).y);
+      c+=vec3(1.24)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),82.);
+    }else c+=.95*pow(gloss,43.);
   }
   else c+=base*(.13*rim+.07);
   float haze=smoothstep(fogRange.x,fogRange.y,dist);

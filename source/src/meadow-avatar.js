@@ -1,4 +1,4 @@
-import { lambMeshes, lambEarPose, lambStep } from './lamb.js';
+import { lambMeshes, lambEarPose, lambStep, lambTilt } from './lamb.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { Mesh, box, sphere, xf } from './mesh.js';
 
@@ -87,7 +87,7 @@ export function meadowAvatar(R, low, look, lamb=false) {
     const turn = idle * .09 * Math.sin(time * .83) + listen * .32 * Math.sin(time * .61);
     const nod = idle * .044 * Math.sin(time * 2.13) + .13 * listen - .1 * push;
     const hy = (lamb ? 1.097 : 1.026) * height - .026 * listen, hz = (lamb ? .431 : .354) + .092 * run;
-    put(head, 0, 0, hy, hz, turn, 0, nod);
+    put(head, 0, 0, hy, hz, turn, lamb?lambTilt(time,listen):0, nod);
     const earY = hy + .155 * Math.cos(nod) + .087 * Math.sin(nod);
     const earZ = -.087 * Math.cos(nod) + .155 * Math.sin(nod);
     for (let i = 0; i < 2; i++) {

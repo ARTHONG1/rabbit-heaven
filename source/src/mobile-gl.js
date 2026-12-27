@@ -283,9 +283,11 @@ void main(){
     c=mix(realm==0 ? vec3(.84,.028,.01) : vec3(.09,.42,1.),vec3(2.,1.2,.35),wave*wave);
   }else if(mat==17){
     if(local.x<1.5){
-      float slit=length(local*vec2(1.46,3.65));
-      c=mix(vec3(.006,.003,.002),vec3(.168,.065,.018),smoothstep(.81,1.14,slit)*(1.-smoothstep(.71,.98,length(local))));
-      c+=vec3(.05,.068,.082)*smoothstep(.18,.98,reflect(-v,n).y);
+      float slit=length(local*vec2(1.29,1.87));
+      c=mix(vec3(.006,.003,.002),vec3(.12,.043,.015)*(.85-.69*local.y),smoothstep(.78,1.06,slit)*(1.-smoothstep(.77,.99,length(local))));
+      c+=vec3(.047,.065,.091)*smoothstep(.21,.96,reflect(-v,n).y);
+      c+=vec3(.76)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),70.);
+      c+=vec3(.52)*pow(max(0.,dot(n,normalize(v+vec3(.23,.34,.06)))),398.);
     }
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
   }else if(coat || mat==18 || mat==19){

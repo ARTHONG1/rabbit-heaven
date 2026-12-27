@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {lambMeshes,lambStep} from '../src/lamb.js';
+import {lambMeshes,lambStep,lambEarPose,lambTilt} from '../src/lamb.js';
 import {meadowAvatar} from '../src/meadow-avatar.js';
 
 globalThis.location=new URL('http://localhost/?solo&season=winter');
@@ -101,4 +101,38 @@ test('양의 대각선 발걸음과 발굽 접지, 점프할 때는 다리 접�
   }
   const jump=lambStep(-1,0,1,false);
   assert(jump.front<-.5&&jump.back>.5);
+});
+
+
+test('아기 양 양쪽 각막과 짧은 주둥이는 원거리와 근거리에서 같은 위치에 놓인다',()=>{
+  for(const detail of [false,true]){
+    const {head:{v}}=lambMeshes(detail),eyes=[[],[]],nose=[];
+    for(let k=0;k<v.length;k+=10){
+      const [x,y,z]=v.slice(k,k+3);
+      if(v[k+9]===17){
+        assert(v[k+8]>=2 && v[k+8]<=4);
+        eyes[Number(x>0)].push([Math.abs(x),y,z]);
+      }
+      if(v[k+9]===18)nose.push([x,y,z]);
+    }
+    const mean=(a,k)=>a.reduce((sum,p)=>sum+p[k],0)/a.length;
+    for(const eye of eyes){
+      assert(Math.abs(mean(eye,0)-.148)<1e-5);
+      assert(Math.abs(mean(eye,1)-.045)<1e-5,'blink axis');
+      assert(Math.max(...eye.map(p=>p[1]))>.105);
+    }
+    const tip=Math.max(...nose.map(p=>p[2]));
+    assert(tip>.36 && tip<.4);
+    assert(nose.every(p=>p[1]<-.04 && p[1]>-.159));
+  }
+});
+
+test('고개를 기울여도 귀 뿌리의 간격과 높이가 머리 회전을 따른다',()=>{
+  for(let i=0;i<64;i++){
+    const t=i/5,listen=Math.max(0,Math.sin(t*1.13))**4;
+    const ear=s=>({...lambEarPose(s,t,.32*Math.sin(t),.19*Math.cos(t),0,listen,0,0)});
+    const a=ear(-1),b=ear(1);
+    assert(Math.abs(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)-.626)<1e-6);
+    assert(Math.abs(b.y-a.y-.626*Math.sin(lambTilt(t,listen)))<1e-6);
+  }
 });

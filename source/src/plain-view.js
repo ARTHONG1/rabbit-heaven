@@ -93,6 +93,15 @@ export function simplify(m, cells) {
     mat: Uint8Array.from(keep, (f) => m.mat[f]), radius: m.radius, looks: null };
 }
 
+// 초경량 화면은 면 단위 색상을 미리 계산한다. 각막 좌표로 아기 양의
+// 눈동자와 작은 반사광을 남긴다. 토끼의 기존 눈 색은 그대로 둔다.
+export function eyeTone(u,v,w,c){
+  if(w<1.5) return [.022,.01,.006][c];
+  const glint=Math.exp(-30*((u+.22)**2+(v-.33)**2));
+  const iris=step(.75,1.1,hypot(u*1.29,v*1.87))*(1-step(.73,.99,hypot(u,v)));
+  return [.009,.005,.004][c]+[.13,.055,.018][c]*iris*(.81-.65*v)+glint*1.5;
+}
+
 // 토끼의 털색·목도리색 (rabbit.js의 rabbitPaintGL과 같은 식)
 function painted(m, look) {
   m.looks ??= new Map();
@@ -104,7 +113,7 @@ function painted(m, look) {
     const t = m.mat[f], k = f * 3, r = m.col[k], g = m.col[k + 1], b = m.col[k + 2];
     for (let c = 0; c < 3; c++) {
       if (t === 10) out[k + c] = r * (.08 + .75 * min(1, max(0, abs((hue + [0, .667, .333][c]) % 1 * 6 - 3) - 1)));
-      else if (t === 17) out[k + c] = [.022, .01, .006][c];
+      else if (t === 17) out[k + c] = eyeTone(r,g,b,c);
       else if (t === 6 || (t >= 14 && t <= 16)) {
         const base = coat[c] * (1 + [.08, -.03, -.13][c] * b), tip = (t === 15 ? [.92, .34, .28] : [.94, .87, .76])[c];
         out[k + c] = r * (base + (tip - base) * g);

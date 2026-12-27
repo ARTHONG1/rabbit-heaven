@@ -1,7 +1,7 @@
 // 토끼 플레이어: 입력, 이동, 충돌, 깡충 애니메이션, 3인칭 카메라
 import { loadLevel, RUN_SPEED, multiplier, rabbitScale, hopRate } from './growth.js';
 import { LAMB_SEASON } from './season.js';
-import { lambMeshes, lambEarPose, lambStep } from './lamb.js';
+import { lambMeshes, lambEarPose, lambStep, lambTilt } from './lamb.js';
 import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
@@ -262,7 +262,7 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   const nod=.037*Math.sin(tp*2.1)*idle+.15*listen+.28*bow-.095*push;
   const hy=(actor.lamb?1.097:1.026)*sq-.048*bow-.033*listen, hz=(actor.lamb?.431:.354)+.097*moving+.103*bow;
   let h=at(0,hy*S,hz*S);
-  put(parts.head.arr,slot,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,0,nod)*glow);
+  put(parts.head.arr,slot,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,actor.lamb?lambTilt(tp,listen):0,nod)*glow);
   const rootZ=-.087*Math.cos(nod)+.155*Math.sin(nod);
   const rootY=hy+.155*Math.cos(nod)+.087*Math.sin(nod);
   for(let e=0;e<2;e++) {
