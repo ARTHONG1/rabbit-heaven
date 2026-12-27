@@ -60,13 +60,13 @@ const css=`
  #kingdom .score:before,#kingdom h1:before{display:none}#kingdom .score{font-size:11px}#kingdom :is(header,footer){padding-inline:5px}#kingdom .scores{gap:4px}
 }`;
 const names=['빈칸','파랑','주황','중립 성'];
-export function openKingdom({onExit,looks,onMove,side,position}){
+export function openKingdom({onExit,looks,lambs,onMove,side,position}){
   const root=document.createElement('div');root.id='kingdom';
   root.innerHTML=`<style>${css}</style>
     <header><h1>그레이트 킹덤</h1>
       <div class="scores">${[1,2].map(i=>`<span class="score">${names[i]}${side===i?'(나)':''} 영토 <b></b></span>`).join('<span class="count"></span>')}</div>
       <nav><button class="angle" aria-pressed="false">위에서 보기</button><button class="help">규칙</button></nav></header>
-    <section aria-label="두 토끼와 그레이트 킹덤 대국판"><canvas aria-hidden="true"></canvas><div class="cells" role="group" aria-label="9×9 대국판"></div></section>
+    <section aria-label="그레이트 킹덤 대국판"><canvas aria-hidden="true"></canvas><div class="cells" role="group" aria-label="9×9 대국판"></div></section>
     <footer><div class="turn"><output></output><b class="clock">90초</b></div><span class="message" role="status"></span>
       <nav><button class="exit">기권</button><button class="pass">패스</button></nav></footer>
     <dialog aria-labelledby="kingdom-title"><h2 id="kingdom-title">그레이트 킹덤</h2>
@@ -91,7 +91,7 @@ export function openKingdom({onExit,looks,onMove,side,position}){
     };
     cells.append(b);return b;
   });
-  const board=scene(get('canvas'),cells,looks,draw);
+  const board=scene(get('canvas'),cells,looks,draw,lambs);
   function draw(){
     board.paint(position,overhead,owners);
     angle.disabled=cells.classList.contains('flat');

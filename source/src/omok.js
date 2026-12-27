@@ -497,7 +497,7 @@ function startCountdown(r,m,t,leader,direct) {
   cancelSearch(); clearInput();
   // 유배지 포인트 오목을 제외하면 선공은 대결마다 무작위. 두 쪽의 예약 확인 전에는 이동 신호에서 선택을 지우지 않는다.
   const me = leader === !!(m.g & 1) ? 1 : 2;
-  S = {phase:'count', op:r.id, opName:playerName(r), leader, me, g:m.g, kind:m.kind,
+  S = {phase:'count', op:r.id, opName:playerName(r), opNick:r.nick, opLook:r.look, leader, me, g:m.g, kind:m.kind,
     channel:NET.channel, t0:t, seen:t, next:0, confirmed:leader, direct};
   // Freeze elapsed stay once; the two performance clocks have different origins.
   if (S.kind==='point') S.stay=exileSince===null ? 0 : Math.max(0,Math.floor(t-exileSince));
@@ -532,7 +532,7 @@ function signal() {
   const {op,kind,channel,g,rank,done,confirmed} = S;
   if (!confirmed) return sendDirect(op,{t:S.direct?'accept':'paired',g,kind,channel,...S.reservation});
   const info = rank?.me ? {uid:rank.me, match:rank.match, mySchool:rank.mySchool, opSchool:rank.opSchool} : null;
-  sendDirect(op,{t:'ready',version:version(kind),g,stay:S.stay,done:!!done, ack:S.phase === 'play', ...info});
+  sendDirect(op,{t:'ready',version:version(kind),g,stay:S.stay,lamb:!!P.lamb,done:!!done, ack:S.phase === 'play', ...info});
 }
 function ready(m) {
   if (S.phase === 'play') {
@@ -541,6 +541,11 @@ function ready(m) {
   }
   if (S.phase !== 'count') return;
   if (m.version!==version(S.kind)) { close(); notify('게임 버전이 달라요. 두 사람 모두 새로고침해 주세요.'); return; }
+  // 이동 신호보다 늦게 받은 변신도 대결 준비 시점에 확정한다. 구버전은 기존 이동 정보 사용.
+  if (typeof m.lamb==='boolean') {
+    S.opLamb=m.lamb;
+    S.opName=playerName({nick:S.opNick,lamb:m.lamb});
+  }
   if (S.kind==='point') {
     if (!Number.isSafeInteger(m.stay) || m.stay<0 || (S.peerStay!==undefined && S.peerStay!==m.stay)) return;
     S.peerStay=m.stay;
@@ -804,6 +809,12 @@ function practiceBoard(kind) {
   launchBoard(S);
   cue('start');
 }
+// 내 자리부터 고정한다. 흑백·공수 순서가 바뀌어도 각자의 외형을 유지한다.
+function duelPlayers(s) {
+  const peer=s.op===undefined ? null : REMOTE.find(r=>r.alive && r.id===s.op);
+  const look=peer?.look ?? s.opLook;
+  return {looks:[LOOK,look<192 ? look : (LOOK^37)],lambs:[!!P.lamb,s.opLamb ?? !!peer?.lamb]};
+}
 function launchBoard(s) {
   const solo = s.phase === 'practice';
   clearInput(); show(true);
@@ -829,10 +840,9 @@ function launchBoard(s) {
     if (t-s.seen > RECOVERY) return disconnect();
     if (s.boardGame.move(move,t)) boardTick(t,true);
   };
-  const opponent = solo ? null : REMOTE.find(r => r.id === s.op);
-  const looks = [LOOK, opponent?.look ?? (LOOK ^ 37)];
+  const {looks,lambs}=duelPlayers(s);
   if (s.kind === 'equation') {
-    const options = {onExit, looks, lambs:[!!P.lamb,!!opponent?.lamb], myName:nickText(NICK.code,P.lamb), opName:s.opName};
+    const options = {onExit, looks, lambs, myName:nickText(NICK.code,P.lamb), opName:s.opName};
     if (solo) {
       s.practice = true;
       s.screen = openEquationPractice(options, (secret, rounds) => {
@@ -860,7 +870,7 @@ function launchBoard(s) {
   }
   s.screen = baseball
     ? openBaseball({
-        solo, onExit, looks, opName: solo ? '' : s.opName,
+        solo, onExit, looks, lambs, opName: solo ? '' : s.opName,
         onSecret: digits => {
           if (S !== s || s.phase !== 'play' || el.confirm.open || P.help) return;
           const t = now(); if (t - s.seen > RECOVERY) return disconnect();
@@ -872,7 +882,7 @@ function launchBoard(s) {
           if (s.boardGame.guess(digits, t)) boardTick(t, true);
         },
       })
-    : (kingdom ? openKingdom : baduk ? openBaduk : openChess)({solo,onExit,looks,onMove,side:s.boardGame?.side,position:s.boardGame?.position});
+    : (kingdom ? openKingdom : baduk ? openBaduk : openChess)({solo,onExit,looks,lambs,onMove,side:s.boardGame?.side,position:s.boardGame?.position});
   if (!solo) boardTick(now(),true);
 }
 function closeBoard() {
@@ -1143,9 +1153,9 @@ function render() {
   el.card.classList.toggle('bidding',!!(playing && S.point?.bidding));
   el.card.classList.toggle('finished',board && !playing);
   if (board && !table) {
-    const s=S, look=REMOTE.find(r=>r.id===s.op)?.look;
+    const s=S,{looks,lambs}=duelPlayers(s);
     const allowed=()=>S===s && s.phase==='play' && !s.resigning && !el.confirm.open && !P.help;
-    table=openTable(el,s,[LOOK,look<192?look:(LOOK^37)],place,allowed,button);
+    table=openTable(el,s,looks,place,allowed,button,lambs);
   }
   el.b.replaceChildren(); el.extra.replaceChildren();
   el.inbox.hidden = S.phase !== 'pick' || S.op !== undefined;
@@ -1172,7 +1182,7 @@ function render() {
       <path d="M27 54Q32 43 43 42" fill="none" stroke="#fffbd7" stroke-width="8" stroke-linecap="round"/>
       <rect x="6" y="67" width="88" height="16" rx="8" fill="#a45b49"/></svg>`;
     const bellURL = location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/halli-galli/' : './halli-galli/';
-    const openBell = () => location.assign(bellURL);
+    const openBell = () => location.assign(bellURL+(P.lamb?'?lamb=1':''));
     const onlineBell = button('할리갈리', () => pick('bell'), 'recruit bell-online');
     onlineBell.dataset.kind = 'bell';
     onlineBell.setAttribute('aria-label','할리갈리 온라인 대결');
@@ -1185,7 +1195,7 @@ function render() {
     }
     const local = button('그레이트 킹덤 · 한 기기 2인', () => {
       cancelSearch(); close();
-      location.assign(location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/great-kingdom/' : './great-kingdom/');
+      location.assign((location.protocol === 'file:' ? 'https://arthong1.github.io/rabbit-heaven/great-kingdom/' : './great-kingdom/')+(P.lamb?'?lamb=1':''));
     }, 'local-play');
     local.setAttribute('aria-label','그레이트 킹덤 한 기기 2인');
     button('게임 도감', null).dataset.guide = '';

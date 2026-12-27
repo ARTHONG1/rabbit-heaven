@@ -63,7 +63,7 @@ const crown=icon('M3 7l5 4 4-8 4 8 5-4-3 10H6Z M6 21h12 M12 12v1');
 const library=icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14');
 const sideLabel=(s,side)=>`<div class="side" data-side="${s}"><i></i>${color(s)}${side===s?'(나)':''}</div>`;
 
-export function openChess({position=initialPosition(),side='w',looks,onMove,onExit,solo=false}) {
+export function openChess({position=initialPosition(),side='w',looks,lambs,onMove,onExit,solo=false}) {
   const root=document.createElement('section'); root.id='chess'; root.role='dialog';
   root.setAttribute('aria-modal','true'); root.setAttribute('aria-label',solo?'체스 연습':'체스 대결');
   root.innerHTML=`<style>${css}</style><header>
@@ -79,7 +79,7 @@ export function openChess({position=initialPosition(),side='w',looks,onMove,onEx
   const get=q=>root.querySelector(q), canvas=get('canvas'), dialog=get('dialog');
   const black=side==='b', turn=get('.turn'), timer=get('.turn em');
   let scene;
-  try { scene=chessScene(canvas,black,looks); } catch(e) {console.warn('체스판 3D 초기화 실패',e);}
+  try { scene=chessScene(canvas,black,looks,lambs); } catch(e) {console.warn('체스판 3D 초기화 실패',e);}
   let selected=-1,cursor=-1,last=null,moves=[],steep=false,gameStatus;
   let task=-1,until=0,finished=false,message='',tick;
   const mission=()=>missions[task];

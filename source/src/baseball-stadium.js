@@ -3,6 +3,7 @@ import { webgl } from './webgl.js';
 import { Mesh, xf, box, cyl, sphere, lathe, torus } from './mesh.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg, rabbitPaintGL } from './rabbit.js';
 import { rabbitScale } from './growth.js';
+import { lambMeshes } from './lamb.js';
 
 const HOME_Z = 5.2;
 const MOUND_Z = -1.2;
@@ -276,9 +277,10 @@ function buildRabbitRig() {
   const ear = rabbitEar(true);
   for (const side of [-1,1]) head.merge(ear, xf(side*0.095,0.16,-0.06,side*0.24,1,1,1,-0.18));
 
-  const arm = new Mesh();
-  arm.merge(rabbitLeg(false, true), xf(0,0,0));
+  return { body, head, front: rabbitLeg(false, true) };
+}
 
+function buildEquipment() {
   const makeCap = (color, visor) => {
     const cap = new Mesh();
     cap.merge(lathe([[0.23,-0.02],[0.225,0.045],[0.165,0.12],[0.01,0.145]], 24, color, 2), xf(0,0.13,0.02));
@@ -299,7 +301,6 @@ function buildRabbitRig() {
   glove.merge(sphere(0.15,10,[0.58,0.31,0.14],0), xf(0,-0.34,0.05,0,1.15,0.95,0.72));
 
   return {
-    body, head, arm,
     capBlue: makeCap([0.16,0.58,0.88],[0.1,0.38,0.65]),
     capRed: makeCap([0.88,0.28,0.36],[0.64,0.16,0.24]),
     bat, ball, glove,
@@ -316,9 +317,11 @@ const clamp01 = x => Math.max(0, Math.min(1, x));
 const easeOutCubic = t => 1 - (1 - t) ** 3;
 const easeInOutQuad = t => (t < 0.5 ? 2*t*t : 1 - (-2*t + 2) ** 2 / 2);
 
-export function createStadiumStage(canvas) {
+export function createStadiumStage(canvas, { lambs = [] } = {}) {
+  // 외형은 나/상대 순서로 고정하고 공수 교대 때 역할만 바꾼다.
+  const players = [!!lambs[0], !!lambs[1]];
   const gl = webgl(canvas,{ alpha: true, antialias: true });
-  if (!gl) return createFallback2D(canvas);
+  if (!gl) return createFallback2D(canvas, players);
 
   let program, shadowFb, shadowTex, meshes, rafId = 0, disposed = false;
   const resources = [];
@@ -367,37 +370,57 @@ export function createStadiumStage(canvas) {
       };
     }
 
-    const rig = buildRabbitRig();
+    const uploadParts = parts => Object.fromEntries(Object.entries(parts).map(([name, mesh]) => [name, upload(mesh)]));
     meshes = {
       shadowSize, uVP: loc('uVP'), uLightVP: loc('uLightVP'), uDepth: loc('uDepth'), uCamPos: loc('uCamPos'),
       ground: upload(buildGroundMesh()), props: upload(buildStadiumProps()),
-      body: upload(rig.body), head: upload(rig.head), arm: upload(rig.arm),
-      capBlue: upload(rig.capBlue), capRed: upload(rig.capRed),
-      bat: upload(rig.bat), ball: upload(rig.ball), glove: upload(rig.glove),
-      spark: upload(rig.spark), sparkMint: upload(rig.sparkMint),
+      ...uploadParts(buildEquipment()),
+      rabbit: players.includes(false) ? uploadParts(buildRabbitRig()) : null,
+      lamb: players.includes(true) ? uploadParts(lambMeshes(false)) : null,
     };
   } catch (e) {
     console.warn('3D 야구장을 2D로 표시합니다.', e);
-    return createFallback2D(canvas);
+    return createFallback2D(canvas, players);
   }
 
   const lightVP = mat4Mul(mat4Ortho(-17,17,-15,17,1,60), mat4LookAt([-12,24,11],[0,0,-2]));
 
-  function drawRabbit(cmds, o) {
-    const root = mat4TRS(o.x, o.y, o.z, o.yaw, o.pitch||0, o.roll||0, o.scale||1);
-    cmds.push(() => meshes.body(root, o.look));
-    const headM = mat4Mul(root, mat4TRS(0, 1.03, 0.35, o.headYaw||0, o.headPitch||0, o.headRoll||0, 1));
-    cmds.push(() => meshes.head(headM, o.look));
-    cmds.push(() => (o.cap === 'blue' ? meshes.capBlue : meshes.capRed)(headM, -1));
-    const lArmM = mat4Mul(root, mat4TRS(-0.19, 0.56, 0.32, 0, o.leftArmPitch??-0.35, o.leftArmRoll??0.14, 1));
-    cmds.push(() => meshes.arm(lArmM, o.look));
-    if (o.withGlove) cmds.push(() => meshes.glove(lArmM, -1));
-    const rArmM = mat4Mul(root, mat4TRS(0.19, 0.56, 0.32, 0, o.rightArmPitch??-0.35, o.rightArmRoll??-0.14, 1));
-    cmds.push(() => meshes.arm(rArmM, o.look));
-    if (o.withBat) {
-      const batM = mat4Mul(rArmM, mat4TRS(0.02, -0.36, 0.08, o.batExtraYaw||0, o.batPitch??0.2, o.batRoll??-0.5, 1.06));
-      cmds.push(() => meshes.bat(batM, -1));
+  function drawPlayer(cmds, o, lamb, time) {
+    const rig = lamb ? meshes.lamb : meshes.rabbit;
+    const root = mat4TRS(o.x, o.y, o.z, o.yaw, o.pitch, o.roll, o.scale);
+    // 양털은 정점 고유색을 쓰며 눈은 토끼와 같은 각막 재질(17)이다.
+    cmds.push(() => rig.body(root, o.look));
+    const headM = mat4Mul(root, mat4TRS(0, lamb ? 1.097 : 1.03, lamb ? 0.431 : 0.35, o.headYaw, o.headPitch, o.headRoll));
+    cmds.push(() => rig.head(headM, o.look));
+    if (lamb) {
+      // 상체가 기울어도 뒷발굽은 바닥 기준으로 딛고, 점프할 때만 접는다.
+      const stance = mat4TRS(o.x, o.y, o.z, o.yaw, 0, 0, o.scale);
+      const jump = clamp01((o.y - (o.withGlove ? 0.22 : 0)) * 2);
+      for (const side of [-1, 1]) {
+        const back = mat4Mul(stance, mat4TRS(side*0.184, 0.526, -0.359, side*0.045, jump*(0.53 + side*0.13)));
+        const droop = 1.78 + 0.063*Math.sin(time*2.6 + side) - 0.21*jump;
+        const ear = mat4Mul(headM, mat4TRS(side*0.313, 0.053, 0.083, 0, 0.18, -side*droop));
+        cmds.push(() => rig.back(back, o.look), () => rig.ear(ear, o.look));
+      }
     }
+    const cap = lamb ? mat4Mul(headM, mat4TRS(0, 0.16, 0, 0, 0, 0, 1.23)) : headM;
+    cmds.push(() => (o.cap === 'blue' ? meshes.capBlue : meshes.capRed)(cap));
+    const armX = lamb ? 0.24 : 0.19, armY = lamb ? 0.59 : 0.56, armZ = lamb ? 0.36 : 0.32;
+    // 발굽을 높이 들 때는 공과 글러브가 볼을 파고들지 않게 벌린다.
+    const spread = lamb ? 0.58 * clamp01(-o.rightArmPitch - 1.5) : 0;
+    const lArmM = mat4Mul(root, mat4TRS(-armX, armY, armZ, 0, o.leftArmPitch, 0.14 + spread));
+    cmds.push(() => rig.front(lArmM, o.look));
+    if (o.withGlove) {
+      const glove = lamb ? mat4Mul(lArmM, mat4TRS(0, -0.14, 0)) : lArmM;
+      cmds.push(() => meshes.glove(glove));
+    }
+    const rArmM = mat4Mul(root, mat4TRS(armX, armY, armZ, 0, o.rightArmPitch, (o.rightArmRoll ?? -0.14) - spread));
+    cmds.push(() => rig.front(rArmM, o.look));
+    if (o.withBat) {
+      const batM = mat4Mul(rArmM, mat4TRS(0.02, lamb ? -0.49 : -0.36, 0.08, o.batExtraYaw, o.batPitch, o.batRoll, 1.06));
+      cmds.push(() => meshes.bat(batM));
+    }
+    return rArmM;
   }
 
   function frame(nowMs) {
@@ -523,8 +546,16 @@ export function createStadiumStage(canvas) {
       () => meshes.ground(mat4Identity(), -1),
       () => meshes.props(mat4Identity(), -1),
     ];
-    drawRabbit(cmds, pitcherPose);
-    drawRabbit(cmds, batterPose);
+    const batter = state.batterIsPlayer ? 0 : 1;
+    const pitcherLamb = players[1 - batter];
+    const throwingArm = drawPlayer(cmds, pitcherPose, pitcherLamb, tSec);
+    drawPlayer(cmds, batterPose, players[batter], tSec);
+    if (pitcherLamb && p < 0.4) {
+      // 와인드업 중에는 오른쪽 앞발굽에 붙이고 릴리스 직후 투구 궤도로 잇는다.
+      const held = mat4Mul(throwingArm, mat4TRS(0, -0.58, 0.1));
+      const release = clamp01((p - 0.32) / 0.08);
+      ballPos = ballPos.map((v, i) => held[12+i]*(1-release) + v*release);
+    }
     if (ballVisible) cmds.push(() => meshes.ball(mat4TRS(ballPos[0], ballPos[1], ballPos[2], ballSpin, ballSpin*0.7, 0, 1.08), -1));
 
     gl.useProgram(program);
@@ -580,8 +611,21 @@ export function createStadiumStage(canvas) {
   };
 }
 
-function createFallback2D(canvas) {
+function createFallback2D(canvas, players) {
   const ctx2d = canvas.getContext('2d');
+  let batter = 0;
+  function player(x, y, r, lamb) {
+    function dot(dx, dy, size, color) {
+      ctx2d.fillStyle = color;
+      ctx2d.beginPath(); ctx2d.arc(x + dx*r, y + dy*r, size*r, 0, Math.PI*2); ctx2d.fill();
+    }
+    if (!lamb) return dot(0, 0, 1, '#fff9ec');
+    for (const side of [-1, 1]) dot(side, 0, 0.32, '#ffbfa1');
+    dot(0, 0, 1, '#d82628');
+    dot(0, 0.22, 0.68, '#ffdfb6');
+    for (const side of [-1, 1]) dot(side*0.3, 0.17, 0.11, '#391c16');
+    dot(0, 0.45, 0.1, '#cc6254');
+  }
   let rafId = 0, disposed = false, action = null;
   function draw(nowMs) {
     if (disposed) return;
@@ -600,9 +644,8 @@ function createFallback2D(canvas) {
     ctx2d.moveTo(w*0.5, h*0.84); ctx2d.lineTo(w*0.68, h*0.62);
     ctx2d.lineTo(w*0.5, h*0.42); ctx2d.lineTo(w*0.32, h*0.62);
     ctx2d.closePath(); ctx2d.fill();
-    ctx2d.fillStyle = '#fff9ec';
-    ctx2d.beginPath(); ctx2d.arc(w*0.5, h*0.58, 15, 0, Math.PI*2); ctx2d.fill();
-    ctx2d.beginPath(); ctx2d.arc(w*0.42, h*0.8, 17, 0, Math.PI*2); ctx2d.fill();
+    player(w*0.5, h*0.58, 15, players[1 - batter]);
+    player(w*0.42, h*0.8, 17, players[batter]);
     if (action) {
       const p = (nowMs - action.startedAt) * 0.001;
       if (!action.impactFired && p >= 0.72) { action.impactFired = true; action.onImpact?.(); }
@@ -614,7 +657,9 @@ function createFallback2D(canvas) {
   }
   rafId = requestAnimationFrame(draw);
   return {
-    setPlayers() {},
+    setPlayers({ batterIsPlayer }) {
+      if (typeof batterIsPlayer === 'boolean') batter = batterIsPlayer ? 0 : 1;
+    },
     toggleView() { return 'broadcast'; },
     playPitch(kind, { onImpact, onDone } = {}) {
       action = { kind, startedAt: performance.now(), duration: kind === 'homerun' ? 1.8 : 1.3, onImpact, impactFired: false, onDone, doneFired: false };

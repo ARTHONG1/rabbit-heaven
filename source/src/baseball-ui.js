@@ -190,7 +190,7 @@ function playResultSound(kind) {
   else cue('miss');
 }
 
-export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = '상대 토끼', onSecret, onGuess }) {
+export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [], opName = lambs[1] ? '상대 양' : '상대 토끼', onSecret, onGuess }) {
   const root = document.createElement('div');
   root.id = 'baseball';
   root.innerHTML = `<style>${CSS}</style>
@@ -273,7 +273,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
   document.body.append(root);
 
   const q = s => root.querySelector(s);
-  const stage = createStadiumStage(q('canvas'));
+  const stage = createStadiumStage(q('canvas'), { lambs });
   const el = {
     inn: q('.v-inn'), role: q('.v-role'), tcell: q('.v-tcell'), time: q('.v-time'),
     lights: q('.lights'), lastTitle: q('.last-title'),

@@ -1,18 +1,19 @@
 import { webgl } from './webgl.js';
 import { chessBoard, chessMarkers } from './chess-board.js';
 import { renderer } from './table-gl.js';
-import { chessBunny, chessSeat } from './chess-bunny.js';
+import { seatModels } from './duel-actor.js';
+import { chessSeat } from './chess-bunny.js';
 import { chessPiece } from './chess-models.js';
 
 const heights={P:.69,N:.96,B:1.04,R:.82,Q:1.17,K:1.3};
-export function chessScene(canvas,black,looks) {
+export function chessScene(canvas,black,looks,lambs) {
   const gl=webgl(canvas,{alpha:false,antialias:true});
   if(!gl) return null;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let gpu,board,bunny,pieces,mark,state,move,raf,cam;
+  let gpu,board,players,pieces,mark,state,move,raf,cam;
   function init() {
     gpu=renderer(gl); board=gpu.upload(chessBoard(black));
-    bunny=gpu.upload(chessBunny());
+    players=seatModels(gpu,lambs);
     pieces=Object.fromEntries([...'PNBRQKpnbrqk'].map(c=>[c,gpu.upload(chessPiece(c))]));
     mark=Object.fromEntries(Object.entries(chessMarkers()).map(([k,m])=>[k,gpu.upload(m)]));
     resize();
@@ -56,7 +57,7 @@ export function chessScene(canvas,black,looks) {
     const myTurn=position.turn===(black?'b':'w');
     const seats=looks.map((look,i)=>chessSeat(i===0,look,sin,cos,(i===0)===myTurn ? .065 : arc*.09));
     function actors(){
-      for(const seat of seats) bunny(...seat);
+      seats.forEach((seat,i)=>players[i](...seat));
       for(const [model,x,y,z,a] of men) model(x,y,z,a);
     }
     gpu.pass(true); actors();

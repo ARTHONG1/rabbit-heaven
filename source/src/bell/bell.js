@@ -2,7 +2,7 @@ import {cue,sound,soundOn,toggleSound,stopSounds} from '../game-sound.js';
 import {actors} from './actors.js';
 import {Match,duration,goal} from './game.mjs';
 
-export function mountBell(root,table,exitOnline,seatName){
+export function mountBell(root,table,exitOnline,seatProfile){
   const online=!!table;
   const $=sel=>root.querySelector(sel), all=sel=>[...root.querySelectorAll(sel)];
   const dialog=$('dialog'), bell=$('#bell'), msg=$('#message');
@@ -13,13 +13,22 @@ export function mountBell(root,table,exitOnline,seatName){
     const s=document.createElement('i'); s.style.cssText=`left:${100*Math.random()}%;top:${100*Math.random()}%;width:${1+3*Math.random()}px;aspect-ratio:1;opacity:${.28+.72*Math.random()}`;$('.sky').append(s);
   }
   $('#seats').innerHTML=names.map((name,i)=>`<div class="seat"><div class="place"><svg viewBox="-95 -95 190 190" aria-hidden="true"><use href="#overhead" color="${colors[i]}"/></svg></div><div class="score">${name}<b><span>0</span><small> / ${goal}</small></b></div></div>`).join('');
-  const looks=online?[65,65,65,65]:null;
-  const react=actors($('canvas'),all('.place'),undefined,looks);
-  let pending,view,shown=-1;
+  let react,pending,view,shown=-1;
   const networkTime=()=>performance.now()+(table?.delta??0);
   const score=all('.score span');
   $('#cards').innerHTML=names.map((_,i)=>`<button class="card" aria-pressed="false"><span class="face"><em aria-hidden="true">${i+1}</em><strong></strong><span class="badge"><svg viewBox="-100 -115 200 182" aria-hidden="true"><use href="#rabbit" color="${colors[i]}"/></svg></span><svg class="mark" viewBox="-13 -13 26 26" aria-hidden="true"><use href="#paw"/></svg></span><svg class="back" viewBox="-105 -75 210 150" aria-hidden="true"><use href="#deckArt"/></svg></button>`).join('');
   const tiles=all('.card');
+  function setupActors(lambs,looks){
+    const slots=all('.place');
+    lambs.forEach((lamb,i)=>{
+      if(!lamb)return;
+      slots[i].querySelector('use').setAttribute('href','#lamb-overhead');
+      tiles[i].querySelector('.badge use').setAttribute('href','#lamb');
+      tiles[i].querySelector('.mark use').setAttribute('href','#hoof');
+    });
+    if(lambs[0])for(const icon of all('h1 use[href="#rabbit"],dialog use[href="#rabbit"]'))icon.setAttribute('href','#lamb');
+    react=actors($('canvas'),slots,lambs,looks);
+  }
   function soundIcon(){
     $('#sound use').setAttribute('href',soundOn()?'#loud':'#quiet');
     $('#sound').setAttribute('aria-label',soundOn()?'소리 끄기':'소리 켜기');
@@ -178,12 +187,13 @@ export function mountBell(root,table,exitOnline,seatName){
       $('#seconds').textContent='…';
       $('.tools span').textContent=`${order.length}인 대결 · 15점 선취`;
       $('#board').setAttribute('aria-label',`온라인 ${order.length}인 대결 · 내려다보기`);
+      const players=local(s.players),profiles=players.map(seatProfile);
       all('.seat').forEach((el,i)=>{
         el.hidden=i>=order.length;if(el.hidden)return;
-        const p=s.players[order[i]];looks[i]=p.look;
-        names[i]=i?`${p.nick}번`:'나';el.querySelector('.score').firstChild.textContent=names[i];
-        el.title=seatName(p);
+        names[i]=i?`${players[i].nick}번`:'나';el.querySelector('.score').firstChild.textContent=names[i];
+        el.title=profiles[i].title;
       });
+      setupActors(profiles.map(p=>p.lamb),players.map(p=>p.look));
       react(0,'win');
     }
     const previous=view;
@@ -208,7 +218,11 @@ export function mountBell(root,table,exitOnline,seatName){
   if(online){
     $('#pause').setAttribute('aria-label','온라인 도움말 및 나가기');
     $('dialog a').onclick=e=>{e.preventDefault();exitOnline();};
-  }else start();
+  }else{
+    const lamb=new URLSearchParams(location.search).get('lamb')==='1';
+    if(lamb)$('#board').setAttribute('aria-label','붉은 양과 연습 토끼 세 마리의 대결 · 내려다보기');
+    setupActors([lamb,false,false,false]);start();
+  }
   const timer=setInterval(tick,40);
-  return {display,close(){clearInterval(timer);dialog.close();react.close?.();stopSounds();}};
+  return {display,close(){clearInterval(timer);dialog.close();react?.close?.();stopSounds();}};
 }

@@ -4,7 +4,8 @@ import {deal} from './deck.mjs';
 
 const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const key=v=>typeof v==='string' && /^[0-9a-f]{16}$/.test(v);
-const profile=p=>p && key(p.id) && int(p.nick,1,9999999) && int(p.look,0,191);
+const profile=p=>p && key(p.id) && int(p.nick,1,9999999) && int(p.look,0,191) &&
+  (p.lamb===undefined || typeof p.lamb==='boolean');
 const pair=p=>Array.isArray(p)&&p.length===2&&p[0]!==p[1]&&p.every(i=>int(i,0,3));
 const card=c=>c && typeof c.op==='string' && [c.a,c.b,c.value].every(v=>int(v,1,81)) &&
   ({'+':c.a+c.b,'−':c.a-c.b,'×':c.a*c.b,'÷':c.a/c.b})[c.op]===c.value;
@@ -58,7 +59,7 @@ function validState(s,host,me){
 export class Table {
   constructor(local,sendDirect,display){
     this.local=local;
-    this.me={id:session(local),nick:local.nick,look:local.look};
+    this.me={id:session(local),nick:local.nick,look:local.look,lamb:!!local.lamb};
     this.display=display;
     this.send=(data,to)=>sendDirect(address(to),{t:'bell',channel:local.channel,to,source:this.id,data});
     this.members=new Map();this.host='';this.phase='wait';
@@ -142,7 +143,7 @@ export class Table {
       }
       if(m.kind==='join'&&this.phase==='wait'&&(member||this.members.size<3&&(!this.until||t<this.until))){
         this.host=this.id;
-        this.members.set(from,{person:{id:from,nick:m.person.nick,look:m.person.look},seen:t});
+        this.members.set(from,{person:{id:from,nick:m.person.nick,look:m.person.look,lamb:m.person.lamb},seen:t});
         if(!member){this.until ||= t+RECRUIT_MS;this.next=0;}
       }else if(member)member.seen=t;
       if(this.members.has(from)&&Number.isFinite(m.stamp))this.send({kind:'pong',stamp:m.stamp,at:t},from);
@@ -176,7 +177,7 @@ export class Table {
       if(!this.members.size){this.host='';this.until=0;}
     }
   }
-  tick(t,players){
+  tick(t,players,lamb=this.me.lamb){
     this.now=t;
     if(this.phase==='done')return;
     if(this.state?.answer?.final&&t+this.delta>=this.state.until)return this.finish('win');
@@ -187,6 +188,7 @@ export class Table {
       if(this.phase==='done')return;
     }
     if(this.phase==='wait'){
+      if(this.me.lamb!==lamb){this.me.lamb=lamb;this.next=0;}
       if(this.leader&&t>=this.until&&!Array.from(this.members.values()).some(p=>p.confirm))return this.begin(t);
       if(this.host&&!this.leader&&t-this.last>3500)this.changeHost(t);
       if(t<this.next)return;

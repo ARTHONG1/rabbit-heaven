@@ -1,6 +1,6 @@
 import { webgl } from '../webgl.js';
-import { Mesh, lathe, torus, xf } from '../mesh.js';
-import { chessBunny } from '../chess-bunny.js';
+import { lathe, torus, xf } from '../mesh.js';
+import { seatActor } from '../duel-actor.js';
 import { rabbitScale } from '../growth.js';
 import { renderer } from '../table-gl.js';
 
@@ -33,10 +33,10 @@ const metal={shade:`if(m==12){
   gold+=vec3(.62,.66,.61)*glow+vec3(.38,.24,.13)*band;
   frag=vec4(gold*(.79+.21*vis),1.);return;
 }`};
-export function actors(canvas,slots,look=localLook(),onlineLooks=null){
+export function actors(canvas,slots,lambs,onlineLooks=null){
   const gl=webgl(canvas,{alpha:true,antialias:true});
   if(!gl)return ()=>{};
-  const looks=onlineLooks??[look,67,71,70];
+  const looks=onlineLooks??[localLook(),67,71,70],look=looks[0];
   if(!onlineLooks&&looks.slice(1).includes(64+(look&7)))looks[looks.indexOf(64+(look&7),1)]=65;
   const bell=canvas.getRootNode().getElementById('bell');
   const moves=slots.map(()=>null);
@@ -44,8 +44,12 @@ export function actors(canvas,slots,look=localLook(),onlineLooks=null){
   const queue=()=>{if(scene&&!frame)frame=requestAnimationFrame(paint);};
   function init(){
     try{
-      const gpu=renderer(gl,metal),foot=new Mesh();
-      scene={gpu,rabbit:gpu.upload(chessBunny(foot)),paw:gpu.upload(foot),
+      const gpu=renderer(gl,metal),models=new Map();
+      for(const lamb of new Set(lambs)){
+        const {body,paw}=seatActor(lamb,true);
+        models.set(lamb,{body:gpu.upload(body),paw:gpu.upload(paw)});
+      }
+      scene={gpu,models,
         seats:[[.96,.54,.17],[.71,.29,.19],[.16,.52,.61],[.61,.32,.65]].map(color=>gpu.upload(cushion(color))),
         bell:gpu.upload(dome()),knob:gpu.upload(lathe([[.095,.72],[.095,.89],[.265,.93],[.285,.98],[.265,1.03],[.001,1.045]],64,brass,12))};
       queue();
@@ -53,7 +57,7 @@ export function actors(canvas,slots,look=localLook(),onlineLooks=null){
   }
   function paint(t){
     frame=0;if(!scene || gl.isContextLost())return;
-    const {gpu,rabbit,paw,seats,bell:base,knob}=scene;
+    const {gpu,models,seats,bell:base,knob}=scene;
     const rect=canvas.getBoundingClientRect(),{width:w,height:h}=rect;
     if(!w||!h)return;
     const ratio=Math.min(devicePixelRatio,2,Math.sqrt(3600000/(w*h)));
@@ -71,15 +75,17 @@ export function actors(canvas,slots,look=localLook(),onlineLooks=null){
       if(slot.parentElement.hidden)return ()=>{};
       const [x,z,diameter]=anchor(slot),yaw=Math.atan2(bx-x,bz-z);
       const pad=diameter/1.56, scale=pad*.92*rabbitScale(looks[i],0);
-      const action=moves[i], f=action?Math.min(1,(t-action.t)/660):1;
+      const action=moves[i], f=action?Math.max(0,Math.min(1,(t-action.t)/660)):1;
       if(f<1)queue();else moves[i]=null;
       const arc=f<1?Math.sin(Math.PI*Math.sqrt(f))**2:0;
       const jump=action?.win?arc:0, miss=arc-jump;
       push=Math.max(push,Math.max(0,1-5*f));
       const a=yaw+miss*.14*Math.sin(5*Math.PI*f),d=(jump*.123-miss*.09)*scale;
       const pos=[x+Math.sin(a)*d,.231*pad+jump*.27*scale,z+Math.cos(a)*d,a,scale,looks[i]];
-      const hand=pos.slice();hand[1]+=jump*.21*scale;hand[0]+=Math.sin(a)*jump*.13*scale;hand[2]+=Math.cos(a)*jump*.13*scale;
-      return ()=>{seats[i](x,0,z,0,pad);rabbit(...pos);paw(...hand);};
+      const hand=pos.slice(),reach=jump*scale*(lambs[i] ? .22 : .13);
+      hand[1]+=jump*.21*scale;hand[0]+=Math.sin(a)*reach;hand[2]+=Math.cos(a)*reach;
+      const {body,paw}=models.get(lambs[i]);
+      return ()=>{seats[i](x,0,z,0,pad);body(...pos);paw(...hand);};
     });
     for(const depth of [true,false]){
       gpu.pass(depth);for(const pose of poses)pose();

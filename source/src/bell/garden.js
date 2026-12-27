@@ -54,7 +54,9 @@ export function initBell(el,show){
       modal.append(host);document.body.append(modal);modal.showModal();
       view=mountBell(root,table,again=>{stop();if(again)begin();}, p=>{
         const id=parseInt(p.id.slice(0,8),16);
-        return playerName({nick:p.nick,lamb:p.id===table.id ? P.lamb : REMOTE.find(r=>r.alive && r.id===id)?.lamb});
+        // 구버전 방장이 변신 정보를 보내지 않으면 정원의 마지막 모습을 쓴다.
+        const lamb=p.lamb ?? (p.id===table.id ? P.lamb : !!REMOTE.find(r=>r.alive && r.id===id)?.lamb);
+        return {lamb,title:playerName({nick:p.nick,lamb})};
       });
       const main=root.querySelector('main');main.tabIndex=-1;main.style.outline='none';main.focus();
     }
@@ -82,12 +84,12 @@ export function initBell(el,show){
     }
     offline=0;
     if(!table){
-      const local={id:NET.id,channel:NET.channel,ticket:ticket(REMOTE,t),nick:NICK.code||1+NET.id%9999999,look:LOOK};
+      const local={id:NET.id,channel:NET.channel,ticket:ticket(REMOTE,t),nick:NICK.code||1+NET.id%9999999,look:LOOK,lamb:P.lamb};
       table=new Table(local,send,display);
     }
     if(NET.channel!==table.local.channel)return stop();
     if(!table.online)table.status(true,t);
-    table.tick(t,REMOTE);
+    table.tick(t,REMOTE,P.lamb);
     if(table.phase==='wait'){
       NET.wait=table.wait;NET.ticket=table.local.ticket;
       waiting(t);

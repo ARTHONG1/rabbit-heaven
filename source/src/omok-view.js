@@ -65,23 +65,35 @@ function flatBoard(g,{w,h,size:N,unit,pitch,step:s,sin,at},board) {
   }
   board.forEach((c,i)=>{if(c)disk(g,...at(i,.097*pitch/PITCH),s,c);});
 }
-// WebGL이 없을 때도 내 토끼는 아래, 상대 토끼는 위에서 서로 마주 본다.
-function flatPlayers(g,{w,h,unit,sin,room},me,looks) {
+// WebGL이 없을 때도 나는 아래, 상대는 위에서 서로 마주 본다.
+function flatPlayers(g,{w,h,unit,sin,room},{me,last,board},looks,lambs,arc) {
   const coats=['#ecd4b8','#f8f6f1','#a7a6a3','#b67d57','#72584e','#eda663','#e8b7a7','#9a9fb4'];
   const scale=unit*room, distance=4.5*unit*sin+1.3*scale;
   function oval(x,y,a,b,color,angle=0) {
     g.beginPath();g.ellipse(x,y,a,b,angle,0,Math.PI*2);g.fillStyle=color;g.fill();
   }
   for(const k of [0,1]) {
-    const side=k?-1:1, coat=coats[looks[k]&7], black=(k?3-me:me)===1;
+    const side=k?-1:1, color=k?3-me:me, lamb=lambs[k];
+    const coat=lamb?'#d8363e':coats[looks[k]&7], face=lamb?'#ffdfb6':coat;
+    const reach=lamb&&arc&&last.some(i=>board[i]===color) ? .2*arc : 0;
     g.save();g.translate(w/2,h/2+side*distance);g.scale(scale*side,scale*side);
-    oval(0,.15,1.24,.89,'#e8bb69');oval(0,.15,1.17,.82,black?'#313344':'#fff6db');
+    oval(0,.15,1.24,.89,'#e8bb69');oval(0,.15,1.17,.82,color===1?'#313344':'#fff6db');
     oval(0,.19,.71,.68,coat);oval(0,.8,.21,.21,'#fff6e7');
     for(const d of [-1,1]) {
-      oval(.48*d,.32,.18,.83,coat,-.55*d);oval(.48*d,.32,.10,.69,'#ffad9b',-.55*d);
-      oval(.56*d,-.73,.17,.29,coat);oval(.56*d,-.88,.14,.12,'#fff6e7');
+      if(lamb) {
+        for(let j=0;j<3;j++)oval((.54-j*.09)*d,.18+j*.22,.24,.23,coat);
+        oval(.77*d,-.24,.36,.18,face,.33*d);oval(.78*d,-.23,.24,.10,'#ff9487',.33*d);
+      } else {
+        oval(.48*d,.32,.18,.83,coat,-.55*d);oval(.48*d,.32,.10,.69,'#ffad9b',-.55*d);
+      }
+      const y=-.73-(d<0?reach:0);
+      oval(.56*d,y,.17,.29,face);oval(.56*d,y-.15,.14,.12,lamb?'#553226':'#fff6e7');
     }
-    oval(0,-.35,.65,.65,coat);oval(0,-.79,.33,.28,'#fff4dd');
+    oval(0,-.35,.65,.65,face);oval(0,-.79,.33,.28,'#fff4dd');
+    if(lamb) {
+      oval(0,.36,.4,.12,'#087967');oval(0,.44,.13,.13,'#ffcc43');
+      for(let j=-2;j<=2;j++)oval(j*.23,.14-j*j*.055,.21,.19,j?'#ec4442':'#fff4dd');
+    }
     for(const d of [-1,1]) {
       oval(.34*d,-.56,.088,.115,'#201a23');oval(.34*d-.023,-.55,.031,.036,'white');
     }
@@ -107,13 +119,13 @@ function loupe(g,cam,state) {
   circle(g,0,0,s*.49);g.strokeStyle=state.valid?'#007b67':'#e13a40';g.lineWidth=3;g.stroke();g.restore();
 }
 // 판정과 무관한 표시만 별도 캔버스에 그려 포인터를 움직일 때 3D 재렌더링을 피한다.
-export function overlay(g,cam,state,flat,lift=0,looks=[0,1]) {
+export function overlay(g,cam,state,flat,lift=0,looks=[0,1],lambs=[],arc=0) {
   const {w,h,at,step:s}=cam, {board,last,markers,confirmed,restart,highlight,ghost,cursor,lines,lens}=state;
   const scale=cam.pitch/PITCH;
   g.clearRect(0,0,w,h);g.save();
   if(flat) {
     flatBoard(g,cam,board);
-    if(cam.size===19)flatPlayers(g,cam,state.me,looks);
+    if(cam.size===19)flatPlayers(g,cam,state,looks,lambs,arc);
   }
   for(const i of last) {
     circle(g,...at(i,.11*scale+lift),s*.18);g.lineWidth=Math.max(1.5,s*.065);

@@ -66,7 +66,7 @@ export function bowl(color) {
   return m;
 }
 // 위에서 보아도 얼굴과 두 귀가 나뉘도록 앉은 몸 위에서 머리를 들고 앞발을 뻗는다.
-export function pointPlayers() {
+function pointRabbit() {
   const bunny=new Mesh(),paw=new Mesh(),ear=rabbitEar(true),front=rabbitLeg(false,true),back=rabbitLeg(true,true);
   bunny.merge(rabbitBody(true),xf(0,0,0,0,1.1,.9,.75));
   bunny.merge(rabbitHead(true),xf(0,.93,.23,0,1.42,1.32,1.2,-.87));
@@ -75,13 +75,16 @@ export function pointPlayers() {
     bunny.merge(back,xf(.32*side,.38,-.08,.23*side));
     (side===1?paw:bunny).merge(front,xf(.28*side,.56,.29,.15*side,1.24,.92,1,-.86));
   }
+  return {bunny,paw};
+}
+export function pointPlayers(withRabbit=true) {
   const cushion=color=>{
     const m=new Mesh();
     m.merge(sphere(1,16,color),xf(0,.058,0,0,.86,.088,.56));
     m.merge(torus(1,.026,48,8,gold,2),xf(0,.101,0,0,.78,.74,.51));
     return m;
   };
-  return {bunny,paw,darkSeat:cushion([.135,.155,.25]),lightSeat:cushion([.99,.81,.54])};
+  return {...(withRabbit?pointRabbit():{}),darkSeat:cushion([.135,.155,.25]),lightSeat:cushion([.99,.81,.54])};
 }
 
 export function pointSeat(near,look,{room,sin,cos},reach=0) {

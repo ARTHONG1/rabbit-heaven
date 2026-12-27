@@ -24,9 +24,9 @@ export function tableState(s,target=-1) {
     last:p?[...p.last]:clock.stones.slice(-1),ghost:!p&&valid?target:-1,
     lines:p?p.lines:clock.winner?lines(board):[]};
 }
-export function openTable(el,s,looks,place,allowed,button) {
+export function openTable(el,s,looks,place,allowed,button,lambs) {
   const N=s.point?SIZE:15;
-  const c=el.c,angle=el.stage.querySelector('.ok-angle'),scene=omokScene(c,looks,N);
+  const c=el.c,angle=el.stage.querySelector('.ok-angle'),scene=omokScene(c,looks,N,lambs);
   const events=new AbortController(), listen=(type,fn)=>c.addEventListener(type,fn,{signal:events.signal});
   const touch=navigator.maxTouchPoints>0 || matchMedia('(pointer: coarse)').matches;
   let key,steep=false,quick=false,confirm,toggle,tip,keyboard=false,drag,flash;

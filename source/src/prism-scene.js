@@ -1,6 +1,6 @@
 import { webgl } from './webgl.js';
 import {renderer} from './table-gl.js';
-import {chessBunny} from './chess-bunny.js';
+import {seatModels} from './duel-actor.js';
 import {view} from './moon-view.js';
 import {parts,coords,pitch} from './prism-pieces.js';
 
@@ -41,15 +41,16 @@ const surface={uniforms:'uniform sampler2D under; uniform vec2 pixels;',shade:`
     frag=vec4(glass,1.);return;
   }`};
 
-export function scene(canvas,cells,looks,redraw){
+export function scene(canvas,cells,looks,redraw,lambs){
   const gl=webgl(canvas,{alpha:false,antialias:true});
   const landscape=matchMedia('(orientation: landscape)');
-  let gpu,mesh,under,ready=false;
+  let gpu,mesh,players,under,ready=false;
   function init(){
     try{
       if(!gl)throw Error('WebGL 2');
       gpu=renderer(gl,surface);
-      mesh=Object.fromEntries(Object.entries({...parts(),bunny:chessBunny()}).map(([k,m])=>[k,gpu.upload(m)]));
+      mesh=Object.fromEntries(Object.entries(parts()).map(([k,m])=>[k,gpu.upload(m)]));
+      players=seatModels(gpu,lambs);
       under=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,under);
       for(const key of [gl.TEXTURE_MAG_FILTER,gl.TEXTURE_MIN_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,gl.LINEAR);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -93,8 +94,8 @@ export function scene(canvas,cells,looks,redraw){
     const models=[null,mesh.blue,mesh.orange,mesh.white],towers=[];
     p.board.forEach((v,i)=>{if(v){const [x,z]=coords(i);towers.push([models[v],x,z]);}});
     const castles=()=>{for(const [piece,x,z] of towers)piece(x,0,z,0,pitch);};
-    const rabbits=()=>{for(const seat of seats)mesh.bunny(...seat);};
-    gpu.pass(true);rabbits();castles();gpu.pass(false);mesh.board();rabbits();
+    const actors=()=>seats.forEach((seat,i)=>players[i](...seat));
+    gpu.pass(true);actors();castles();gpu.pass(false);mesh.board();actors();
     gl.enable(gl.BLEND);gl.depthMask(false);
     for(const [,x,z] of towers)mesh.shadow(x,.004,z,0,pitch);
     gl.depthMask(true);gl.disable(gl.BLEND);

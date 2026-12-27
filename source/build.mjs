@@ -34,3 +34,13 @@ const bellPage = bellTemplate
   .replace('__CODE__', () => bell.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'));
 writeFileSync('../halli-galli/index.html', bellPage);
 console.log(`../halli-galli/index.html: ${kb(Buffer.byteLength(bellPage))}`);
+
+// 한 기기 2인도 온라인과 같은 대국판과 변신 모델을 사용한다.
+const prism = await build({
+  entryPoints: ['src/prism-duel.js'], bundle: true, write: false,
+  minify: true, target: 'es2022', legalComments: 'none',
+});
+const prismPage = readFileSync('prism.html', 'utf8')
+  .replace('__CODE__', () => prism.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'));
+writeFileSync('../great-kingdom/index.html', prismPage);
+console.log(`../great-kingdom/index.html: ${kb(Buffer.byteLength(prismPage))}`);

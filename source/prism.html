@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>그레이트 킹덤 · ACE 플랜</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f4f4ee;background:#0e1c27;font:500 15px system-ui,sans-serif;letter-spacing:-.025em}
+main{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header,footer,nav,.scores,h1,output,.score{display:flex;align-items:center;gap:10px}
+header,footer{padding:12px clamp(16px,3vw,54px);justify-content:space-between;border-bottom:1px solid #efcf9d4a;background:#10212d}
+h1{margin:0;font:700 23px serif;letter-spacing:.05em;color:#ffe3ad}
+h1:before{content:'';width:1em;height:1em;background:currentColor;clip-path:polygon(0 0,25% 0,25% 22%,39% 22%,39% 0,61% 0,61% 22%,75% 22%,75% 0,100% 0,100% 40%,90% 45%,96% 100%,61% 100%,61% 69%,39% 69%,39% 100%,4% 100%,10% 45%,0 40%)}
+button{cursor:pointer;background:#1b3343;color:#f4f6f7;font:600 14px system-ui,sans-serif;min-height:42px;border:1px solid #ffffff29;border-radius:10px;padding:0 15px;touch-action:manipulation}
+button:hover:not(:disabled){border-color:#ffdd94}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:3px solid #ffd285;outline-offset:2px}
+button[aria-pressed=true],#pass,#confirm{background:#efd4a3;color:#2e261b}
+.score{font-size:14px;gap:7px;color:#bcd4e3}
+.score b{font-size:18px;color:white;font-variant-numeric:tabular-nums}
+.score:before,output:before{content:'';display:inline-block;width:14px;height:14px;background:linear-gradient(145deg,#92e6ff,#196ddd 60%,#083477);border:1px solid #a1ddff;transform:rotate(45deg);border-radius:3px}
+.score:last-child:before,output.orange:before{background:linear-gradient(145deg,#ffe5a6,#ff821d 60%,#ad3911);border-color:#ffc477;border-radius:50%}
+#count{padding:0 15px;color:#f1d6a1;font-size:13px}
+section{position:relative;overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+#cells:not([hidden]){display:grid;position:absolute;grid-template:repeat(9,1fr)/repeat(9,1fr);left:50%;top:50%;transform:translate(-50%,-50%)}
+#cells button{background:transparent;border:none;min-width:0;min-height:0;padding:0;border-radius:8%}
+#cells button:focus-visible{outline:3px solid #126d88;outline-offset:-3px}
+@media(hover:hover){#cells button:hover:not(:disabled){box-shadow:inset 0 0 0 2px #11557e7a;background:#2179cb1a}}
+#notice{position:absolute;inset:35% 10%;text-align:center}
+footer{border-top:1px solid #efcf9d4a;border-bottom:0}
+output{font-weight:700;font-size:17px}
+#message{font-size:14px;color:#cee0e6;text-align:center}
+dialog{background:#142c3b;color:#f3f5f6;border:1px solid #ebca95a6;border-radius:18px;padding:22px;max-width:min(420px,94vw);line-height:1.65}
+dialog::backdrop{background:#08101aba;backdrop-filter:blur(5px)}
+h2{margin:0;color:#ffe2ac;font-size:21px}dialog nav{justify-content:flex-end}
+@media(max-width:800px){header,footer{padding:8px 12px}h1{font-size:18px}nav{gap:6px}button{font-size:13px;padding:0 10px}.scores{gap:8px}.score{font-size:13px;gap:5px}#count{padding:0 4px}#message{font-size:13px}output{font-size:14px}}
+@media(max-width:720px) and (orientation:portrait){header,footer{flex-wrap:wrap;gap:8px}.scores,#message{order:3;width:100%;justify-content:center}.scores{gap:18px}#message{min-height:20px}.score b{font-size:16px}}
+@media(max-width:370px){button{font-size:12px;padding:0 7px}.scores{gap:10px}output{font-size:13px;gap:7px}}
+@media(max-height:500px){header,footer{padding:4px 10px;gap:6px}button{min-height:34px;font-size:12px;padding:0 8px}h1{font-size:15px;gap:5px}#message{max-width:36%;font-size:12px}#count{padding:0} .score b{font-size:14px}}
+#cells button.enemy{cursor:not-allowed}
+#cells button.enemy:hover{background:#9e28221c;box-shadow:inset 0 0 0 2px #9e282269}
+@media(max-width:700px) and (orientation:landscape){.score:before,h1:before{display:none}.score{font-size:11px}header,footer{padding-inline:5px}.scores{gap:4px}}
+@media(max-width:370px){h1{font-size:16px;gap:5px}}
+#cells.flat{background:#ede8dd;box-shadow:0 0 0 4px #a79b88}
+#cells.flat button{border:1px solid #a79b88;border-radius:0;position:relative;opacity:1}
+#cells.flat button:before{content:'';position:absolute;inset:15%;border-radius:18%}
+#cells.flat [data-piece="1"]:before{background:#2867be}
+#cells.flat [data-piece="2"]:before{background:#ee7110}
+#cells.flat [data-piece="3"]:before{background:white;border:1px solid #8d98a2}
+#cells.flat .last:before{outline:2px solid white;outline-offset:-4px}
+#cells.flat .captured:before{border:3px solid #bb4242;border-radius:50%}
+#cells.flat [data-owner="1"]:after,#cells.flat [data-owner="2"]:after{content:'';position:absolute;inset:39%;border-radius:50%;background:#2867be}
+#cells.flat [data-owner="2"]:after{background:#ee7110}
+</style>
+<main>
+<header><h1>그레이트 킹덤</h1>
+<div class="scores"><span class="score">파랑 영토 <b id="blue">0</b></span><span id="count"></span><span class="score">주황 영토 <b id="orange">0</b></span></div>
+<nav><button id="angle" aria-pressed="false">위에서 보기</button><button id="help">규칙</button></nav></header>
+<section aria-label="그레이트 킹덤 대국판"><canvas aria-hidden="true"></canvas><div id="cells" role="group" aria-label="9×9 대국판"></div><p id="notice" hidden role="alert"></p></section>
+<footer><output></output><span id="message" role="status"></span>
+<nav><button id="undo">무르기</button><button id="reset">새 판</button><button id="pass">패스</button></nav></footer>
+</main>
+<dialog aria-labelledby="title"><h2 id="title"></h2><div id="details"></div><nav><button id="close">닫기</button><button id="confirm">새 판 시작</button></nav></dialog>
+<script>__CODE__</script>
+</html>
