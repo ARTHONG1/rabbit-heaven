@@ -428,7 +428,7 @@ async function main() {
   warmRealms();
   initSchoolUI();
   startNet();
-  const snow=snowEvent(HW,()=>CUR.W===HW && !blocked() && !changing && !warping);
+  const snow=snowEvent(HW,()=>!blocked() && !changing && !warping);
   const frame = (now) => {
     if (!R.realm) { last = now; requestAnimationFrame(frame); return; } // 그리는 방식을 바꾸는 중
     const raw = now - last, dt = Math.min(0.05, raw / 1000); last = now;

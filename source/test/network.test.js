@@ -222,3 +222,20 @@ test('red lamb reaches late arrivals and reverts without changing growth, queue 
     assert.equal(friend.wait,'rps'); assert.equal(friend.look,0);
   }
 });
+
+test('peers keep the costume across realms and see both changes in each room',async t=>{
+  const sim=simulate(t);
+  sim.player.level=5;
+  await sim.enter(2);sim.run(3000);
+  const [a,b]=sim.clients;
+  for(const realm of ['hell','exile','lodge','block','heaven']){
+    a.netRealm(realm);b.netRealm(realm);sim.run(3000);
+    const peer=()=>b.REMOTE.find(r=>r.alive&&r.id===a.NET.id);
+    assert.equal(peer().lamb,!!sim.player.lamb,realm);
+    for(const lamb of [false,true]){
+      sim.player.lamb=lamb;sim.run(250);
+      assert.equal(peer().lamb,lamb,realm);
+      assert.equal(peer().level,5);
+    }
+  }
+});

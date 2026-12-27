@@ -7,7 +7,8 @@ globalThis.location=new URL('http://localhost/?solo&season=winter');
 const noop=()=>{};
 globalThis.matchMedia=()=>({matches:false,addEventListener:noop});
 globalThis.addEventListener=noop;
-const storage=new Map([['rabbit-heaven-look','128'],['rabbit-heaven-growth','10']]);
+const legacyKey='rabbit-heaven-lamb-2027';
+const storage=new Map([[legacyKey,'1'],['rabbit-heaven-look','128'],['rabbit-heaven-growth','10']]);
 globalThis.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))};
 const {lambSeason}=await import('../src/season.js');
 const {P,LOOK,initPlayer,poseRabbit,poseOne,setRabbitCount,changeCostume,CAM}=await import('../src/player.js');
@@ -44,6 +45,20 @@ for(const detail of [false,true]) test(`lamb topology and normals, detail=${deta
   assert(mats.has(17)&&mats.has(46),'eyes and red fleece');
 });
 
+test('a new session starts as a rabbit even after a saved lamb or a reload while transformed',async ()=>{
+  assert.equal(P.lamb,false);
+  storage.delete(legacyKey);
+  const session=await import('../src/player.js?another-session');
+  session.changeCostume();
+  assert.equal(session.P.lamb,true);
+  assert.equal(storage.has(legacyKey),false);
+  const reload=await import('../src/player.js?reload');
+  assert.equal(reload.P.lamb,false);
+  assert.equal(reload.LOOK,128);assert.equal(reload.P.level,10);
+  session.changeCostume();
+  assert.equal(storage.has(legacyKey),false);
+});
+
 function renderer(){
   const batches=[];
   return {gl:true,quality:1,batches,addDynamic(mesh,n){
@@ -54,7 +69,7 @@ test('mixed herds share near limit, preserve identity and clear batches on switc
   const R=renderer();initPlayer(R,{addEventListener:noop});
   assert.equal(LOOK,128); assert.equal(P.level,10); assert.equal(P.lamb,false);
   poseRabbit(0);setRabbitCount(1);assert.equal(R.lambs,undefined);
-  changeCostume();assert.equal(storage.get('rabbit-heaven-lamb-2027'),'1');
+  changeCostume();assert.equal(P.lamb,true);
   Object.assign(CAM,{x:0,y:1,z:0});
   poseRabbit(1);
   for(let i=1;i<=99;i++)poseOne(i,0,0,0,Math.PI,3,1,false,64,1,{id:i,ex:7,exAt:500,level:0,lamb:i%2===0});

@@ -10,11 +10,8 @@ import { MAXR } from './net.js';
 
 const keys = new Set();
 export const indoors = (x=P.x,z=P.z) => !!CUR.W.INDOORS || !!CUR.W.indoorsAt?.(x,z);
-const lambKey='rabbit-heaven-lamb-2027';
-function savedLamb() {
-  try { return LAMB_SEASON && localStorage.getItem(lambKey)==='1'; } catch { return false; }
-}
-export const P = { lamb: savedLamb(), level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, jumpScale: 1, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
+// 변신은 지역을 이동할 때만 유지하고, 새로 접속하면 항상 토끼로 시작한다.
+export const P = { lamb: false, level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, jumpScale: 1, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false, tap:false };
 const fingers = new Map();
 export function clearInput() {
@@ -32,7 +29,6 @@ let revealUntil=0, reveal=0, revealYaw=0;
 export function changeCostume() {
   if(!LAMB_SEASON) return;
   P.lamb=!P.lamb;
-  try { localStorage.setItem(lambKey,P.lamb?'1':'0'); } catch {}
   // A short portrait without changing the movement heading, zoom setting or input.
   revealYaw=CAM.yaw;
   revealUntil=performance.now()+3200;

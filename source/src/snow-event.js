@@ -1,4 +1,5 @@
 import { WINTER,LAMB_SEASON } from './season.js';
+import { CUR } from './realm.js';
 import { rabbitScale } from './growth.js';
 import { CAM,P,LOOK,clearInput,changeCostume } from './player.js';
 import { NICK,ensureNick,nickText } from './names.js';
@@ -20,7 +21,7 @@ const controls=`<style>
 #snow-lamb span{display:inline-block;vertical-align:middle}#snow-tools #snow-lamb small{color:#994128;font-size:.77em;letter-spacing:.04em}
 #snow-lamb:focus-visible{outline:3px solid #166ba3;outline-offset:3px}
 #snow-tools #snow-build{background:linear-gradient(#188b84,#125964)}
-#snow-tools [hidden],#play-ui.view #snow-tools,#play-ui.view #snow-sign,#play-ui.view #snow-owner{display:none}
+#snow-tools[hidden],#snow-tools [hidden],#play-ui.view #snow-tools,#play-ui.view #snow-sign,#play-ui.view #snow-owner{display:none}
 #snow-tools small{font-size:12px;display:block;color:#b4f6ff}#snow-sign,#snow-owner{transform:translate(-50%,-100%);padding:5px 10px;font-size:13px;pointer-events:none}
 #snow-owner{background:#23334be6;color:#fff1bd;border-color:#ffdb88}
 #snow-tools progress{height:8px;width:100%;display:block;accent-color:#ffce65;margin-top:4px}
@@ -52,7 +53,8 @@ export function snowEvent(W,available) {
   const plaza=plazaDisplay();
   let page=[],rotate=0,refresh=0,sync=0,reading=false,sending=false;
   const trail=[],models=[];
-  const can=()=>available()&&!CAM.free&&!P.choosing&&!state.modal;
+  const canPlay=()=>available()&&!CAM.free&&!P.choosing&&!state.modal;
+  const canSnow=()=>CUR.W===W&&canPlay();
   const lamb=$('lamb');
   function costumeLabel(){
     lamb.setAttribute('aria-pressed',String(P.lamb));
@@ -61,10 +63,11 @@ export function snowEvent(W,available) {
   costumeLabel();
   lamb.onclick=()=>{
     lamb.blur();
-    if(!LAMB_SEASON||!can()||rolling) return;
+    if(!LAMB_SEASON||!canPlay()||rolling||!actions.hidden) return;
     changeCostume(); costumeLabel();
   };
   function expand(open) {
+    open=open&&CUR.W===W;
     lamb.hidden=!LAMB_SEASON||open||!!rolling;
     menu.setAttribute('aria-expanded',String(open)); actions.hidden=!open;
     $('photo').hidden=!mine;
@@ -75,12 +78,12 @@ export function snowEvent(W,available) {
     P.lock2=!!P.out; clearInput(); document.activeElement?.blur();
   }
   function show(kind,fn,opts) {
-    if(!can()) return;
+    if(!canSnow()) return;
     clearInput(); expand(false); P.lock2=true; state.modal=kind;
     try {cleanup=fn({...opts,close});} catch(err) {close(); notify('화면을 열지 못했어요. 다시 시도해 주세요.'); console.error(err);}
   }
   function visit() {gateLock=true;show('meadow',openMeadow,{load:loadSnow,plain:renderMode===2,lite:renderMode===1});}
-  menu.onclick=()=>{menu.blur();if(WINTER) expand(actions.hidden);else visit();};
+  menu.onclick=()=>{menu.blur();if(!canSnow())return;if(WINTER) expand(actions.hidden);else visit();};
   $('visit').onclick=visit;
   const size=()=>+rabbitScale(LOOK,P.level).toFixed(2);
   const photoScale=()=>snowScale(mine.id);
@@ -92,7 +95,7 @@ export function snowEvent(W,available) {
   }});
   function stop(){rolling=null;lamb.hidden=!LAMB_SEASON;menu.hidden=false;roll.hidden=true;document.activeElement?.blur();}
   function start() {
-    if(!WINTER||!can()) return;
+    if(!WINTER||!canSnow()) return;
     if(rolling) {stop();return;}
     clearInput(); expand(false); document.activeElement?.blur(); menu.hidden=true;lamb.hidden=true;roll.hidden=false;
     rolling={x:P.x,z:P.z,d:0,mark:0};finish=null;
@@ -100,7 +103,7 @@ export function snowEvent(W,available) {
   }
   $('build').onclick=start;roll.onclick=stop;
   addEventListener('keydown',e=>{
-    if(!can()||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target.matches?.('input,textarea')) return;
+    if(!canSnow()||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target.matches?.('input,textarea')) return;
     if(e.code==='KeyG'&&WINTER) {e.preventDefault();start();}
   });
   addEventListener('online',()=>{sync=refresh=0;});
@@ -114,10 +117,10 @@ export function snowEvent(W,available) {
       const now=snowNow();
       plaza.publish(item,now);page=plaza.visible(now,false,true);rotate=clock+20;
       refresh=0;sync=clock+5.2;
-      if(can())notify(inPlaza(item,now)?'설원에 보관했어요! 천국도에는 최신 1개만 10분간 전시돼요.':'눈사람 광장에 보관했어요!');
+      if(canSnow())notify(inPlaza(item,now)?'설원에 보관했어요! 천국도에는 최신 1개만 10분간 전시돼요.':'눈사람 광장에 보관했어요!');
     }).catch(()=>{
       sync=clock+18;
-      if(can())notify('등록 대기 중이에요. 연결되면 자동으로 다시 시도해요.');
+      if(canSnow())notify('등록 대기 중이에요. 연결되면 자동으로 다시 시도해요.');
     }).finally(()=>{sending=false;expand(!actions.hidden);});
   }
   function exhibit() {
@@ -170,13 +173,17 @@ export function snowEvent(W,available) {
     renderMode=R.plain?2:R.gl?1:0;
     clock=time;
     if(state.modal && (P.out||P.travel||P.lock)) close();
-    const free=can();
-    if(tools.hidden===free) tools.hidden=!free;
+    const home=CUR.W===W, playable=canPlay(), free=home&&playable;
+    if(!active&&rolling)stop();
+    if(!home&&!actions.hidden)expand(false);
+    const visible=playable&&(home||LAMB_SEASON), showMenu=home&&!rolling;
+    if(tools.hidden===visible)tools.hidden=!visible;
+    if(menu.hidden===showMenu)menu.hidden=!showMenu;
     if(free&&direct){direct=false;visit();return;}
     if(time>=sync&&waiting()&&!document.hidden)publish();
     models.length=0;nearest=null;showGate=false;
     if(!active) {
-      if(rolling)stop();finish=wish=null;trail.length=0;
+      finish=wish=null;trail.length=0;
     } else if(state.modal==='photo') {
       models.push({x:photoX(),y:W.PLAZA.y,z:10,scale:photoScale(),n:mine.n,style:mine.style,wave:true});
     } else if(!state.modal) {
@@ -210,7 +217,7 @@ export function snowEvent(W,available) {
   }
   function labels(m) {
     if(showGate)label(sign,m,9,6.95,15);else sign.hidden=true;
-    if(!nearest||!can()){owner.hidden=true;return;}
+    if(!nearest||!canSnow()){owner.hidden=true;return;}
     const {x,y,z,row}=nearest;
     const remaining=row.t+PLAZA_MS-snowNow();
     if(remaining<=0){owner.hidden=true;return;}
