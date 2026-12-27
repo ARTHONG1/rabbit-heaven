@@ -1,3 +1,4 @@
+import { lambMeshes, lambEarPose } from './lamb.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { Mesh, box, sphere, xf } from './mesh.js';
 
@@ -49,11 +50,14 @@ function scarfEnd(low) {
   return m;
 }
 
-export function meadowAvatar(R, low, look) {
-  // 가까운 시점에서도 잔털 삼각형을 생성하지 않는다. 모든 관절은 인스턴스만 갱신.
-  const body = R.addDynamic(winterBody(low), 1), head = R.addDynamic(rabbitHead(false), 1);
-  const ears = R.addDynamic(rabbitEar(false), 2), front = R.addDynamic(rabbitLeg(false, false), 2);
-  const back = R.addDynamic(rabbitLeg(true, false), 2), ends = R.addDynamic(scarfEnd(low), 2);
+export function meadowAvatar(R, low, look, lamb=false) {
+  const model=lamb ? lambMeshes(!low) : {
+    body:winterBody(low), head:rabbitHead(false), ear:rabbitEar(false),
+    front:rabbitLeg(false,false), back:rabbitLeg(true,false),
+  };
+  const body = R.addDynamic(model.body, 1), head = R.addDynamic(model.head, 1);
+  const ears = R.addDynamic(model.ear, 2), front = R.addDynamic(model.front, 2);
+  const back = R.addDynamic(model.back, 2), ends = lamb ? null : R.addDynamic(scarfEnd(low), 2);
   let ox, oy, oz, sin, cos, facing;
 
   function put(batch, index, x, y, z, turn, roll, pitch, sx = 1, sy = 1, sz = 1) {
@@ -89,16 +93,22 @@ export function meadowAvatar(R, low, look) {
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1;
       const flick = Math.max(0, Math.cos(time * 1.64 + side * 1.9)) ** 32;
-      const spread = .18 + side * .043 + .052 * Math.sin(time * 1.38 + side) + .25 * flick;
-      const fold = -.22 + .083 * side - .48 * run - .18 * air + .12 * push + .21 * flick + nod;
-      put(ears, i, side * .088 * Math.cos(turn) + earZ * Math.sin(turn), earY,
-        hz + earZ * Math.cos(turn) - side * .088 * Math.sin(turn),
-        turn + side * (.23 + .27 * flick + .25 * listen), -side * spread, fold);
+      if(lamb) {
+        const ear=lambEarPose(side,time,turn,nod,flick,listen,push,air);
+        put(ears,i,ear.x,hy+ear.y,hz+ear.z,turn,ear.roll,ear.pitch);
+      } else {
+        const spread = .18 + side * .043 + .052 * Math.sin(time * 1.38 + side) + .25 * flick;
+        const fold = -.22 + .083 * side - .48 * run - .18 * air + .12 * push + .21 * flick + nod;
+        put(ears, i, side * .088 * Math.cos(turn) + earZ * Math.sin(turn), earY,
+          hz + earZ * Math.cos(turn) - side * .088 * Math.sin(turn),
+          turn + side * (.23 + .27 * flick + .25 * listen), -side * spread, fold);
+      }
       put(front, i, side * .123, .45 - .038 * air + .025 * push * push, .318 - .035 * push,
         side * .06, 0, -.48 * air + .2 * push);
       put(back, i, side * .242, .38 + .037 * air, -.201 - .088 * air - .065 * push,
         side * .072, 0, .47 * air + .12 * push);
 
+      if(!ends) continue;
       // 출발하면 양 끝이 바람에 들리고, 서로 다른 위상으로 펄럭인다.
       const flutter = .08 * Math.sin(time * 3.6 + side) + .12 * run * Math.sin(hop - i * .8);
       put(ends, i, .235 * width, (.89 + side * .025) * height, .015 * length,

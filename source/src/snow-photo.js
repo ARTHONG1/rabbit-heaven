@@ -1,5 +1,5 @@
 // 게임 화면은 읽기만 한다. GPU의 표시 버퍼가 반환되기 전에 한 프레임만 인화한다.
-import { CAM } from './player.js';
+import { CAM,P } from './player.js';
 import { rng } from './math.js';
 
 const W = 1440, H = 960, inset = 24, w = W - 2 * inset, h = 836;
@@ -104,7 +104,7 @@ export function openPhoto({ close, style, span=2, size=1 }) {
   const dialog = document.createElement('dialog');
   dialog.className = 'snow-photo'; dialog.setAttribute('aria-label','겨울 엽서');
   dialog.innerHTML = `<style>${css}</style><header><strong>❄ 겨울 엽서</strong><button class="back">닫기 ×</button></header>
-    <canvas width="${W}" height="${H}" role="img" aria-label="광장 트리 앞의 토끼${style ? '와 내 눈사람' : ''}"></canvas>
+    <canvas width="${W}" height="${H}" role="img" aria-label="광장 트리 앞의 ${P.lamb?'붉은 양':'토끼'}${style ? (P.lamb?'과':'와')+' 내 눈사람' : ''}"></canvas>
     <footer><label><input type="checkbox" checked>연도와 문구</label>
     <button class="wide" aria-pressed="false">트리 전체</button><button class="again">다시 찍기</button>
     <button class="save" disabled>PNG 저장</button></footer><output></output>`;

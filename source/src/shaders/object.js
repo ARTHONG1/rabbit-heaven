@@ -3,7 +3,7 @@ import { blockGPU } from './block-light.js';
 import { lodgeGPU } from './lodge-shading.js';
 
 
-// 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용
+// 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용, 46 붉은 양털
 export const OBJECT = (COMMON) => COMMON + lodgeGPU + blockGPU + exileGPU + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
@@ -196,7 +196,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     case 5u: { // 등불
       emit = i.c * 8.0 * (0.9 + 0.1 * sin(F.cam.w * 2.0 + i.seed * 6.0)); alb = i.c * 0.2;
     }
-    case 6u, 14u, 15u, 16u: {
+    case 6u, 14u, 15u, 16u, 46u: {
       let view = F.cam.xyz-i.wp;
       let grain = coatGrain(lp,i.mat,length(view));
       // 보간 오차로 이웃한 털 색 번호로 바뀌지 않도록 반올림한다.
@@ -210,7 +210,13 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
         alb = mix(base,inner,edge);
         emit = vec3f(.12,.026,.012)*edge*max(0.0,-dot(normalize(view),F.sun.xyz));
       }
-      alb *= i.c.r * (1.0+grain);
+      // Warm bounce from neighbouring locks keeps red fibres readable in blue snow shade.
+      if (i.mat == 46u) {
+        alb = i.c;
+        let bounce = .65 + .28*n.y + .19*max(0.0,dot(n,normalize(view)));
+        emit = alb * vec3f(1.12,.92,.84) * bounce * (1.0+grain);
+      } else { alb *= i.c.r; }
+      alb *= 1.0+grain;
       // 털 뭉치의 결을 따라 빛이 갈라지고, 안쪽 골에는 하늘빛이 덜 든다.
       relief = .013*grain;
       ao = 1.0 + 1.5*min(grain,0.0);
@@ -317,7 +323,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   // 가벼움 단계에서는 생략한다.
   if (F.misc.z > .7) { n = bump(n, i.wp, relief, 1.0-smoothstep(.06,.2,pixel)); }
   // 0승은 털과 목도리의 조명 반사·테두리광도 끈다. 눈은 별도 재질이다.
-  let matte = i.glow == 0.0 && (i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 16u));
+  let matte = i.glow == 0.0 && (i.mat == 46u || i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 16u));
   if (matte) { rough = 1.0; }
   if (REALM == 4.0) {
     if (i.mat == 25u) { return vec4f(throughGlass(emit,i.wp,normalize(F.cam.xyz-i.wp)),1.0); }
@@ -359,7 +365,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   c = applyFog(c, i.wp);
   // 다음 풀잎 패스용 마스크. 가까운 토끼의 윤곽 안에서만 풀빛을 줄인다.
   var grass = 1.0;
-  if (i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 19u)) {
+  if (i.mat == 46u || i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 19u)) {
     grass = smoothstep(7.0, 12.0, distance(F.cam.xyz, i.wp));
   }
   return vec4f(c, grass);

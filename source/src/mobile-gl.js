@@ -68,7 +68,7 @@ void main(){
     int bits=floatBitsToInt(-seed)&0x7fffff;
     if(seed<=-1024.) glow=float((floatBitsToInt(-seed)>>23)-137)*.1;
     int look=seed<=-1024. ? bits>>17 : int(seed);
-    if(mat==6 || (mat>=14 && mat<=16)){
+    if(mat==46 || mat==6 || (mat>=14 && mat<=16)){
       local=p.xy+p.z*vec2(.53,-.37);
     }
     if(mat==17){
@@ -229,7 +229,7 @@ void main(){
     light+=vec3(1.,.54,.21)*160./(116.+dot(q,q)+1156.-68.*proj);
   }
   // 0승 토끼의 털과 목도리는 무광. 눈의 반사는 그대로 둔다.
-  bool coat=mat==6 || mat==10 || (mat>=14 && mat<=16);
+  bool coat=mat==46 || mat==6 || mat==10 || (mat>=14 && mat<=16);
   bool matte=coat && glow==0.;
   vec3 c=albedo*light;
   if((mat>=21 && mat<=27) || realm>=3){

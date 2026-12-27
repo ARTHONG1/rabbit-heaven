@@ -25,16 +25,20 @@ test('한국 시각 종료 경계와 새해 첫 1분, 명시적 미리보기', (
   assert.deepEqual([-1,0,59999,60000].map(t=>yearVisible(midnight+t)),[false,true,true,false]);
 });
 
-test('4f066e5 천국 셰이더와 겨울 치환', () => {
+test('정미년 양털이 추가된 천국 셰이더와 겨울 치환', () => {
   const shaders = (c,alb) => [TERRAIN(c,alb),OBJECT(c),CHERRY(c),SKY(c,'heaven'),GRASS(c),WATER(c,W),FX(c),POST];
   const digest = () => createHash('sha256').update(shaders(BASE+HEAVEN).join('\0')).digest('hex');
-  const hash='80bc49bc0a83e78dc577c9a682b2e51b816ef5126eac8c059b9775be861ebd04';
+  const hash='4e9e3e4ad1c02cc0d8c906b57d1087d48a64239b7a6ac8d606b06d7b0ac27728';
   assert.equal(digest(),hash);
   const src=shaders(winterCommonCode(),winterAlb([[1,2]]));
   for(const [i,name] of ['terrain','object','cherry','sky','grass','water','fx','post'].entries()) {
     const code=name==='post'?winterPost(src[i]):winterPatch(name,src[i]);
     assert.doesNotMatch(code,/undefined|NaN/);
     if(name!=='post') assert.match(code,/fn aurora/);
+    if(name==='object') {
+      assert.match(code,/case 6u, 14u, 15u, 16u, 46u:/);
+      assert.match(code,/if \(i.mat == 46u\) \{\s+alb = i.c;/);
+    }
   }
   assert.equal(digest(),hash);
 });

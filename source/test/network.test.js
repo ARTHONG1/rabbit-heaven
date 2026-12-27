@@ -206,3 +206,19 @@ test('departure notice names the peer, not our own session or ordinary room traf
   b.netRealm('hell');sim.run(100);
   assert.deepEqual(mine,[b.NET.id]);assert.deepEqual(theirs,[]);
 });
+
+
+test('red lamb reaches late arrivals and reverts without changing growth, queue or look', async t => {
+  const sim=simulate(t);
+  sim.player.lamb=true; sim.player.level=5;
+  await sim.enter(1); sim.run(3000);
+  const [a]=sim.clients; a.NET.wait='rps';
+  await sim.enter(1); sim.run(4900);
+  const friend=sim.clients[1].REMOTE.find(r=>r.alive && r.id===a.NET.id);
+  assert.equal(friend.lamb,true);
+  for (const value of [false,true,false]) {
+    sim.player.lamb=value; sim.run(250);
+    assert.equal(friend.lamb,value); assert.equal(friend.level,5);
+    assert.equal(friend.wait,'rps'); assert.equal(friend.look,0);
+  }
+});

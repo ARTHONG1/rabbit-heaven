@@ -14,3 +14,11 @@ export function winterOn(search = '', now = Date.now(), enabled = ENABLED) {
 
 // 화면이 없는 자동 테스트에서는 원래 천국도를 기준으로 한다.
 export const WINTER = typeof location !== 'undefined' && winterOn(location.search);
+
+// 설경이 끝난 뒤에도 정미년 동안은 변신을 선택할 수 있다.
+export function lambSeason(search='', now=Date.now()) {
+  const mode=new URLSearchParams(search).get('season');
+  if(mode==='off') return false;
+  return winterOn(search,now) || (now>=Date.UTC(2026,11,31,15) && now<Date.UTC(2027,11,31,15));
+}
+export const LAMB_SEASON=typeof location!=='undefined' && lambSeason(location.search);

@@ -1,5 +1,5 @@
 import {clamp,lookAt,mul,perspectiveRZ} from './math.js';
-import {LOOK} from './player.js';
+import {LOOK,P} from './player.js';
 import {Q} from './quality.js';
 import {createGLMeadow} from './meadow-gl.js';
 import {createCPUMeadow} from './meadow-cpu.js';
@@ -225,7 +225,7 @@ export function openMeadow({load,close,plain=false,lite=false}){
     if(cpu){const fresh=field.cloneNode(false);field.replaceWith(fresh);field=fresh;R=createCPUMeadow(field);}
     else field.addEventListener('webglcontextlost',lost);
     low=cpu||lite||Q.tier===0||matchMedia('(pointer:coarse)').matches;
-    first=true;scale=1;resize();world=meadowWorld(R,low,cpu,LOOK);
+    first=true;scale=1;resize();world=meadowWorld(R,low,cpu,LOOK,P.lamb);
     input=meadowControls(root,field,actions);field.focus();frame=requestAnimationFrame(tick);
   }
   function dispose(){

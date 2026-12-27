@@ -1,6 +1,6 @@
-import { WINTER } from './season.js';
+import { WINTER,LAMB_SEASON } from './season.js';
 import { rabbitScale } from './growth.js';
-import { CAM,P,LOOK,clearInput } from './player.js';
+import { CAM,P,LOOK,clearInput,changeCostume } from './player.js';
 import { NICK,ensureNick } from './names.js';
 import { notify } from './game-ui.js';
 import { gate,drawGate } from './snow-gate.js';
@@ -15,6 +15,10 @@ const controls=`<style>
 #snow-tools button,#snow-sign,#snow-owner{color:#fff;font:800 15px/1.35 system-ui,sans-serif;border-radius:21px;padding:9px 15px;background:linear-gradient(#236589,#17375d);box-shadow:inset 0 1px #fffa,0 3px #153258,0 5px 14px #11295b42;border:1px solid #ccf7ff}
 #snow-tools button{display:block;margin:0 0 8px;min-height:40px}
 #snow-tools #snow-menu{color:#fff9de;background:linear-gradient(#cb4455,#962443);border-color:#ffecae;box-shadow:inset 0 1px #fff7,0 3px #691937,0 6px 15px #40335b45}
+#snow-tools #snow-lamb{white-space:nowrap;padding:6px 13px 6px 8px;border-color:#ffefbe;border-radius:20px;color:#872338;background:linear-gradient(#fffced,#ffe4b4);box-shadow:inset 0 1px #fff,0 3px #a34a36,0 5px 14px #4a183638;text-align:left}
+#snow-lamb svg{display:inline-block;vertical-align:middle;width:2.25em;height:2.25em;margin-right:5px}
+#snow-lamb span{display:inline-block;vertical-align:middle}#snow-tools #snow-lamb small{color:#994128;font-size:.77em;letter-spacing:.04em}
+#snow-lamb:focus-visible{outline:3px solid #166ba3;outline-offset:3px}
 #snow-tools #snow-build{background:linear-gradient(#188b84,#125964)}
 #snow-tools [hidden],#play-ui.view #snow-tools,#play-ui.view #snow-sign,#play-ui.view #snow-owner{display:none}
 #snow-tools small{font-size:12px;display:block;color:#b4f6ff}#snow-sign,#snow-owner{transform:translate(-50%,-100%);padding:5px 10px;font-size:13px;pointer-events:none}
@@ -23,8 +27,14 @@ const controls=`<style>
 @media(max-width:760px),(max-height:550px){#snow-tools button{font-size:13px;padding:7px 12px;min-height:35px}#snow-tools{top:calc(var(--edge) + 74px)}}
 @media(max-width:600px){#snow-tools{top:calc(var(--edge) + 124px)}}
 @media(max-width:470px) and (any-pointer:fine){#snow-tools{top:158px}}
-@media(max-height:490px){#snow-tools{display:flex;gap:6px;max-width:85vw;align-items:flex-start}#snow-tools div:not([hidden]){display:flex;gap:6px;flex-wrap:wrap}#snow-tools div button{margin:0}#snow-tools small{display:none}}
+@media(max-height:490px){#snow-tools{display:flex;gap:6px;max-width:85vw;align-items:flex-start}#snow-tools div:not([hidden]){display:flex;gap:6px;flex-wrap:wrap}#snow-tools div button{margin:0}#snow-tools small,#snow-tools #snow-lamb small{display:none}#snow-tools #snow-lamb{padding:4px 9px 4px 5px}#snow-lamb svg{width:1.9em;height:1.9em}}
 </style><section id="snow-tools" hidden><button id="snow-menu" aria-expanded="false" aria-controls="snow-actions">☃ 눈사람</button>
+<button id="snow-lamb" hidden><svg aria-hidden="true" viewBox="0 0 40 40">
+<path fill="#ac2139" d="M7 18Q2 9 12 8Q17 -1 24 6Q35 4 34 17Q40 25 31 30Q28 39 20 35Q10 39 8 30Q0 27 7 18"/>
+<path fill="#fff5df" stroke="#bd643f" d="M13 18Q1 14 1 26Q8 27 13 18M27 18Q39 14 39 26Q32 27 27 18"/>
+<path fill="none" stroke="#ecac45" stroke-width="3" d="M11 8C0 4 0 20 8 15Q10 11 6 12M29 8C40 4 40 20 32 15Q30 11 34 12"/>
+<ellipse cx="20" cy="23" rx="11" ry="10" fill="#fff3dc"/><g fill="#e03847"><circle cx="14" cy="13" r="5"/><circle cx="26" cy="13" r="5"/><circle cx="20" cy="11" r="6"/></g>
+<g fill="#43211e"><circle cx="15" cy="22" r="1.8"/><circle cx="25" cy="22" r="1.8"/><path d="M17.5 26Q20 30 22.5 26Z"/></g></svg><span><small>2027 정미년</small><b id="snow-lamb-label"></b></span></button>
 <div id="snow-actions" hidden><button id="snow-build" aria-keyshortcuts="G">눈사람 만들기 · G<small>걸어서 눈덩이 굴리기</small></button>
 <button id="snow-visit">❄ 눈사람 광장</button><button id="snow-wish">★ 소원 빌기</button><button id="snow-photo" hidden>기념사진 찍기</button></div>
 <button id="snow-roll" hidden><span></span>　×<progress max="100"></progress><small>걸으면 커져요 · 눌러 취소</small></button></section>
@@ -48,7 +58,19 @@ export function snowEvent(W,available) {
   let page=[],rotate=0,refresh=0,sync=0,reading=false,sending=false;
   const trail=[],models=[];
   const can=()=>available()&&!CAM.free&&!P.choosing&&!state.modal;
+  const lamb=$('lamb');
+  function costumeLabel(){
+    lamb.setAttribute('aria-pressed',String(P.lamb));
+    $('lamb-label').textContent=P.lamb?'토끼로 돌아가기':'붉은 양 변신';
+  }
+  costumeLabel();
+  lamb.onclick=()=>{
+    lamb.blur();
+    if(!LAMB_SEASON||!can()||rolling) return;
+    changeCostume(); costumeLabel();
+  };
   function expand(open) {
+    lamb.hidden=!LAMB_SEASON||open||!!rolling;
     menu.setAttribute('aria-expanded',String(open)); actions.hidden=!open;
     $('photo').hidden=!mine;
     menu.textContent=WINTER?(open?'☃ 닫기':waiting()?'☃ 저장 대기 중':'☃ 눈사람'):'☃ 눈사람 광장';
@@ -73,11 +95,11 @@ export function snowEvent(W,available) {
     close(); wish={index,x:P.x,y:P.y,z:P.z,time:clock};
     notify(['행복','공부','행운','승리','우정'][index]+'의 별을 트리로 보냈어요!');
   }});
-  function stop(){rolling=null;menu.hidden=false;roll.hidden=true;document.activeElement?.blur();}
+  function stop(){rolling=null;lamb.hidden=!LAMB_SEASON;menu.hidden=false;roll.hidden=true;document.activeElement?.blur();}
   function start() {
     if(!WINTER||!can()) return;
     if(rolling) {stop();return;}
-    clearInput(); expand(false); document.activeElement?.blur(); menu.hidden=true;roll.hidden=false;
+    clearInput(); expand(false); document.activeElement?.blur(); menu.hidden=true;lamb.hidden=true;roll.hidden=false;
     rolling={x:P.x,z:P.z,d:0,mark:0};finish=null;
     notify('앞으로 걸어 보세요! 몸통과 머리를 차례로 굴려요.');
   }

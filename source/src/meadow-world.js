@@ -84,13 +84,13 @@ function place(d,x,y,z,yaw,s,h=s,w=s){
   const k=d.count++*8,a=d.arr;
   a[k]=x;a[k+1]=y;a[k+2]=z;a[k+3]=yaw;a[k+4]=s;a[k+5]=h;a[k+6]=w;a[k+7]=.2;
 }
-export function meadowWorld(R,low,cpu,look){
+export function meadowWorld(R,low,cpu,look,lamb=false){
   const radius=cpu?60:low?77:118, step=cpu?3:2;
   // A pair of village mascots, including when the archive is empty.
   const welcome=[-1,1].map(s=>({x:s*7.2,z:5.8,r:.8,yaw:-s*.85,style:s<0?[0,0,1,0,1]:[3,2,2,1,2]}));
   const sentries=welcome.map((o,i)=>({...o,x:i?2.45:-2.45,z:1.75,yaw:i?-.31:.31}));
   const sculptures=works=>works.length?welcome:sentries;
-  const zones=new Map(), chunks=new Map(), batches=new Map(), pose=meadowAvatar(R,low,look);
+  const zones=new Map(), chunks=new Map(), batches=new Map(), pose=meadowAvatar(R,low,look,lamb);
   const rand=rng(331), snow=R.addDynamic(sphere(1,2,[1,1,1],39),cpu?55:low?190:420);
   const flakes=Array.from({length:snow.arr.length/8},()=>[rand()*32-16,rand()*15,rand()*32-16,.012+rand()*.025]);
   const feet=R.addDynamic(sphere(1,3,[.44,.64,.82],38),48),prints=[];

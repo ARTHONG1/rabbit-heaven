@@ -296,7 +296,7 @@ export function festivalDecor(R,W,P,time,dt,active,lite) {
     }
   }
   if (P.travel || P.out) { state.ground=undefined; state.landing=1; return; }
-  const head=R.rabbits?.[0]?.head?.arr, s=head?.[4] || 1, yaw=head?.[3] ?? P.ry ?? 0;
+  const head=(P.lamb?R.lambs:R.rabbits)?.[0]?.head?.arr, s=head?.[4] || 1, yaw=head?.[3] ?? P.ry ?? 0;
   for(let i=0;i<(lite?2:4);i++) {
     const t=time%2.48-i*.078;
     if(t<0 || t>.87) continue;

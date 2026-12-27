@@ -1,5 +1,7 @@
 // 토끼 플레이어: 입력, 이동, 충돌, 깡충 애니메이션, 3인칭 카메라
 import { loadLevel, RUN_SPEED, multiplier, rabbitScale, hopRate } from './growth.js';
+import { LAMB_SEASON } from './season.js';
+import { lambMeshes, lambEarPose } from './lamb.js';
 import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
@@ -8,7 +10,11 @@ import { MAXR } from './net.js';
 
 const keys = new Set();
 export const indoors = (x=P.x,z=P.z) => !!CUR.W.INDOORS || !!CUR.W.indoorsAt?.(x,z);
-export const P = { level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, jumpScale: 1, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
+const lambKey='rabbit-heaven-lamb-2027';
+function savedLamb() {
+  try { return LAMB_SEASON && localStorage.getItem(lambKey)==='1'; } catch { return false; }
+}
+export const P = { lamb: savedLamb(), level: loadLevel(), ex: 0, exAt: -Infinity, choosing: false, x: 0, y: 0, z: 68, ry: Math.PI, vy: 0, jumpScale: 1, speed: 0, ground: true, hop: 0, vx: 0, vz: 0, fade: 0 };
 export const touch = { x:0, z:0, jump:false, tap:false };
 const fingers = new Map();
 export function clearInput() {
@@ -21,7 +27,16 @@ const CLOSE_DIST=2.72;
 export const zoom = factor => { CAM.dist=Math.min(22,Math.max(CLOSE_DIST,CAM.dist*factor)); };
 const paused = () => P.choosing || P.lock || P.lock2 || P.travel || P.help || P.out;
 export const CAM = { yaw: 0, pitch: 0.32, dist: DEFAULT_DIST, x: 0, y: 5, z: 80, tx: 0, ty: 1, tz: 68, fov: 0.95, free: false };
-let nearParts, farParts, detailCount, renderer, listening = false;
+let detailCount, renderer, listening = false;
+let revealUntil=0, reveal=0, revealYaw=0;
+export function changeCostume() {
+  if(!LAMB_SEASON) return;
+  P.lamb=!P.lamb;
+  try { localStorage.setItem(lambKey,P.lamb?'1':'0'); } catch {}
+  // A short portrait without changing the movement heading, zoom setting or input.
+  revealYaw=CAM.yaw;
+  revealUntil=performance.now()+3200;
+}
 const DETAIL_LIMIT = 4;
 const N = 1 + MAXR; // 나 + 다른 접속자
 
@@ -29,14 +44,14 @@ const N = 1 + MAXR; // 나 + 다른 접속자
 export function initPlayer(R, canvas) {
   if (!listening) { P.y = CUR.W.groundY(P.x, P.z); CAM.yaw = P.ry + Math.PI; }
   renderer=R; fingers.clear();
-  if (R.rabbits) { [nearParts,farParts]=R.rabbits; return; }
+  if (R.rabbits) return;
   const makeParts=(detail,n)=>({
     body: addDynamic(R, rabbitBody(detail), n), head: addDynamic(R, rabbitHead(detail), n),
     ear: addDynamic(R, rabbitEar(detail), n*2), front: addDynamic(R, rabbitLeg(false,detail), n*2),
     back: addDynamic(R, rabbitLeg(true,detail), n*2),
   });
-  nearParts=makeParts(!R.plain,DETAIL_LIMIT); farParts=makeParts(false,N);
-  R.rabbits=[nearParts,farParts]; R.bodies=[nearParts.body,farParts.body];
+  R.rabbits=[makeParts(!R.plain,DETAIL_LIMIT),makeParts(false,N)];
+  R.bodies=R.rabbits.map(p=>p.body);
   if (!listening) addEventListener('keydown', (e) => { if (paused() || e.target.matches?.('button,input')) return; keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
   if (!listening) addEventListener('keyup', (e) => keys.delete(e.code));
   listening = true;
@@ -192,6 +207,15 @@ function tilt(look, roll, pitch) {
   const x = Math.max(0,Math.min(255,Math.round(pitch*100)+128));
   return -(1024 + ((look&63)*131072 + z*256 + x)/8192);
 }
+// Only allocate on the first visible sheep. Both species share the near-detail budget.
+function lambParts(R,detail,n) {
+  const parts={used:0};
+  for(const [part,mesh] of Object.entries(lambMeshes(detail))) {
+    parts[part]=addDynamic(R,mesh,part==='head'||part==='body'?n:n*2);
+  }
+  R.bodies.push(parts.body);
+  return parts;
+}
 // 몸짓은 렌더링 좌표만 바꾼다. 충돌, 이동, 대결 거리는 바뀌지 않는다.
 export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor) {
   let pawL=0, pawR=0, bow=0, squash=0, bob=0, sway=0, ears=0;
@@ -210,9 +234,13 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   // 내 토끼와 근거리 친구만 잔털을 쓴다. 여럿이 겹쳐도 상세 메시 수는 제한한다.
   const d2=(CAM.x-x)**2+(CAM.z-z)**2+(CAM.y-y-1)**2;
   const near=slot===0 || (d2<42 && detailCount<(renderer.quality<.6?1:DETAIL_LIMIT));
-  const parts=near?nearParts:farParts;
+  if(actor.lamb && !renderer.lambs) {
+    renderer.lambs=[lambParts(renderer,!renderer.plain,DETAIL_LIMIT),lambParts(renderer,false,N)];
+  }
+  const parts=(actor.lamb?renderer.lambs:renderer.rabbits)[near?0:1];
   const tp=time+((actor.id ?? 0)%101)*.37;
-  slot=near?detailCount++:slot-detailCount;
+  if(near) detailCount++;
+  slot=parts.used++;
   sR=Math.sin(ry); cR=Math.cos(ry);
   speed /= multiplier(actor.level, indoors(x,z));
   const moving=Math.min(1, speed/3), idle=1-moving;
@@ -240,12 +268,18 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   for(let e=0;e<2;e++) {
     const side=e?1:-1, idx=slot*2+e;
     const flick=Math.max(0,Math.cos(tp*1.68+side*1.93))**32;
-    const spread=.176+.048*side+.044*Math.sin(tp*1.46+side)+.26*flick+ears;
-    const fold=-.22+.084*side-.53*moving-.17*air+.105*push+.23*flick+nod;
-    h=at(S*(side*.088*Math.cos(turn)+rootZ*Math.sin(turn)),rootY*S,
-      S*(hz+rootZ*Math.cos(turn)-side*.088*Math.sin(turn)));
-    put(parts.ear.arr,idx,h[0],h[1],h[2],ry+turn+side*(.24+.27*flick+.25*listen),S,S,S,
-      tilt(look,-side*spread,fold)*glow);
+    if(actor.lamb) {
+      const ear=lambEarPose(side,tp,turn,nod,flick,listen,push,air,ears);
+      h=at(S*ear.x,S*(hy+ear.y),S*(hz+ear.z));
+      put(parts.ear.arr,idx,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,ear.roll,ear.pitch)*glow);
+    } else {
+      const spread=.176+.048*side+.044*Math.sin(tp*1.46+side)+.26*flick+ears;
+      const fold=-.22+.084*side-.53*moving-.17*air+.105*push+.23*flick+nod;
+      h=at(S*(side*.088*Math.cos(turn)+rootZ*Math.sin(turn)),rootY*S,
+        S*(hz+rootZ*Math.cos(turn)-side*.088*Math.sin(turn)));
+      put(parts.ear.arr,idx,h[0],h[1],h[2],ry+turn+side*(.24+.27*flick+.25*listen),S,S,S,
+        tilt(look,-side*spread,fold)*glow);
+    }
 
     // 앞발을 내밀어 착지한 뒤 뒷발을 모아 지면을 밀어낸다.
     const angle=e?pawR:pawL, raise=Math.min(1,angle);
@@ -261,27 +295,42 @@ function countParts(parts,n) {
   parts.ear.count=parts.front.count=parts.back.count=n*2;
 }
 export function setRabbitCount(n) {
-  const near = Math.min(n,detailCount);
-  countParts(nearParts,near); countParts(farParts,n-near);
+  for(const parts of renderer.rabbits) countParts(parts,n?parts.used:0);
+  if(renderer.lambs) for(const parts of renderer.lambs) countParts(parts,n?parts.used:0);
 }
 export function poseRabbit(time, photo=false) {
   detailCount=0;
+  for(const parts of renderer.rabbits) parts.used=0;
+  if(renderer.lambs) for(const parts of renderer.lambs) parts.used=0;
   if(photo) return poseOne(0,0,1.6,10,0,0,0,true,LOOK,time,P);
-  poseOne(0,P.x,P.y,P.z,P.ry,P.speed,P.hop,P.ground,LOOK,time,P);
+  const d=revealYaw-P.ry;
+  const yaw=reveal ? P.ry+reveal*Math.atan2(Math.sin(d),Math.cos(d)) : P.ry;
+  poseOne(0,P.x,P.y,P.z,yaw,P.speed,P.hop,P.ground,LOOK,time,P);
 }
 
 export function updateCamera(dt) {
+  if (CAM.free || P.speed>.1 || !P.ground || paused() || Math.abs(CAM.yaw-revealYaw)>.05) {
+    revealUntil=reveal=0;
+  }
   if (CAM.free) return;
+  if(revealUntil) {
+    const left=(revealUntil-performance.now())/1000;
+    const u=Math.max(0,Math.min(1,left*2,(3.2-left)*2.6));
+    reveal=u*u*(3-2*u);
+    if(left<=0) revealUntil=0;
+  }
+  const distanceSetting=CAM.dist+(CLOSE_DIST-CAM.dist)*reveal;
   // 가까이 볼 때 얼굴에 시선을 맞추고, 기본 탐험 시야는 유지한다.
-  const close=Math.max(0,(DEFAULT_DIST-CAM.dist)/(DEFAULT_DIST-CLOSE_DIST));
+  const close=Math.max(0,(DEFAULT_DIST-distanceSetting)/(DEFAULT_DIST-CLOSE_DIST));
   // 기본 구도에 성장분만 더해 커진 모습이 보이면서 확대 방향도 유지한다.
   const base = rabbitScale(LOOK, 0), extra = rabbitScale(LOOK, P.level, indoors()) - base;
-  const dist = (indoors() ? Math.min(CAM.dist, 10) : CAM.dist) + extra * (2.3 + .35 * close);
+  const dist = (indoors() ? Math.min(distanceSetting, 10) : distanceSetting) + extra * (2.3 + .35 * close);
   const height = 1.3 + close * (.895 * base - 1.3) + extra * (1 - .105 * close);
   const tx = P.x, ty = P.y + height, tz = P.z;
-  const cp = Math.cos(CAM.pitch);
+  const pitch=CAM.pitch+(.105-CAM.pitch)*reveal;
+  const cp = Math.cos(pitch);
   let x = tx + Math.sin(CAM.yaw) * cp * dist, z = tz + Math.cos(CAM.yaw) * cp * dist;
-  let y = ty + Math.sin(CAM.pitch) * dist;
+  let y = ty + Math.sin(pitch) * dist;
   y = Math.max(y, CUR.W.groundY(x, z) + 0.6, CUR.W.FLOOR_Y + 1);
   const k = Math.min(1, dt * 12);
   CAM.x += (x - CAM.x) * k; CAM.y += (y - CAM.y) * k; CAM.z += (z - CAM.z) * k;
@@ -294,7 +343,7 @@ export function updateCamera(dt) {
     const facing = Math.max(0, Math.cos(CAM.yaw) * 3 - 2);
     const tilt = Math.max(0, 1 - Math.abs(CAM.pitch - .06) / .24);
     CAM.ty += Math.min(1.55, Math.max(0, CAM.y - ty - .27)) * fade * facing * tilt * (1 - close);
-    if (!fade || !facing || !tilt || close >= 1) CAM.winterIntro = false;
+    if (!fade || !facing || !tilt || CAM.dist <= CLOSE_DIST) CAM.winterIntro = false;
   }
   // 이동 중 보간한 시선도 벽과 가구를 통과하지 않게 한다. 등 뒤가 좁으면 위에서 본다.
   const hit = CUR.W.cameraBlocked;
