@@ -20,6 +20,12 @@ struct Frame {
 @group(0) @binding(4) var cloudTex: texture_2d<f32>;   // sky-noise.js: 몸통, 솜털, 굴곡, 쓸린 결
 @group(0) @binding(5) var rippleTex: texture_2d<f32>;  // sky-noise.js: 기울기 xz, 높이, 마루
 @group(0) @binding(6) var tileSmp: sampler;
+@group(0) @binding(7) var stoneTex: texture_2d<f32>;
+// 베이크의 U,V는 각각 지면의 +X,+Z. 미세 노멀은 기존 경사에 접하는 성분만 쓴다.
+fn aggregateNormal(n: vec3f, xy: vec2f, amount: f32) -> vec3f {
+  let d = vec3f(xy.x-.5,0.,xy.y-.5)*2.;
+  return normalize(n+(d-n*dot(d,n))*amount);
+}
 
 const PI = 3.14159265;
 fn hash12(p: vec2f) -> f32 {

@@ -1,8 +1,8 @@
 // 겨울 천국도 전용. 원래 월드의 위치·회전·배율을 그대로 따라간다.
-import { Mesh, xf, lathe, cyl, sphere, torus, box, sweep } from './mesh.js';
+import { Mesh, xf, lathe, cyl, torus, box, sweep } from './mesh.js';
 import { rng, clamp, smooth } from './math.js';
 import { tube } from './skeleton.js';
-import { GLASS, CLOTH, SNOW } from './winter-tree.js';
+import { GLASS, CLOTH, SNOW, winterSphere as sphere } from './winter-tree.js';
 
 const { sin, cos, PI, hypot } = Math, tau = 2 * PI;
 const white = [.90,.95,1], ice = [.55,.81,1], coal = [.012,.009,.016], red = [.76,.018,.039];
@@ -111,13 +111,23 @@ export function dressVillage(W, groups, lite) {
   });
 }
 
-// 같은 위치의 이음매 정점도 똑같이 눌러 눈덩이가 갈라지지 않는다.
+// 공유 정점에 한 번씩만 손자국을 새긴다.
 function ball(radius, n) {
   const m = sphere(radius,n,white,SNOW);
   for (let k = 0; k < m.v.length; k += 10) {
     const x = m.v[k+3], y = m.v[k+4], z = m.v[k+5];
     const f = 1+.027*sin(5*x+3*z)*cos(8*y-2*x)+.013*sin(13*z+8*x+7*y);
-    for (let j = 0; j < 3; j++) m.v[k+j] *= f;
+    // 손으로 누른 굴곡을 따라 법선도 기울이고 덩이가 맞닿는 아래쪽은 푸르게 물들인다.
+    const dx = .135*cos(5*x+3*z)*cos(8*y-2*x)+.054*sin(5*x+3*z)*sin(8*y-2*x)+.104*cos(13*z+8*x+7*y);
+    const dy = -.216*sin(5*x+3*z)*sin(8*y-2*x)+.091*cos(13*z+8*x+7*y);
+    const dz = .081*cos(5*x+3*z)*cos(8*y-2*x)+.169*cos(13*z+8*x+7*y);
+    const fade = .54*smooth(.20,.65,radius), contact = smooth(.22,.87,-y);
+    const nx=x-dx*fade, ny=y-dy*fade, nz=z-dz*fade, len=hypot(nx,ny,nz);
+    m.v[k+3]=nx/len; m.v[k+4]=ny/len; m.v[k+5]=nz/len;
+    for (let j = 0; j < 3; j++) {
+      m.v[k+j] *= f;
+      m.v[k+6+j] *= 1-(.35-.10*j)*contact;
+    }
   }
   return m;
 }
@@ -131,7 +141,7 @@ function body(lite) {
     tube(m,[[s*.88,1.64,.09],[s*1.22,1.69,.17]],[.037,.015],5,0,branch);
     tube(m,[[s*1.07,1.8,.066],[s*1.08,2.07,.09]],[.031,.01],5,0,branch);
   }
-  for (const y of [1.32,1.59]) m.merge(sphere(.065,4,coal),xf(0,y,.62));
+  for (const y of [1.32,1.59]) m.merge(sphere(.069,4,coal,GLASS),xf(0,y,.62,0,1,.93,.76));
   return m;
 }
 function scarf(color) {
@@ -139,29 +149,51 @@ function scarf(color) {
   m.merge(torus(.555,.024,18,4,white,CLOTH),xf(0,1.91,0));
   const tail = t => [.26+.11*t,1.87-.99*t,.46+.31*t+.04*sin(7*t)];
   tube(m,[0,.24,.47,.74,1].map(tail),[.12,.115,.112,.11,.12],8,CLOTH,{colour:color});
+  for (const t of [.73,.84]) tube(m,[t,t+.043].map(tail),[.118,.12],8,CLOTH,{colour:white});
   for (let i = -2; i <= 2; i++) m.merge(cyl(.016,.02,.17,4,i%2 ? color : white,CLOTH),xf(.37+.04*i,.74,.79));
   return m;
 }
 function face(id, lite) {
   const m = ball(.5,lite ? 7 : 11), color = wool[id];
+  // 눈·코도 머리와 한 덩이로 회전한다. 토끼 전용 얼굴 애니메이션 재질을 쓰지 않는다.
   for (const s of [-1,1]) {
-    m.merge(sphere(.057,4,coal),xf(s*(.165+.01*(id%3)),.065,.46,0,1,id===3 && s===1 ? .38 : 1.2,1));
-    m.merge(sphere(.06,3,[.97,.35,.31]),xf(s*.276,-.043,.413,0,1,.63,.35));
-    if (id===8) m.merge(ball(1,6),xf(s*.2,.68,0,s*PI/2,.126,.49,.12,.19));
+    const x = s*(.169+.009*(id%3)), wink = id===3 && s===1;
+    m.merge(sphere(.066,4,coal,SNOW),xf(x,.065,.461,s*.28,1,wink ? .34 : 1.18,.85));
+    if (!wink) m.merge(sphere(.018,3,white,SNOW),xf(x-.014,.091,.512-s*.005));
+    m.merge(sphere(.081,3,[1,.28,.32],SNOW),xf(s*.276,-.043,.415,s*.57,1,.61,.33));
+    if (id===8) {
+      m.merge(ball(1,6),xf(s*.2,.68,0,s*PI/2,.126,.49,.12,.19));
+      m.merge(sphere(1,4,[.98,.35,.41],SNOW),xf(s*.21,.737,.09,s*PI/2,.036,.321,.065,.19));
+    }
   }
-  m.merge(cyl(.087,.006,.36,8,[.99,.19,.018]),xf(0,-.012,.47,0,1,1,1,1.49));
+  // 코는 눈 속에서 시작하고 끝으로 갈수록 휜다. 단면의 얕은 홈은 멀리서 생략한다.
+  const root = lite ? [[.092,0],[.085,.12],[.016,.34],[0,.36]] :
+    [[.09,0],[.096,.067],[.079,.083],[.086,.094],[.058,.19],[.046,.20],[.05,.21],[.019,.34],[0,.36]];
+  const carrot = lathe(root,8,[.99,.18,.012],SNOW);
+  for (let k=0; k<carrot.v.length; k+=10) {
+    const t = carrot.v[k+1]/.36;
+    carrot.v[k] += .038*t*t*(id%2 ? -1 : 1);
+    carrot.v[k+2] += .053*t*t;
+    carrot.v[k+7] += .075*t;
+  }
+  m.merge(carrot,xf(0,-.012,.459,0,1,1,1,1.42));
   for (let i = -2; i <= 2; i++) {
     const x = i*.087, y = -.19+.022*i*i*(1-id%3*.38)+.009*i*(id%2);
-    m.merge(sphere(.026,3,coal),xf(x,y,Math.sqrt(.25-x*x-y*y)));
+    m.merge(sphere(.029,3,coal,SNOW),xf(x,y,Math.sqrt(.25-x*x-y*y)));
   }
   if (id === 8) return m;
   if (id%3 === 0) {
     const height = .83-id*.026;
     m.merge(lathe([[.28,.33],[.56,.35],[.56,.405],[.34,.42],[.37,height],[0,height]],18,coal),xf(0,0,0));
     m.merge(lathe([[.35,.424],[.358,.53]],18,color),xf(0,0,0));
+    m.merge(ball(1,4),xf(-.03,height,.008,0,.394,.059,.38));
+    if (!lite) for (const s of [-1,1]) {
+      m.merge(sphere(1,3,evergreen,SNOW),xf(.172+s*.082,.52,.32,s*PI/2,.036,.126,.05,.86));
+      m.merge(sphere(.044,3,red,GLASS),xf(.17+.03*s,.48+.024*s,.35));
+    }
   } else {
     const peak = .65+id*.025, lean = id%3===1 ? .18 : -.09;
-    m.merge(lathe([[.44,.19],[.49,.32],[.34,.51],[.05,peak]],16,color),xf(0,0,0,PI/2,1,1,1,lean));
+    m.merge(lathe([[.44,.19],[.49,.32],[.34,.51],[.05,peak]],16,color,SNOW),xf(0,0,0,PI/2,1,1,1,lean));
     m.merge(torus(.437,.066,16,5,white),xf(0,.257,0,PI/2,1,1,1,lean));
     m.merge(ball(.113,4),xf(peak*sin(lean),peak*cos(lean),0));
   }

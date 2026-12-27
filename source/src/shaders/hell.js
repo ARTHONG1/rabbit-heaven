@@ -162,7 +162,8 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   let close = 1.-smoothstep(.034,.175,px);
   let mottling = fbm2(uv*.41,3);
   let grit = vnoise(uv*7.7);
-  let flecks = vnoise(uv*32.);
+  let pores = textureSampleLevel(stoneTex,tileSmp,uv*.84,log2(max(1.,px*53.76)));
+  let flecks = clamp(.5 + (pores.a-.808)*1.6 + (pores.b-.95)*.8,0.,1.);
   let grain = (grit-.5)*close + (flecks-.5)*.69*(1.-smoothstep(.014,.047,px));
   let dust = clamp(.16+1.18*mottling+.33*grain,0.,1.);
   let joint = voronoi(p*.46 + .38*mottling + .065*grain);
@@ -197,14 +198,16 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   let lamp = vec3f(.68,.223,.039)*m.w*(.42+.83*dust);
   let blue = vec3f(.046,.125,.31)*(1.-smoothstep(3.,8.4,radius));
   basaltGlow = lamp + blue + embers + vec3f(2.8,.393,.021)*lava + m.z*pool;
-  let chips = vec2f(grain,(vnoise(uv*6.4+4.2)-.5)*close);
+  let chips = (pores.a-.808)*close;
   // 현무암 알갱이와 절리의 실제 높낮이. 용암이 비치는 틈은 안쪽으로 패인다.
-  let coarse = .017*(grit-.5)*close+.02*chips.y;
+  let coarse = .017*(grit-.5)*close+.02*chips;
   let sand = .0022*(flecks-.5)*(1.-smoothstep(.006,.02,px));
   let rise = (coarse+sand)*(1.+.5*face)-.022*seam*close+.10*mottling;
-  *nOut = bump(n, wp, rise, 1.-smoothstep(.1,.4,px));
-  col *= 1.05; // 요철이 가린 만큼의 밝기 보정
-  *roughOut = mix(.83,.35,smoothstep(.71,.94,dust)*.74+.22*m.y);
+  let rock = close*(1.-m.z)*(1.-.7*m.x);
+  let macroN = bump(n, wp, rise, 1.-smoothstep(.1,.4,px));
+  *nOut = aggregateNormal(macroN,pores.rg,rock*.68);
+  col *= 1.05*mix(1.,pores.b,rock*.82);
+  *roughOut = mix(mix(.83,pores.a,rock*.72),.35,smoothstep(.71,.94,dust)*.74+.22*m.y);
   return col;
 }
 fn terrainEmit(wp: vec3f, n: vec3f, m: vec4f) -> vec3f {

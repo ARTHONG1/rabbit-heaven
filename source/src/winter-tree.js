@@ -2,7 +2,7 @@
 // 원점은 광장 바닥 한가운데. 전구는 fx-setup이 그리는 빛점 목록으로 따로 돌려준다.
 import { Mesh, xf, box, sphere, lathe, cyl } from './mesh.js';
 import { rng } from './math.js';
-import { add, sub, unit, polar, tube, relax, card } from './skeleton.js';
+import { add, sub, unit, polar, side, tube, relax, card } from './skeleton.js';
 
 const { cos, sin, PI, max, min, floor, ceil, exp, hypot } = Math, golden = PI * (3 - Math.sqrt(5));
 const CARD = 28, PINE_BARK = 30;
@@ -24,11 +24,30 @@ function boughs() {
       const reach = (TREE.reach * (1 - t) ** .86 + .32) * (.82 + .3 * r()) * layer;
       const slope = -.36 + .82 * t * t, bend = .18 * (r() - .5), root = axis(y);
       // 무게로 처졌다가 끝에서 다시 들린다.
-      const at = (s) => add(add(root, polar(a + bend * s + .07 * sin(s * 4 + i)), reach * s), [0, 1, 0], reach * (slope * s - .30 * s * (1 - s) + .13 * s * s * s));
-      out.push({ t, a, reach, at, id: out.length });
+      const load = .5 + .32 * cos(i * 1.9 - a * 2) + .18 * sin(j * 4.6 + i);
+      const at = (s) => add(add(root, polar(a + bend * s + .07 * sin(s * 4 + i)), reach * s), [0, 1, 0], reach * (slope * s - (.20 + .21 * load) * s * (1 - s) + .13 * s * s * s));
+      out.push({ t, a, reach, at, load, id: out.length });
     }
   }
   return kept = out;
+}
+
+// 위쪽 솔잎만 잎맥을 따라 한 번 접는다. 옆에서 보아도 눈 쌓인 등이 납작해지지 않는다.
+function ridge(m, base, d, size, normal, light, cell, roll, load) {
+  const across = side(d, roll), start = m.count;
+  for (const w of [-1, 0, 1]) {
+    const n = unit(add(normal, across, .56*w));
+    const shade = light * (w ? .79 : 1);
+    for (const tip of [0, 1]) {
+      const p = add(add(base,d,tip*size),across,w*size*.5);
+      p[1] -= Math.abs(w) * size * (.09 + .10*load);
+      m.vert(p,n,[cell%4*.25+.125+.123*w,.748-.246*tip,shade*(.86+.2*tip)],CARD);
+    }
+    if (w > -1) {
+      const k = start + 2*w;
+      m.tri(k,k+2,k+3); m.tri(k,k+3,k+1);
+    }
+  }
 }
 
 // 등급 0은 바로 앞, 1은 광장, 2는 먼 거리.
@@ -38,22 +57,29 @@ export function christmasTree(lod) {
   const from = m.i.length;
   tube(m, pts, rad, [18, 10, 6][lod], PINE_BARK, { shape: (a, p) => 1 + exp(-max(0, p[1]) / .5) * (.25 + .4 * max(0, cos(a * 5))) + .05 * sin(a * 7 + p[1] * 2) });
   relax(m, from, m.i.length);
-  for (const { t, a, reach, at } of boughs()) {
+  for (const { t, a, reach, at, load, id } of boughs()) {
     if (lod < 2) tube(m, (lod ? [0, .5, 1] : [0, .2, .45, .72, 1]).map(at), (lod ? [1, .55, .12] : [1, .8, .55, .32, .1]).map((k) => k * (.018 + .015 * reach)), lod ? 3 : 5, PINE_BARK);
-    const n = max(2, ceil(reach / [.40, .62, 1.25][lod]));
+    const n = max(2, ceil(reach / [.44, .69, 1.25][lod]));
     for (let k = 0; k < n; k++) {
       const s = min(1, (k + .3 + .5 * r()) / n), p = at(s), out = unit(sub(at(s + .06), p)), across = unit([-out[2], 0, out[0]]);
-      const inner = .10 + .90 * s ** 1.5, wide = (.62 + .38 * sin(PI * min(1, s * .8 + .15)));
+      const inner = .13 + .87 * s ** 1.32, wide = (.62 + .38 * sin(PI * min(1, s * .8 + .15)));
+      const twist = .23 * sin(4*s+id*2.4), droop = load*(1-.75*t);
       const size = [.98, 1.42, 2.25][lod] * (.66 + .34 * reach / TREE.reach) * (.84 + .32 * r()) * wide;
       for (const w of lod === 2 ? [-1, 1] : [-1, 0, 1]) {
         // 가운데 장은 위에 얹혀 눈을 받고, 양옆 장은 늘어져 초록 잎을 보인다.
-        const d = unit(add(add(out, across, w * (.95 - .35 * s)), [0, 1, 0], (w ? -.26 : .05) + .16 * (r() - .5)));
-        const nrm = unit(add([0, w ? .42 : 1.15, 0], polar(a + w * .4), w ? .95 : .35));
-        card(m, add(add(p, d, -size * .16), [0, 1, 0], w ? -.03 : .04), d, size, nrm, inner * (.80 + .2 * t) * (.84 + .3 * r()), 10 + floor(2 * r()), CARD, (w ? .55 * w : 0) + .3 * (r() - .5), w ? 1.1 : 1);
+        const fan = w * (1.06 - .53*s) + twist;
+        const lift = w ? -.09 - .34*droop + .17*w*twist : .14 - .11*droop;
+        const d = unit(add(add(out, across, fan), [0, 1, 0], lift + .22*(r()-.5)));
+        const nrm = unit(add([0, w ? .54 + .55*w*twist : 1.15, 0], polar(a + fan*.55), w ? .95 : .35));
+        const base = add(add(p, d, -size*.16), [0, 1, 0], w ? -.03 : .055);
+        const light = inner * (.80 + .2*t) * (.84 + .3*r());
+        const cell = r() < .21 + .57*load ? 10 : 11, roll = .55*w + twist + .30*(r()-.5);
+        if (!w && s > (lod ? .68 : .32)) ridge(m,base,d,size,nrm,light,cell,roll,load);
+        else card(m,base,d,size*(1+.39*w*twist),nrm,light,cell,CARD,roll,w ? 1.1 : 1);
       }
       // 큰 가지 아래로 늘어진 잔가지. 층과 층 사이를 자연스럽게 가린다.
       if (lod < 2 && s > .22 && (k + (lod ? 0 : 1)) % (lod ? 2 : 1) === 0) {
-        const d = unit(add(add(out, across, 1.1 * (r() - .5)), [0, 1, 0], -.95));
+        const d = unit(add(add(out, across, 1.1 * (r() - .5)), [0, 1, 0], -.71-.55*droop));
         card(m, p, d, size * .82, unit(add([0, .1, 0], polar(a))), inner * .58, 10 + floor(2 * r()), CARD, r() * PI, 1.05);
       }
     }
@@ -92,11 +118,33 @@ function starMesh(R, thick) {
   return m;
 }
 
+// 구슬과 눈덩이에는 무늬 이음매가 없다. 위도선과 극점을 공유해 반복 장식의 정점 수를 줄인다.
+export function winterSphere(radius, seg, color, material) {
+  const m = new Mesh(), row = 2 * seg;
+  function vertex(x,y,z) {
+    return m.vert([radius*x,radius*y,radius*z],[x,y,z],color,material);
+  }
+  const bottom = vertex(0,-1,0), top = vertex(0,1,0);
+  for (let j=1; j<seg; j++) {
+    const lat = PI*j/seg, r = sin(lat), y = -cos(lat), start = m.count;
+    for (let i=0; i<row; i++) {
+      const a = PI*i/seg, k = vertex(r*cos(a),y,r*sin(a)), next = start+(i+1)%row;
+      if (j===1) m.tri(bottom,k,next);
+      else {
+        m.tri(k-row,next,next-row);
+        m.tri(k-row,k,next);
+      }
+      if (j===seg-1) m.tri(k,top,next);
+    }
+  }
+  return m;
+}
+
 // 유리공, 리본, 솔방울, 별. 한 덩어리로 합쳐 그리기 명령 하나로 끝낸다.
 export function treeOrnaments(lite = false) {
   const m = new Mesh(), r = rng(1224), seg = lite ? 4 : 7;
-  const balls = [RED, GOLD, PEARL, WINE, GOLD, RED].map((c) => sphere(1, seg, c, GLASS));
-  const cap = cyl(.26, .22, .2, 6, [.9, .66, .3], GLASS);
+  const balls = [RED, GOLD, PEARL, WINE, GOLD, RED].map((c) => winterSphere(1, seg, c, GLASS));
+  const cap = lathe([[.26,0],[.25,.18],[.09,.24],[.035,.82]],6,[.9,.66,.3],GLASS);
   for (const b of boughs()) {
     const count = b.reach > 3.6 ? 2 : b.reach > 1 ? 1 : b.id % 2;
     for (let k = 0; k < count; k++) {
@@ -106,7 +154,7 @@ export function treeOrnaments(lite = false) {
       const ball = balls[floor(r() * 6)];
       if (lite && k) continue; // 잎 속에 가려지는 안쪽 구슬만 생략
       m.merge(ball, xf(p[0], y, p[2], 0, size, size, size));
-      if (!lite) m.merge(cap, xf(p[0], y + size * .94, p[2], 0, size, size, size));
+      if (!lite) m.merge(cap, xf(p[0], y + size * .94, p[2], 0, size, .135, size));
     }
     // 붉은 비단 매듭: 넓은 가지 몇 군데에만
     if (!lite && b.reach > 1.6 && b.id % 9 === 4) {

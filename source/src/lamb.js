@@ -44,11 +44,12 @@ function fleece(m,rings,detail,cap=false){
   loft(m,rings,detail?4:1,detail?68:24,FLEECE,(x,y,z)=>{
     const tone=crimp(x,y,z),under=cap?clamp((y+.19)*3):clamp((y-.31)*2.3);
     const shadow=cap?0:.29*gauss((y-.87)*7,(z-.37)*4);
-    const scarlet=mix(wool,[1,.197,.132],clamp(tone+.28)*.68);
+    const scarlet=mix(wool,[1,.186,.124],clamp(tone+.28)*.69);
+    const hollow=clamp(-tone*2.4-.12);
     // 눈 위의 작은 크림색 앞머리와 목 아래의 밝은 턱받이털.
     const tuft=cap?gauss((x+.019)/.154,(y-.199)/.111)*clamp((z-.196)*11)
                   :gauss(x/.183,(y-.54)/.17)*clamp((z-.412)*9);
-    return shade(mix(scarlet,milk,clamp(tuft*1.69-.27)),.74+.27*under+.28*tone-shadow);
+    return shade(mix(scarlet,milk,clamp(tuft*1.69-.27)),.74+.27*under+.28*tone-shadow-.12*hollow);
   },(p,u,v)=>{
     const [x,y,z]=p,k=crimp(x,y,z),h=cap?(y-.1)/.33:(y-.66)/.35;
     const d=(cap?.042:.046)*k;
@@ -57,7 +58,7 @@ function fleece(m,rings,detail,cap=false){
     if(cap) p[1]-=clamp(v)*clamp((z-.15)*9)*(.025+.023*cos(22*x+.38)+.012*sin(36*x)+.013*cos(60*x+.5));
   });
   if(detail){
-    fibres(m,start,cap?902:764,cap?.027:.03,cap?282:322,true);
+    fibres(m,start,cap?902:764,cap?.021:.024,cap?282:322,true,null,cap?.351:1.025);
     if(cap) forelock(m);
   }
 }
@@ -80,7 +81,7 @@ function forelock(m){
 
 // 표면적에 비례한 고정 난수 표본. 뿌리에서 밖으로 솟았다가 다시 눕는
 // 가는 C자 띠와 짧은 솜털을 섞는다. 머리카락이 시점에 따라 움직이지 않는다.
-function fibres(m,start,density,len,seed,curly=false,filter=null){
+function fibres(m,start,density,len,seed,curly=false,filter=null,crownY=Infinity){
   const rand=rng(seed),v=m.v,end=m.i.length;
   for(let j=start;j<end;j+=3){
     const a=m.i[j]*10,b=m.i[j+1]*10,c=m.i[j+2]*10;
@@ -91,18 +92,26 @@ function fibres(m,start,density,len,seed,curly=false,filter=null){
       const p=[at(0),at(1),at(2)];if(filter&&!filter(...p))continue;
       const n=unit(at(3),at(4),at(5)),col=shade([at(6),at(7),at(8)],.91+.22*rand());
       const lateral=unit(...cross(n,[rand()-.5,-.52,-.29+rand()*.32]));
-      const flow=cross(lateral,n),r=len*(.55+.74*rand());
+      // 정수리와 목 관절 위의 고리는 짧게 눕혀 원래 외곽선을 지킨다.
+      const crown=clamp((p[1]-crownY)*14);
+      const flow=cross(lateral,n),r=len*(.55+.74*rand())*(1-.41*crown);
       const curl=curly && rand()<.68, steps=curl?3:1;
-      const angle=curl?(rand()-.5)*4.4:0,turn=(rand()<.5?-1:1)*(1.45+rand()*1.76)*Number(curl);
-      const width=Math.min(.094*r,(curly?.0029:.0015)*(.74+rand()*.67));
+      // 한 다발의 이웃 고리들은 같은 방향으로 감기고, 높이와 폭은 한 올마다 다르다.
+      const lock=curl?vnoise(11*p[0]+8*p[2],13*p[1]-6*p[2]):0;
+      const angle=curl?lock*2.7+(rand()-.5)*1.58:0;
+      const turn=(rand()<.5-.48*lock?-1:1)*(2.35+rand()*1.32)*Number(curl);
+      const width=Math.min((curl?.154:.094)*r,(curl?.0043:.0015)*(.74+rand()*.67));
       let prev;
       for(let k=0;k<=steps;k++){
-        const t=k/steps,h=curl?r*(.59*sin(t*PI)+.43*t):r*t*.66;
-        const a=angle+turn*t*.5,bend=a+Math.atan(turn*t*.5);
+        const t=k/steps,arch=sin(t*PI);
+        const h=curl?r*((.68+.13*lock)*arch+.23*t):r*t*.66;
+        const a=angle+turn*t*.5,bend=angle+turn*t;
+        const span=curl?r*.95*sin(.5*t*abs(turn)):r*t;
         const side=lateral.map((x,i)=>x*cos(bend)-flow[i]*sin(bend));
-        const root=offset(p,n,h-.0017,flow,r*t*cos(a));
-        const pos=offset(root,lateral,r*t*sin(a),n,0),w=width*(1-.94*t);
-        const color=shade(col,.90+.28*t),id=m.vert(offset(pos,side,w,n,0),n,color,v[b+9]);
+        const root=offset(p,n,h-.0017,flow,span*cos(a));
+        const pos=offset(root,lateral,span*sin(a),n,0),w=width*(1-.94*t*t);
+        const color=shade(col,curl?.74+.36*arch+.14*t:.90+.28*t);
+        const id=m.vert(offset(pos,side,w,n,0),n,color,v[b+9]);
         m.vert(offset(pos,side,-w,n,0),n,color,v[b+9]);
         if(k){m.tri(prev,prev+1,id);m.tri(id,prev+1,id+1);}
         prev=id;
@@ -225,7 +234,8 @@ function ear(detail){
     [.185,.103,-.071,.046],[.247,.08,-.066,.038],[.284,.05,-.056,.021],[.303,.002,-.024,-.016]],
     detail?4:1,detail?30:14,DOWN,(x,y,z,v)=>{
       const inside=clamp((v-.38)*3)*clamp((y-.011)*14)*clamp((.298-y)*29);
-      return mix(shade(shell,.74+.26*clamp(y*4)),shade(rose,.66+.47*clamp(y*4)),inside);
+      const fold=.2*clamp(1-abs(v-.65)*5);
+      return mix(shade(shell,.74+.26*clamp(y*4)),shade(rose,.64+.5*clamp(y*4)-fold),inside);
     },(p,u,v)=>{p[2]-=.073*clamp(v)**3*sin(PI*clamp(p[1]/.303));});
   if(detail)fibres(m,0,3800,.013,87,false,(x,y,z)=>z<-.036||abs(x)>.065);
   return m;
@@ -240,8 +250,12 @@ function leg(back,detail){
   if(detail)fibres(m,0,1600,.015,back?41:42,false,(x,y)=>y<-.066);
   for(const s of sides)loft(m,[[-.526,.029,-.046,.093],[-.522,.037,-.052,.108],
     [-.506,.039,-.055,.111],[-.465,.034,-.049,.083],[-.45,.027,-.037,.064]],
-    detail?2:1,detail?14:8,DETAIL,(x,y)=>shade([.122,.063,.037],.63+.38*clamp((y+.53)*14)),
-    (p,u,v)=>{p[0]+=s*(.034+.009*v);});
+    detail?2:1,detail?14:8,DETAIL,(x,y,z)=>{
+      // 각질층의 옅은 띠와 양쪽 발굽 사이 그늘. 접지 높이와 발끝은 유지한다.
+      const split=clamp(1-abs(x)*53),band=gauss((y+.466-.061*z)*113,0);
+      const horn=.48+.52*clamp((y+.526)*19)+.32*band-.29*split;
+      return shade([.155,.083,.048],horn);
+    },(p,u,v)=>{p[0]+=s*(.034+.009*v+.005*clamp(v)*clamp((-.46-p[1])*20));});
   return m;
 }
 export function lambMeshes(detail){return {body:body(detail),head:head(detail),ear:ear(detail),front:leg(false,detail),back:leg(true,detail)};}

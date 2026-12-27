@@ -171,11 +171,19 @@ function drawNear(R, enc, ts) {
     pass.setVertexBuffer(0, R.terrain.vb); pass.setIndexBuffer(R.terrain.ib, 'uint32');
     pass.drawIndexed(rows[b] - rows[a], 1, rows[a]);
   }
+  // 털 한 올의 그림자는 맵의 한 픽셀보다 작다. 자세 버퍼는 그대로 쓰고
+  // 이미 업로드한 원경 메시만 빌린다. 램프·장식 같은 다른 인스턴스는 그대로 둔다.
+  function proxy(pair) {
+    if (!pair || pair[0].body.caster) return;
+    for(const key of ['body','head','ear','front','back']) pair[0][key].caster=pair[1][key];
+  }
+  proxy(R.rabbits); proxy(R.lambs);
   const parts = (list, inst, count) => {
     for (const p of list) {
-      if (!p[count] || p.lod !== undefined) continue;
-      pass.setVertexBuffer(0, p.vb); pass.setVertexBuffer(1, p[inst]); pass.setIndexBuffer(p.ib, 'uint32');
-      pass.drawIndexed(p.n, p[count]);
+      if (!p[count] || p.lod !== undefined || p === R.snowMarks) continue;
+      const g=p.caster || p;
+      pass.setVertexBuffer(0, g.vb); pass.setVertexBuffer(1, p[inst]); pass.setIndexBuffer(g.ib, 'uint32');
+      pass.drawIndexed(g.n, p[count]);
     }
   };
   pass.setPipeline(R.pObject.sh);

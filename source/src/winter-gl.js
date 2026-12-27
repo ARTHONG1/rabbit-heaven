@@ -41,9 +41,12 @@ export const winterLight = `
     float warm=32.*ignition/(32.+dot(world.xz,world.xz));
     light+=vec3(.34,.14,.04)*warm;`;
 export const winterFloor = `
-      float drift=vnoise(xz*.84), path=smoothstep(.08,.92,local.x+.32*(drift-.5));
+      vec2 wind=vec2(.64*xz.x+.77*xz.y,.77*xz.x-.64*xz.y);
+      float drift=vnoise(wind*vec2(.42,1.04)), path=smoothstep(.08,.92,local.x+.32*(drift-.5));
       float grain=pixel<.09 ? (vnoise(xz*10.)-.5)*(1.-smoothstep(.02,.09,pixel)) : 0.;
-      c=mix(albedo,vec3(.42,.43,.49),path)*light*(.86+.26*drift+.17*grain)*(1.-.52*local.y);
+      float lip=4.*path*(1.-path), ridge=smoothstep(.29,.80,drift+.13*grain);
+      vec3 powder=albedo*mix(vec3(.72,.81,.97),vec3(1.08,1.04,.99),ridge);
+      c=mix(powder,vec3(.43,.49,.60),path)*light*(1.+.16*grain+.19*lip*ridge)*(1.-.52*local.y);
       c*=.62+.38*smoothstep(4.,7.,length(xz));`;
 export const winterLeaves = `
     // glow 9는 가운데 트리. 눈앞의 잎부터 비우고 눈은 가지의 윗면에만 쌓는다.
@@ -54,15 +57,35 @@ export const winterLeaves = `
     bool green=albedo.y>.75 || (albedo.y>.5 && albedo.x>.5);
     float cap=smoothstep(.45,.96,.55*n.y+.44*value+.22*(1.-fract(albedo.y*4.))-(fir?.16:0.));
     vec3 frost=vec3(.96,.96,.93)*(.56+.58*value);
-    if(green && albedo.y>.75 && leaf.r>leaf.g+.16) cap=0.;
-    c=mix(leaf*leaf*vec3(.65,.85,.98),frost,green ? cap : 1.)*light*(.35+.79*deep);
+    if(green && albedo.y<.75){
+      float snowLoad=clamp(.62*n.y+.32*deep+.12*leaf.g,0.,1.);
+      cap=smoothstep(.16,.78,leaf.b+.28*snowLoad-(fir?.18:.02))*(.38+.62*snowLoad);
+      frost=mix(vec3(.49,.62,.78),vec3(.98,.98,.95),leaf.b);
+      leaf=vec3(leaf.r*leaf.r*.49,leaf.g*leaf.g*.89,leaf.g*.235);
+    }else{
+      if(green && leaf.r>leaf.g+.16) cap=0.;
+      leaf=leaf*leaf*vec3(.65,.85,.98);
+    }
+    c=mix(leaf,frost,green ? cap : 1.)*light*(.35+.79*deep);
     if(fir) c+=vec3(.28,.12,.024)*deep*smoothstep(world.y*.039,world.y*.039+.07,ignition)*value;
     else c+=vec3(.08,.13,.19)*rim*rim*deep;`;
 export const winterObjects = `
   if(realm==0){
     if(mat==39) c=albedo*(.38+3.2*smoothstep(.93,1.,ignition))*(.76+.42*abs(n.x+n.y));
-    else if(mat==36 || mat==37) c+=albedo*(.21+.23*rim);
-    else if(mat==38) c+=vec3(.09,.12,.16)*rim*rim;
+    else if(mat==36){
+      vec3 reflection=reflect(-v,n);
+      float glint=max(0.,dot(reflection,sun.xyz));
+      c+=albedo*(.18+.21*up)+vec3(.36,.46,.59)*rim*rim*rim;
+      c+=vec3(1.6,1.33,.94)*pow(glint,72.);
+    }
+    else if(mat==37) c+=albedo*(.21+.23*rim);
+    else if(mat==38){
+      if(pixel<.048){
+        float clump=vnoise(world.xz*11.+world.y*vec2(7.,-9.));
+        c*=1.+(clump-.5)*.14*(1.-smoothstep(.013,.048,pixel));
+      }
+      c+=vec3(.09,.12,.16)*rim*rim;
+    }
     else if(mat==8) c=vec3(.44,.73,1.)*(.42+.48*up+.24*albedo.r);
     else if((mat>=0 && mat<=4) || mat==7 || mat==11 || (mat>=21 && mat<=24) || mat==29 || mat==30){
       bool covered=(abs(world.x)<2.5 && world.z>74. && world.y<5.2) || (abs(world.x+61.)<5. && world.z< -109. && world.y<9.);
@@ -104,7 +127,9 @@ uniform mat4 vp;
 uniform vec4 eye;
 uniform float zoom, ignition;
 out vec4 tint;
+out vec3 crystal;
 void main(){
+  crystal=vec3(0.);
   vec3 p=origin.xyz;
   float t=eye.w, size=origin.w, phase=info.y;
   if(size<0.){
@@ -132,7 +157,7 @@ void main(){
     if(info.z>0.) size*=1.+.33*pulse;
     if(kind<3.) gain*=smoothstep(.8,2.1,dist)*(1.-smoothstep(info.w*.65,info.w,dist));
     bool ruby=kind==2. || (kind<3. && info.z>0. && phase<2.);
-    vec3 rgb=ruby ? vec3(1.,.064,.026) : vec3(1.,.57,.12);
+    vec3 rgb=ruby ? vec3(1.,.078,.023) : kind==1. ? vec3(1.,.48,.063) : vec3(1.,.69,.29);
     p+=toEye*((kind==3. ? .4 : .18)/max(.4,dist));
     tint=vec4(rgb*gain,0.);
   }
@@ -140,17 +165,34 @@ void main(){
   gl_Position.z=2.*gl_Position.z-gl_Position.w;
   float px=size*zoom/max(.1,gl_Position.w);
   gl_PointSize=clamp(px,4.,origin.w<0. ? 29. : 70.);
+  if(origin.w<0. && px>7.){
+    float angle=phase+t*(info.z-.93);
+    crystal=vec3(cos(angle),sin(angle),smoothstep(7.,17.,px));
+  }
   tint*=min(1.,.33*px);
   if(tint.r<.004) gl_Position=vec4(2.,2.,2.,1.);
 }`;
 const dots = `#version 300 es
 precision highp float;
 in vec4 tint;
+in vec3 crystal;
 out vec4 color;
 void main(){
   vec2 d=gl_PointCoord*2.-1.; float r=dot(d,d);
   float bloom=max(0.,1.-r); bloom*=bloom;
-  color=tint*(tint.a>0. ? bloom : .15*bloom+1.85*max(0.,1.-9.*r));
+  if(tint.a>0.){
+    if(crystal.z>0.){
+      vec2 p=abs(mat2(crystal.xy,-crystal.y,crystal.x)*d);
+      float arm=min(p.y,abs(.866*p.x-.5*p.y));
+      float spoke=(1.-smoothstep(.035,.14,arm))*(1.-smoothstep(.42,.85,r));
+      bloom=mix(bloom,.32*bloom+.68*spoke,crystal.z);
+    }
+    color=tint*bloom;
+  }else{
+    float core=max(0.,1.-10.*r);
+    vec3 glow=tint.rgb*(.23*bloom/(1.+3.*r)+1.67*core);
+    color=vec4(glow+vec3(1.,.84,.6)*(.66*tint.r*core*core),0.);
+  }
 }`;
 
 export function winterPoints(gl, program, W) {

@@ -23,15 +23,22 @@ const light = /* glsl */ `
   vec2 uv = vec2(q.x+q.z,q.y);
   if (abs(n.y)>.6) { uv=q.xz; }
   float sand = vnoise(uv*1.48);
-  float detail = 1.0-smoothstep(.025,.16,pixel);
+  float detail = 1.0-smoothstep(.019,.084,pixel);
   float dust = .5;
   if (detail>.0) { dust=vnoise(uv*21.0); }
   vec3 col = base*(.73+.37*sand+detail*.27*(dust-.5));
   if (m==31 || m==35) {
-    vec2 b = uv/vec2(2.6,1.19);
-    b.x+=fract(floor(b.y)*.5);
-    vec2 seam = abs(fract(b+.5)-.5);
-    col*=.61+.39*smoothstep(.001,.009+pixel*.2,min(seam.x,seam.y));
+    // 같은 사암 입자로 줄눈 양쪽에 깨진 모서리와 빛을 받는 사면을 만든다.
+    vec2 slabSize = vec2(2.6,1.19);
+    vec2 b = (uv+vec2(.027*(sand-.5)+.012*(dust-.5)))/slabSize;
+    b.x += fract(floor(b.y)*.5);
+    vec2 seam = (fract(b+.5)-.5)*slabSize;
+    float cut = seam.y;
+    if (abs(seam.x)<abs(cut)) { cut = seam.x; }
+    float joint = 1.0-smoothstep(.004,.022+.32*pixel,abs(cut));
+    float lip = 1.0-smoothstep(.013,.049,abs(cut));
+    col *= 1.0-joint*(.13+.39*detail)-.21*lip*sign(cut)*detail*(1.0-joint);
+    col *= 1.0-.17*(1.0-abs(n.y))*(1.0-smoothstep(.0,.86,sand*.32+q.y));
   }
   vec2 corner = abs(q.xz);
   float side = min(11.0-corner.x,10.0-corner.y);
@@ -42,16 +49,28 @@ const light = /* glsl */ `
   vec3 lit = vec3(.36,.36,.41)*(.87+.13*n.y);
   lit += vec3(.93,.86,.79)*wall*(.37+.55*wash+.52*lamp);
   lit += vec3(.44,.105,.062)*(1.0-smoothstep(1.0,7.7,length(q-vec3(0.0,4.23,-9.1))));
-  if (m==33) { lit+=vec3(.88,.82,.74)*(.4+max(n.y,0.0)); }
+  float doorway = smoothstep(5.2,11.3,corner.x)*(1.0-smoothstep(1.1,3.8,corner.y))*(1.0-smoothstep(5.4,7.5,q.y));
+  lit += vec3(.24,.37,.56)*doorway;
+  if (m==33) {
+    float gleam = max(.0,dot(n,vec3(-.43,.76,.48)));
+    lit += vec3(1.0,.78,.49)*(.32+.52*gleam+1.26*gleam*gleam*gleam);
+    col *= 1.0-.32*smoothstep(.59,.91,sand+.13*(dust-.5));
+  }
   if (m==35 || (m==30 && q.y<.1 && n.y>.9)) {
-    lit*=.45+.55*smoothstep(.0,1.9,side);
+    float floorEdge = max(side,doorway*1.84);
+    lit *= .42+.58*smoothstep(.0,1.9,floorEdge);
+    // 일식판과 배식창이 돌출된 폭만큼만 바닥에 짧게 드리운다.
+    vec2 fixture = max(vec2(.0),vec2(corner.x-mix(4.0,2.45,step(.0,q.z)),9.08-corner.y));
+    lit *= .62+.38*smoothstep(.0,.76,length(fixture));
     lit+=vec3(.76,.72,.66)*spot;
-    lit*=.36+.64*smoothstep(.18,1.0,length(p.xz-playerPos.xz));
+    lit *= footContact(p,playerPos);
     lit*=.5+.5*smoothstep(.0,1.2,length(max(vec2(0.0),abs(corner-vec2(9.0,7.3))-vec2(1.1,2.0))));
     float border = max(corner.x,corner.y);
     lit+=vec3(1.0,.46,.14)*alignMoon*(1.0-smoothstep(.02,.13,abs(border-2.05)));
     float imprint = 1.0-smoothstep(.15,.56,distance(p.xz,playerPos.xz));
-    lit+=vec3(.85,.52,.21)*imprint;
+    lit += vec3(.59,.31,.112)*imprint*(.26+.74*alignMoon);
+  } else if (m==30 && n.y>.6 && q.y<1.0) {
+    lit *= footContact(p,playerPos);
   }
   vec3 tone = col*lit;
   float grey = dot(tone,vec3(.2126,.7152,.0722));

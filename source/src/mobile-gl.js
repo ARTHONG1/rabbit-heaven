@@ -1,3 +1,4 @@
+import { stonePixels } from './stone-tile.js';
 import { webgl } from './webgl.js';
 import { exileGL } from './shaders/exile-light.js';
 import { rabbitPaintGL } from './rabbit.js';
@@ -68,16 +69,18 @@ void main(){
     int bits=floatBitsToInt(-seed)&0x7fffff;
     if(seed<=-1024.) glow=float((floatBitsToInt(-seed)>>23)-137)*.1;
     int look=seed<=-1024. ? bits>>17 : int(seed);
-    if(mat==47 || mat==46 || mat==6 || (mat>=14 && mat<=16)){
-      local=p.xy+p.z*vec2(.53,-.37);
-    }
+    // 표면에 고정한 빗질 방향. 기존 두 좌표로만 전달한다.
+    if(mat==46) local=p.xy+p.z*vec2(.63,-.77);
+    if(mat==6 || mat==16) local=vec2(p.x+.72*(p.y-.66*p.z),p.z+.48*p.y);
+    if(mat==14 || mat==47) local=vec2(p.x*(1.+1.85*p.z),p.y-.54*p.z);
+    if(mat==15) local=vec2(p.x*(1.16-.65*p.y),p.y);
     if(mat==17){
       float blink=smoothstep(.002,.023,abs(fract((eye.w+float(look)*.671)*.197)-.5));
       p.y=mix(.045,p.y,blink);
     }
     if(mat==6 || mat==10 || (mat>=14 && mat<=17)) c=rabbitPaint(mat,c,look);
     else if(mat<10){ c*=.89+.22*fract(seed*7.31); }
-    if(mat==17) local=data.b>1.5 ? data.xy : vec2(2.);
+    if(mat==17) local=data.xy+vec2(data.b>1.5 ? 3. : 0.,0.);
     p*=scaleSeed.xyz; n/=scaleSeed.xyz;
     // player.js의 tilt: 로컬 X, Z 관절 뒤에 월드 Y 회전.
     if(seed<=-1024.){
@@ -121,7 +124,10 @@ flat in int mat;
 ${WINTER ? 'uniform float ignition;\n' : ''}flat in float glow;
 uniform vec3 player;
 uniform bool preview;
-uniform highp sampler2D blossoms;
+uniform highp sampler2D blossoms, stoneTex;
+vec4 aggregate(vec2 p, float pixel, float scale){
+  return textureLod(stoneTex,p*scale,log2(max(1.,pixel*scale*64.)));
+}
 out vec4 color;
 ${lodgeGL}
 ${blockGL}
@@ -135,11 +141,14 @@ vec3 basaltFloor(vec2 p, vec3 n, float pixel){
   vec2 q=mat2(.8,.6,-.6,.8)*p;
   float chips=vnoise(q*3.4+coarse)-.5;
   float fine=1.-smoothstep(.018,.095,pixel);
-  float grit=fine>0. ? fine*(vnoise(p*19.)-.5) : 0.;
+  vec4 pores=aggregate(p+vec2(.48,-.72)*world.y,pixel,.84);
+  float grit=fine*clamp((pores.a-.808)*1.6+(pores.b-.95)*.8,-.5,.5);
+  n=normalize(n+vec3(pores.r-.5,0.,pores.g-.5)*fine*1.35);
   float relief=.82+.43*coarse+.52*chips+.68*grit;
   float split=abs(chips+.19*grit+.16*(coarse-.5));
   relief*=1.-.41*fine*(1.-smoothstep(.006,.067,split));
   vec3 rock=albedo*relief*(.42+.58*n.y+.16*n.x);
+  rock*=mix(1.,pores.b,fine*.82)*(1.+.25*n.z);
   if(r<40.){
     float cut=offset+.22*chips+.09*grit;
     float face=1.-smoothstep(.43,.94,abs(cut));
@@ -268,8 +277,15 @@ void main(){
       c*=1.+.07*grain+.09*sin(xz.x*.57+xz.y*.38);
       if(realm==2){
         vec2 joint=abs(fract(xz*.25)-.5);
-        c*=.81+.19*smoothstep(.002,.013,min(joint.x,joint.y));
-        c+=vec3(.10,.18,.22)*rim*rim*(.6+.4*grain);
+        vec4 pores=aggregate(xz,pixel,1.25);
+        float fine=1.-smoothstep(.014,.09,pixel);
+        float seam=smoothstep(.48,.496,max(joint.x,joint.y));
+        float puddle=smoothstep(.54,.69,vnoise(xz*.09+7.)+.06*seam);
+        float exposed=fine*(1.-puddle);
+        vec3 nf=normalize(n+vec3(pores.r-.5,0.,pores.g-.5)*exposed);
+        float wetEdge=1.-max(0.,dot(nf,v));
+        c*=mix(1.,pores.b,exposed*.78)*(1.+.29*nf.x-.16*nf.z-.32*seam-.21*puddle);
+        c+=vec3(.10,.18,.22)*wetEdge*wetEdge*(.6+.4*grain+.85*puddle+.52*(1.-pores.a));
       }
     }
     if(!preview){
@@ -282,26 +298,46 @@ void main(){
     float wave=.5+.5*sin(10.*length(q)-3.*eye.w+sin(q.x*3.+eye.w)*cos(q.y*4.));
     c=mix(realm==0 ? vec3(.84,.028,.01) : vec3(.09,.42,1.),vec3(2.,1.2,.35),wave*wave);
   }else if(mat==17){
-    if(local.x<1.5){
-      float slit=length(local*vec2(1.29,1.87));
-      c=mix(vec3(.006,.003,.002),vec3(.12,.043,.015)*(.85-.69*local.y),smoothstep(.78,1.06,slit)*(1.-smoothstep(.77,.99,length(local))));
-      c+=vec3(.047,.065,.091)*smoothstep(.21,.96,reflect(-v,n).y);
-      c+=vec3(.76)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),70.);
-      c+=vec3(.52)*pow(max(0.,dot(n,normalize(v+vec3(.23,.34,.06)))),398.);
-    }
-    c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
+    bool lamb=local.x>1.5;
+    vec2 uv=local-vec2(lamb ? 3. : 0.,0.);
+    float pupil=length(uv*(lamb ? vec2(1.29,1.87) : vec2(1.46)));
+    float radius=length(uv), fade=smoothstep(.004,.016,pixel);
+    float spokes=fade<1. ? (vnoise(uv*(19./max(.24,radius)))-.5)*(1.-fade) : 0.;
+    vec3 amber=vec3(.139,.054,.019)*(.89+.54*spokes-.65*uv.y);
+    c=mix(vec3(.004,.002,.001),amber,smoothstep(.82,1.01,pupil)*(1.-smoothstep(.8,.99,radius)));
+    c+=vec3(.046,.067,.099)*smoothstep(.18,.96,reflect(-v,n).y);
+    float glint=max(0.,dot(n,normalize(v+vec3(-.29,.54,.09))));
+    c+=vec3(1.,.96,.89)*mix(1.36,.65,fade)*pow(glint,mix(132.,60.,fade));
+    c+=vec3(.54,.64,.75)*(1.-fade)*pow(max(0.,dot(n,normalize(v+vec3(.23,.34,.06)))),420.);
   }else if(coat || mat==18 || mat==19){
     if(realm<3){
       c=albedo*(.5+.42*up+.31*diffuse);
       if(!matte) c+=vec3(.055,.05,.045)*rim*rim*rim;
     }
-    if(mat==46){
-      float twist=vnoise(local*22.)-.5;
-      float fold=vnoise(local*39.+twist*1.7)-.5;
-      float curl=vnoise(local*87.+3.2*twist+1.5*fold)-.5;
-      c*=1.+(.46*fold+.37*curl)*(1.-smoothstep(3.,9.,length(eye.xyz-world)));
-      c+=vec3(.067,.02,.01)*rim*rim*rim;
+    if(coat && mat!=10 && dist<9. && pixel<.045){
+      float visible=(1.-smoothstep(3.,9.,dist))*(1.-smoothstep(.018,.045,pixel));
+      float fine=(1.-smoothstep(1.8,5.,dist))*(1.-smoothstep(.004,.014,pixel));
+      if(mat==46){
+        float twist=vnoise(local*21.)-.5;
+        float fold=vnoise(local*31.+twist*1.45)-.5;
+        float locks=.4*fold+.34*(.36-abs(fold)*2.);
+        if(fine>0.) locks+=.34*fine*(vnoise(local*63.+2.4*twist+vec2(fold,-fold)*2.6)-.5);
+        c*=1.+visible*locks;
+      }else{
+        float tuft=vnoise(local*vec2(46.,14.))-.5;
+        float grain=.21*tuft;
+        if(fine>0.) grain+=.26*fine*(vnoise(local*vec2(154.,29.)+vec2(tuft*1.25,0.))-.5);
+        c*=1.+visible*grain;
+      }
     }
+    if(mat==46) c+=vec3(.067,.02,.01)*rim*rim*rim;
+    if(mat==15 || mat==47){
+      float membrane=mat==15 ? smoothstep(.055,.23,local.y)*(1.-smoothstep(.058,.087,abs(local.x)))
+                             : 1.-smoothstep(.37,.54,albedo.g/max(.01,albedo.r));
+      float through=max(0.,-dot(n,sun.xyz))*(.42+.58*max(0.,-dot(v,sun.xyz)));
+      c+=vec3(.27,.054,.025)*through*membrane;
+    }
+    if(mat==18 && albedo.r>.32) c+=vec3(.18,.092,.073)*pow(max(0.,dot(n,normalize(v+vec3(-.27,.45,.23)))),52.);
     if(coat && mat!=10 && glow>0.){
       c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);
       if(glow>.95) c+=vec3(1.,.55,.12)*(.16+1.1*rim*rim*rim)+goldStars(local,eye.w);
@@ -595,7 +631,7 @@ export function createGL(canvas) {
   const gl = webgl(canvas, { alpha:false, antialias:false, depth:true });
   if (!gl) throw new Error('WebGL2 unavailable');
   const R = { gl, realms:{}, dyn:[], stats:{ gpu:0, gpuN:0, tris:0, below:0, gpuHist:new Float32Array(600) } };
-  const scene = program(gl, vertex, fragment, 'vp ground player preview blossoms cloudTex rippleTex');
+  const scene = program(gl, vertex, fragment, 'vp ground player preview blossoms cloudTex rippleTex stoneTex');
   if (WINTER) scene.ignition=gl.getUniformLocation(scene.id,'ignition');
   const sky = program(gl, skyVertex, skyFragment, 'view span opening sea cloudTex');
   const proj = new Float32Array(16), view = new Float32Array(16), lowerVP = new Float32Array(16);
@@ -608,6 +644,11 @@ export function createGL(canvas) {
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   gl.useProgram(scene.id); gl.uniform1i(scene.blossoms,0);
   gl.uniform1i(scene.cloudTex,1); gl.uniform1i(scene.rippleTex,2);
+  gl.uniform1i(scene.stoneTex,3);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,64,64,0,gl.RGBA,gl.UNSIGNED_BYTE,stonePixels());
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.generateMipmap(gl.TEXTURE_2D);
   gl.useProgram(sky.id); gl.uniform1i(sky.cloudTex,1);
   const patterns=[1,2].map(unit => {
     const t=gl.createTexture();

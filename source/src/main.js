@@ -1,3 +1,4 @@
+import { actorList } from './actor-lod.js';
 import { festivalDecor } from './festival-decor.js';
 import { snowEvent } from './snow-event.js';
 import { afterPhotoFrame } from './snow-photo.js';
@@ -250,7 +251,8 @@ async function main() {
     updateCamera(1);
     cool = 3; side = 0; R.shadowDirty = true;
     arrival(to);
-    await new Promise((r) => setTimeout(r, 650));
+    // 첫 입장은 아직 프레임 루프가 없고 로딩 화면이 덮여 있다. 준비된 즉시 시작한다.
+    if (!first) await wait(650);
     warpEl.style.opacity = 0; warping = P.travel = false;
     $('load').style.display = 'none';
   };
@@ -422,6 +424,7 @@ async function main() {
     const gy = CUR.W.groundY(CAM.x, CAM.z) + 1; if (CAM.y < gy) CAM.y = gy;
   };
 
+  const actors=actorList(MAXR);
   let light = 0;
   let last = performance.now(), fps = 60, hudT = 0, netT = 0;
   await warp(start.W.NAME, true);
@@ -451,15 +454,19 @@ async function main() {
       if (winter) light = Math.min(1, light + dt / 3.6);
       R.winterLight = winter ? light : undefined;
       winterSound(winter && !P.lock && !P.lock2 && !P.travel && !P.out && !P.choosing, P, dt, light);
-      if (winter && !R.gl) {
-        turnHeads(R.protos, P, dt);
-        trackSnow(R, P, time);
-      }
+      if (winter && !R.gl) turnHeads(R.protos, P, dt);
+      if (winter && !R.plain) trackSnow(R, P, time);
     }
     if ($('chess') || $('baduk') || $('kingdom') || $('ok')?.classList.contains('table-open')) { requestAnimationFrame(frame); return; }
     let nr = 1;
-    for (let i = 0; !photo && NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      poseOne(nr++, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)), r.z, r.ry, r.speed, r.hop, true, r.look, time, r); }
+    if (!photo && NET.room) {
+      actors.begin(CAM,R.w/R.h,!R.gl && !CUR.W.INDOORS && R.quality>(winter ? .95 : .7));
+      for (let i=0; i<MAXR; i++) {
+        const r=REMOTE[i]; if (!r.alive) continue;
+        actors.include(r, Math.max(r.y,CUR.W.groundY(r.x,r.z)), rabbitScale(r.look,r.level,indoors(r.x,r.z)));
+      }
+      for (const {r,y} of actors.sorted()) poseOne(nr++, r.x, y, r.z, r.ry, r.speed, r.hop, true, r.look, time, r);
+    }
     // 유리 바로 위에서 전망을 켜도 토끼와 이름표가 아래 풍경을 가리지 않게 한다.
     const glassView = vista === vistas.lodge || vista === skylight;
     setRabbitCount(glassView ? 0 : nr);

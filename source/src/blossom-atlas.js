@@ -1,5 +1,7 @@
 // 잔가지 그림판. 외부 그림 없이 꽃잎, 수술, 톱니 잎, 바늘잎을 한 획씩 메모리에 그린다.
 // 4×4칸: 0-3 활짝 핀 가지, 4-7 빽빽한 꽃 뭉치, 8-9 새잎 섞인 가지, 10-11 침엽수, 12-14 넓은 잎, 15 꽃 핀 덤불.
+import { WINTER } from './season.js';
+
 export function blossomAtlas(size = 2048) {
   let seed = 813391;
   const rand = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
@@ -93,6 +95,22 @@ export function blossomAtlas(size = 2048) {
       for (const [u, v, r, b] of list) rand() < .1 ? bud(u, v, b, r * .42, k) : flower(u, v, r, k);
     }
   }
+  // 겨울 솔잎 칸만 B에 적설 두께를 넣는다. 마른 잎은 B≈0, 아래턱은 회청색, 능선은 흰색.
+  // 잎과 같은 밉맵에서 읽으므로 멀어질 때도 눈이 가지에서 떨어지지 않는다.
+  function snowShelf(arm, phase, bulk) {
+    for (let j = 1; j < 8; j++) {
+      const [x,y] = arm[j], [u,v] = arm[j+1];
+      const lobe = .72 + .26 * sin(phase + j * 1.4) + .13 * cos(phase * 3 + j * 3);
+      const w = bulk * (1 - .061 * j) * lobe;
+      if (w < 7) continue;
+      const pad = (dy, radius, color) => {
+        stroke([[x,y+dy],[u,v+dy]], radius, radius * .88, color);
+      };
+      pad(.17*w, w, 'rgb(53,92,112)');
+      pad(0, w*.93, 'rgb(94,137,196)');
+      pad(-.13*w, w*.68, 'rgb(148,172,251)');
+    }
+  }
   const BARK = rgb(84, 58, 52);
   for (let cell = 0; cell < 16; cell++) {
     c.save(); c.scale(size / 2048, size / 2048); c.translate(cell % 4 * 512, floor(cell / 4) * 512);
@@ -105,13 +123,30 @@ export function blossomAtlas(size = 2048) {
       const main = limb(256, 508, 0, 462, rr(-.12, .12)), arms = [];
       for (let i = 0; i < 19; i++) { const s = i % 2 ? 1 : -1, t = i / 19, p = main[floor(t * 9)], q = main[floor(t * 9) + 1], f = t * 9 % 1;
         arms.push(limb(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, s * rr(.75, 1), 218 * (1 - t) ** .72 * rr(.86, 1.08) + 26, -s * rr(.15, .4))); }
-      for (const a of [...arms, main]) {
-        stroke(a, a === main ? 8 : 4, 2, rgb(92, 66, 48));
+      for (const [index,a] of [...arms, main].entries()) {
+        const phase = index * 2.4 + cell, weight = sin(phase);
+        if (WINTER && a !== main) {
+          // 두 칸의 가지가 서로 다른 쪽으로 휘고, 눈이 무거운 가지 끝은 처진다.
+          for (let j = 1; j < a.length; j++) {
+            const t = j / 9;
+            a[j][0] += (14 * weight + (cell === 10 ? -9 : 9)) * t;
+            a[j][1] += (9 + 29 * weight) * t * t;
+          }
+        }
+        stroke(a, a === main ? 8 : 4, 2, rgb(92, 66, WINTER ? 9 : 48));
         for (let i = 0; i < a.length - 1; i++) for (let j = 0; j < 11; j++) for (const s of [-1, 1]) {
           const f = (j + rand()) / 11, x = a[i][0] + (a[i + 1][0] - a[i][0]) * f, y = a[i][1] + (a[i + 1][1] - a[i][1]) * f;
           const d = Math.atan2(a[i + 1][0] - a[i][0], a[i][1] - a[i + 1][1]) + s * rr(.5, 1.15), l = rr(17, 29) * (i > 7 ? .8 : 1), tip = (i + f) / 9, k = rr(.72, 1.12);
-          stroke([[x, y], [x + sin(d) * l, y - cos(d) * l]], 3.1, 2.6, rgb(58 + 46 * tip, 92 + 42 * tip, 58 - 4 * tip, k));
+          if (WINTER) {
+            const len = l * (1.02 + .19 * weight + .14 * s - .17 * tip);
+            const dx = sin(d), dy = -cos(d), stem = 2.8 - .92*tip;
+            // 한 획으로 뿌리는 통통하고 끝은 뾰족하게. 같은 색의 여러 선을 포개지 않는다.
+            c.fillStyle = rgb(35 + 56*tip, 81 + 77*tip, 8 + 12*tip, k);
+            c.beginPath(); c.moveTo(x-dy*stem,y+dx*stem);
+            c.lineTo(x+dx*len,y+dy*len); c.lineTo(x+dy*stem,y-dx*stem); c.fill();
+          } else stroke([[x, y], [x + sin(d) * l, y - cos(d) * l]], 3.1, 2.6, rgb(58 + 46 * tip, 92 + 42 * tip, 58 - 4 * tip, k));
         }
+        if (WINTER && (a === main || weight > -.44)) snowShelf(a, phase, (cell === 10 ? 38 : 27) + 13 * weight);
       }
     } else {
       const nodes = twig(8, 1.15, 390, rgb(92, 74, 50));

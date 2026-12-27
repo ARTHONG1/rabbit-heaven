@@ -74,11 +74,11 @@ function pack(n, channels) {
 }
 
 // WebGPU용 축소본: [{ size, data(Uint16Array, half float) }, ...]
-export function mips({ n, px }) {
+export function mips({ n, px }, normalizedBytes = false) {
   const levels = [];
   for (;;) {
-    const data = new Uint16Array(px.length);
-    for (let i = 0; i < px.length; i++) data[i] = half(px[i]);
+    const data = normalizedBytes ? new Uint8ClampedArray(px) : new Uint16Array(px.length);
+    if (!normalizedBytes) for (let i = 0; i < px.length; i++) data[i] = half(px[i]);
     levels.push({ size: n, data });
     if (n === 1) return levels;
     const m = n >> 1, next = new Float32Array(m * m * 4), row = n * 4;

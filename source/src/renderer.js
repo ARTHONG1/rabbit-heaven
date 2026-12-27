@@ -1,3 +1,4 @@
+import { stonePixels } from './stone-tile.js';
 import { WINTER } from './season.js';
 import { winterPost } from './shaders/winter.js';
 // 렌더러: 자원 생성과 파이프라인
@@ -26,12 +27,14 @@ export function createRenderer(quality) {
   R.linSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
 
   // 구름과 물결 무늬: 시작할 때 한 번 굽고 모든 세계가 함께 쓴다. 휴대폰은 구름을 절반 크기로 굽는다.
-  const noise = (map) => {
-    const levels = mips(map), t = device.createTexture({ size: [map.n, map.n], mipLevelCount: levels.length, format: 'rgba16float', usage: T.TEXTURE_BINDING | T.COPY_DST });
-    levels.forEach(({ size, data }, mipLevel) => device.queue.writeTexture({ texture: t, mipLevel }, data, { bytesPerRow: size * 8 }, [size, size]));
+  const noise = (map, bytes = false) => {
+    const levels = mips(map, bytes), t = device.createTexture({ size: [map.n, map.n], mipLevelCount: levels.length, format: bytes ? 'rgba8unorm' : 'rgba16float', usage: T.TEXTURE_BINDING | T.COPY_DST });
+    levels.forEach(({ size, data }, mipLevel) => device.queue.writeTexture({ texture: t, mipLevel }, data, { bytesPerRow: size * 4 * data.BYTES_PER_ELEMENT }, [size, size]));
     return t.createView();
   };
   const cloudV = noise(cloudNoise(SHADOW > 2048 ? 512 : 256)), rippleV = noise(rippleField());
+  // 선형 RGB + 거칠기. 노멀과 미세 그림자를 함께 평균 내어 원경의 반짝임 방지.
+  const stoneV = noise({ n: 64, px: stonePixels() }, true);
   const tileSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 4 });
 
   // ── 파이프라인 ──
@@ -43,12 +46,13 @@ export function createRenderer(quality) {
     { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {} },
     { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: {} },
     { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+    { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: {} },
   ] });
   // 그림자 패스용: 그림자 텍스처를 묶을 수 없으므로 더미 깊이 텍스처
   const dummy = device.createTexture({ size: [1, 1], format: DEPTH, usage: T.TEXTURE_BINDING });
   R.bindFrame = (buffer, map = R.shadowTex, near = R.nearTex) => device.createBindGroup({ layout: frameBGL, entries: [
     { binding: 0, resource: { buffer } }, { binding: 1, resource: map.createView() }, { binding: 2, resource: R.cmpSmp }, { binding: 3, resource: near.createView() },
-    { binding: 4, resource: cloudV }, { binding: 5, resource: rippleV }, { binding: 6, resource: tileSmp }] });
+    { binding: 4, resource: cloudV }, { binding: 5, resource: rippleV }, { binding: 6, resource: tileSmp }, { binding: 7, resource: stoneV }] });
   R.frameBG = R.bindFrame(R.frameU);
   R.frameBGsh = R.bindFrame(R.frameU, dummy, dummy);
   R.nearBG = R.bindFrame(R.nearU, dummy, dummy);

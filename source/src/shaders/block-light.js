@@ -53,11 +53,15 @@ const lighting = /* glsl */ `
   vec3 hot = vec3(1.0,.245,.064);
   vec3 light = vec3(.26,.31,.39)+.11*n.y;
   vec3 spec = vec3(0.0);
+  float ao = 1.0;
+  float clearance = 7.0;
+  float ceiling = 6.93;
   if (p.y>=6.76 && p.z> -31.0) {
     light = vec3(1.05,.89,.71);
   } else if (p.z<${END}) {
     vec3 d = vec3(0.0,5.6,${DUEL})-p;
-    vec3 strip = vec3(sign(p.x)*6.8-p.x,1.8-p.y,0.0);
+    vec3 strip = vec3(6.8*(2.0*step(0.0,p.x)-1.0)-p.x,1.8-p.y,0.0);
+    clearance = 7.0-max(abs(p.x),abs(p.z-(${DUEL})));
     vec3 neon = vec3(1.0,.046,.027);
     light += cold*pool(d,n,12.0)*1.27+neon*pool(strip,n,4.8);
     spec = neon*lodgeGlint(strip,r)+cold*lodgeGlint(d,r);
@@ -67,25 +71,48 @@ const lighting = /* glsl */ `
     }
   } else if (p.z< -10.0) {
     vec3 lamp = vec3(-p.x,4.56-p.y,round((p.z+10.0)/3.025)*3.025-10.0-p.z);
-    vec3 edge = vec3(sign(p.x)*2.46-p.x,.38-p.y,0.0);
+    vec3 edge = vec3(2.46*(2.0*step(0.0,p.x)-1.0)-p.x,.38-p.y,0.0);
+    ceiling = 5.07;
+    clearance = 2.7-abs(p.x);
+    // 아치의 두 기둥 밑과 지나는 조명의 흐린 반사. 실제 프레임 간격과 일치시킨다.
+    if (p.y<.12 && n.y>.9) {
+      ao *= .47+.53*smoothstep(.03,.71,length(vec2(clearance, lamp.z)));
+      vec2 projected = p.xz+r.xz*(4.56/max(.06,r.y));
+      float dz = abs(fract((projected.y+10.0)/3.025+.5)-.5)*3.025;
+      float reflectedPanel = (1.0-smoothstep(.08,.63,dz))*(1.0-smoothstep(.86,1.65,abs(projected.x)));
+      spec += cold*.51*reflectedPanel*smoothstep(${END},-33.8,projected.y)*(1.0-smoothstep(-10.0,-9.6,projected.y));
+    }
     light += cold*pool(lamp,n,4.5)+hot*pool(edge,n,2.0);
-    spec = cold*lodgeGlint(lamp,r)+hot*lodgeGlint(edge,r);
+    spec += cold*lodgeGlint(lamp,r)+hot*lodgeGlint(edge,r);
   } else {
     vec2 a = abs(p.xz);
     vec2 nearest = vec2(3.83,9.24);
     if (a.x>a.y) { nearest = nearest.yx; }
-    vec3 lantern = vec3(nearest.x*sign(p.x),3.4,nearest.y*sign(p.z))-p;
+    clearance = 10.5-length(a);
+    vec2 quadrant = 2.0*step(vec2(0.0),p.xz)-1.0;
+    vec3 lantern = vec3(nearest.x*quadrant.x,3.4,nearest.y*quadrant.y)-p;
     vec3 sky = vec3(-p.x,7.2-p.y,-p.z);
     light += cold*pool(sky,n,11.5)+hot*pool(lantern,n,4.7)*(1.36+.052*sin(time*4.0+p.x));
     spec = hot*lodgeGlint(lantern,r)*1.6+cold*lodgeGlint(sky,r)*.54;
     if (p.y<.1 && n.y>.9) {
       vec2 atGlass = abs(p.xz+r.xz*(7.0/max(.01,r.y)))/vec2(6.0,4.0);
-      spec += cold*.084*(1.0-smoothstep(.77,1.18,max(atGlass.x,atGlass.y)));
+      spec += cold*.17*(1.0-smoothstep(.77,1.18,max(atGlass.x,atGlass.y)));
+      vec2 poolEdge = abs(p.xz)-vec2(6.0,4.0);
+      light += cold*.16*(1.0-smoothstep(-1.5,2.7,max(poolEdge.x,poolEdge.y)));
     }
   }
-  float ao = 1.0;
-  if (p.y<.12 && n.y>.9 && abs(playerPos.y)<1.8) {
-    ao -= .77*(1.0-smoothstep(.13,1.08,length(p.xz-playerPos.xz)));
+  if (m>=21 && m<=26 && p.y<6.76) {
+    float base = 1.0-smoothstep(.0,.84,min(p.y,ceiling-p.y));
+    float wall = 1.0-smoothstep(.02,1.23,clearance);
+    ao *= 1.0-.38*wall*abs(n.y)-.39*base*(1.0-abs(n.y));
+    if (p.y<1.62 && n.y>.65) { ao *= footContact(p,playerPos); }
+    if (m==26) {
+      // 골재의 광택 변화로 축축한 얼룩과 바닥 부근의 붉은 녹물을 분리한다.
+      float damp = smoothstep(.078,.16,paint.a)*(.47+.53*base);
+      light *= 1.0-.22*damp;
+      light += hot*(1.0-abs(n.y))*base*.16;
+      spec *= 1.0+1.52*damp;
+    }
   }
   float rim = pow(1.0-clamp(dot(n,v),0.0,1.0),3.0);
   if (m<21) { light += vec3(.26,.22,.19); }

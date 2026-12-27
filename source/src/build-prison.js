@@ -108,7 +108,7 @@ export function buildPrison(quality = 1) {
   for (let i = 0; i < 10; i++) {
     const a = i / 10 * Math.PI * 2 + 0.31, r = 11 + (i % 3) * 9;
     if (sheltered(Math.sin(a)*r,Math.cos(a)*r)) continue;
-    add('drain', () => box(0.9, 0.04, 0.9, DARK, 7), Math.sin(a) * r, Y - 0.01, Math.cos(a) * r, a, 1, 1, R(), false);
+    add('drain', drainMesh, Math.sin(a) * r, Y - 0.01, Math.cos(a) * r, a, 1, 1, R(), false);
   }
   // 울타리 밑 드럼통·나무 팔레트
   for (let i = 0; i < 18 * quality; i++) {
@@ -136,6 +136,20 @@ export function buildPrison(quality = 1) {
 }
 
 // ── 모델 (원점 = 바닥 중심) ──
+// 위아래가 다른 부재에 묻히는 창살. 마개 대신 녹이 슨 물끊기와 닳은 윗부분에 정점을 쓴다.
+function weatheredBar(radius, h) {
+  const m = new Mesh(), n = 6;
+  for (const [y,c] of [[0,RUST],[.32,[.215,.172,.137]],[h*.32,STEEL],[h,[.43,.47,.52]]]) {
+    for (let k=0;k<n;k++) {
+      const a = k*Math.PI/3, x = Math.cos(a), z = Math.sin(a);
+      const i = m.vert([x*radius,y,z*radius],[x,0,z],c,7);
+      if (i<n) continue;
+      const j = k===n-1 ? i-n+1 : i+1;
+      m.tri(i-n,i,j); m.tri(i-n,j,j-n);
+    }
+  }
+  return m;
+}
 // 쇠창살 판: 콘크리트 턱, 굵은 H형 기둥(리벳), 평철 가로대 3줄, 둥근 창살 13개, 안쪽으로 꺾인 윗부분
 function cagePanel() {
   const m = new Mesh();
@@ -143,9 +157,14 @@ function cagePanel() {
   m.merge(box(4.1, 0.08, 1.1, DARK, 2), xf(0, 0.8, 0));
   for (const s of [-1, 1]) m.merge(box(0.42, 9.6, 0.12, PAINT, 7), xf(-2, 0.6, s * 0.16));   // H 기둥 날개
   m.merge(box(0.1, 9.6, 0.3, PAINT, 7), xf(-2, 0.6, 0));
-  for (let k = 0; k < 6; k++) for (const s of [-1, 1]) m.merge(sphere(0.035, 3, DARK, 7), xf(-2 + s * 0.14, 1.4 + k * 1.5, -0.23));
-  for (let k = 0; k < 13; k++) m.merge(cyl(0.05, 0.05, 8.6, 6, STEEL, 7), xf(-1.86 + k * 0.31, 0.7, 0));
-  for (let k = 0; k < 13; k++) m.merge(cyl(0.07, 0.0, 0.35, 4, STEEL, 7), xf(-1.86 + k * 0.31, 9.3, 0));  // 뾰족 끝
+  for (let k = 0; k < 6; k++) for (const s of [-1, 1]) m.merge(lathe([[.052,0],[.044,.023],[.002,.04]],5,k%3 ? DARK : RUST,7), xf(-2 + s * 0.14, 1.4 + k * 1.5, -.217, 0, 1,1,1,-Math.PI/2));
+  const bar = weatheredBar(.05,8.6);
+  const tip = lathe([[.048,0],[.074,.043],[.001,.35]],4,STEEL,7);
+  for (let k=0;k<13;k++) {
+    const x = -1.86+k*.31;
+    m.merge(bar,xf(x,.7,0));
+    m.merge(tip,xf(x,9.3,0));
+  }  // 뾰족 끝
   for (const yy of [2.3, 5.5, 9.0]) {
     m.merge(box(4.1, 0.22, 0.07, PAINT, 7), xf(0, yy, -0.08));
     m.merge(box(4.1, 0.22, 0.07, PAINT, 7), xf(0, yy, 0.08));
@@ -181,6 +200,13 @@ function coreTower() {
   const m = new Mesh(), C = W.CORE;
   m.merge(cyl(C + 0.4, C + 0.4, 0.6, 32, CONC, 2), xf(0, 0, 0));
   m.merge(cyl(C, C - 0.3, 13, 32, CONC, 2), xf(0, 0.6, 0));
+  // 기단의 빗물받이와 패널 사이 산화된 이음쇠.
+  m.merge(lathe([[C+.14,.6],[C+.09,.75],[C+.09,.89],[C,.94]],32,RUST,7),xf(0,0,0));
+  for (let k=0;k<16;k++) {
+    const a=k*Math.PI/8, x=Math.sin(a), z=Math.cos(a);
+    m.merge(box(.16,1.61,.15,DARK,7),xf(x*C,.89,z*C,a));
+    m.merge(box(.235,.16,.18,k%4?STEEL:ORANGE,7),xf(x*C,2.15,z*C,a));
+  }
   for (let f = 0; f < 3; f++) {
     const y = 3.2 + f * 3.4;
     m.merge(cyl(C + 0.02 - f * 0.1, C - 0.08 - f * 0.1, 1.0, 32, GLASS, 11), xf(0, y, 0));          // 띠 유리창
@@ -252,6 +278,18 @@ function cellMesh(dep, lit) {
   m.merge(box(0.3, 3.6, dep, CONC, 2), xf(-2, 0, 0));
   m.merge(box(4.25, 0.25, dep, CONC, 2), xf(0, 3.35, 0));
   m.merge(box(4.0, 0.04, dep, [0.2, 0.2, 0.2], 2), xf(0, 0.0, 0));
+  // 전구의 고정 간접광과 벽 모서리 그늘은 두 원형의 꼭짓점에만 기록한다.
+  for (let i=0;i<m.v.length;i+=10) {
+    const depth = (m.v[i+2]-b)/dep, height = m.v[i+1]/3.6;
+    const light = (.5+.39*depth+.14*height)*(lit ? 1.19 : .84);
+    m.v[i+6] *= light*(lit ? 1.24 : .89);
+    m.v[i+7] *= light;
+    m.v[i+8] *= light*(lit ? .74 : 1.13);
+  }
+  m.merge(box(4.03,.26,.065,PAINT,7),xf(0,.04,b+.218));
+  m.merge(box(.07,.26,dep-.2,PAINT,7),xf(-1.83,.04,.1));
+  m.merge(box(.31,.056,.31,DARK,7),xf(0,3.298,0));
+  m.merge(lathe([[.27,0],[.24,.043],[.072,.16]],8,BED,7),xf(0,3.08,0));
   m.merge(box(0.6, 0.35, 0.1, [0.02, 0.03, 0.04], 11), xf(0.6, 2.4, b + 0.18));       // 철창 박힌 작은 창
   for (let k = 0; k < 3; k++) m.merge(box(0.03, 0.35, 0.03, DARK, 7), xf(0.42 + k * 0.18, 2.4, b + 0.24));
   m.merge(box(1.95, 0.08, 0.85, BED, 7), xf(-0.85, 0.45, b + 0.65));
@@ -267,18 +305,26 @@ function cellMesh(dep, lit) {
   m.merge(box(0.6, 0.35, 0.03, [0.85, 0.84, 0.78], 0), xf(-0.4, 1.95, b + 0.21));        // 벽 메모
   m.merge(cyl(0.06, 0.06, 0.2, 6, DARK, 7), xf(0, 3.15, 0));
   m.merge(sphere(0.13, 6, lit ? [1.0, 0.78, 0.45] : [0.25, 0.24, 0.22], lit ? 5 : 0), xf(0, 3.02, 0));
-  m.merge(box(0.42, 0.22, 0.04, [0.85, 0.82, 0.7], 0), xf(1.6, 3.0, dep / 2 + 0.02));     // 방 번호판
+  m.merge(box(.55,.27,.05,DARK,7),xf(1.6,2.97,dep/2+.05));
+  m.merge(box(.47,.197,.026,lit ? [.82,.58,.27] : [.43,.48,.46]),xf(1.6,3.006,dep/2+.085));
+  for (const x of [1.45,1.54,1.72]) m.merge(box(.044,.124,.016,DARK,7),xf(x,3.042,dep/2+.1));
   return m;
 }
 // 감방 문 창살: 평철 틀 + 둥근 창살 + 음식 투입구 + 자물쇠
 function barsMesh() {
   const m = new Mesh();
-  for (let k = 0; k < 15; k++) m.merge(cyl(0.045, 0.045, 3.3, 6, STEEL, 7), xf(-1.82 + k * 0.26, 0.02, 0));
+  const bar = weatheredBar(.045,3.3);
+  for (let k=0;k<15;k++) m.merge(bar,xf(-1.82+k*.26,.02,0));
   for (const yy of [0.02, 1.1, 2.3, 3.2]) m.merge(box(4.1, 0.14, 0.08, PAINT, 7), xf(0, yy, 0));
   for (const s of [-1, 1]) m.merge(box(0.14, 3.3, 0.14, PAINT, 7), xf(s * 2.0, 0.02, 0));
   m.merge(box(0.14, 3.3, 0.12, PAINT, 7), xf(0.15, 0.02, 0));                            // 문 틀
   m.merge(box(0.5, 0.16, 0.12, PAINT, 7), xf(1.05, 1.18, 0.02));                         // 음식 투입구
   m.merge(box(0.2, 0.32, 0.2, DARK, 7), xf(0.3, 1.25, 0.05));
+  m.merge(box(.43,.083,.12,RUST,7),xf(.25,1.42,.128));
+  m.merge(box(.112,.17,.042,[.62,.4,.17],7),xf(.3,1.29,.179));
+  m.merge(box(.031,.089,.016,DARK,7),xf(.3,1.33,.201));
+  m.merge(box(.43,.088,.025,[.042,.03,.026]),xf(1.05,1.22,.086));
+  m.merge(box(.56,.049,.23,RUST,7),xf(1.05,1.178,.12));
   return m;
 }
 // 위층 철제 복도: 격자 바닥 + 난간
@@ -339,7 +385,14 @@ function hoopMesh() {
   m.merge(box(0.6, 0.45, 0.09, [0.7, 0.2, 0.1], 0), xf(0, 3.1, 0.46));
   m.merge(box(0.1, 0.1, 0.55, STEEL, 7), xf(0, 3.2, 0.2));
   m.merge(torus(0.23, 0.02, 14, 4, ORANGE, 7), xf(0, 3.05, 0.75));
-  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; m.merge(box(0.015, 0.4, 0.015, WHITE, 0), xf(Math.cos(a) * 0.2, 2.67, 0.75 + Math.sin(a) * 0.2)); } // 그물
+  m.merge(box(.51,.36,.019,WHITE),xf(0,3.145,.508));
+  m.merge(box(.18,.089,.12,ORANGE,7),xf(0,3.007,.519));
+  for (let k=0;k<8;k++) for (const s of [-1,1]) {
+    m.merge(sweep(u=>{
+      const a=(k+s*u)*Math.PI/4, r=.224-.071*u;
+      return [Math.cos(a)*r,3.05-.395*u,.75+Math.sin(a)*r];
+    },2,.012,.012,WHITE),xf(0,0,0));
+  }
   return m;
 }
 function benchMesh() {
@@ -367,7 +420,13 @@ function weightRack() {
   const m = new Mesh();
   m.merge(box(1.4, 0.4, 0.5, PAINT, 7), xf(0, 0, 0));
   m.merge(box(1.9, 0.06, 0.06, STEEL, 7), xf(0, 0.48, 0));
-  for (const s of [-1, 1]) m.merge(cyl(0.28, 0.28, 0.08, 14, DARK, 7), xf(s * 0.75, 0.2, 0, 0, 1, 1, 1, Math.PI / 2));
+  for (const s of [-1,1]) {
+    const angle=s*Math.PI/2;
+    m.merge(cyl(.28,.28,.081,12,DARK,7),xf(s*.71,.51,0,angle,1,1,1,Math.PI/2));
+    m.merge(cyl(.208,.193,.064,12,PAINT,7),xf(s*.79,.51,0,angle,1,1,1,Math.PI/2));
+    m.merge(cyl(.073,.068,.05,8,RUST,7),xf(s*.853,.51,0,angle,1,1,1,Math.PI/2));
+    m.merge(box(.11,.081,.247,STEEL,7),xf(s*.591,.4,0));
+  }
   m.merge(box(1.8, 0.08, 0.5, [0.15, 0.1, 0.08], 0), xf(0, 0.0, 1.0));                  // 고무 매트
   return m;
 }
@@ -395,10 +454,26 @@ function cctvPole() {
   m.merge(cyl(0.18, 0.28, 0.4, 10, [0.6, 0.6, 0.58], 7), xf(0, 4.8, 0.2, 0, 1, 1, 1, 1.2)); // 확성기
   return m;
 }
+function drainMesh() {
+  const m=box(.9,.034,.9,[.044,.051,.059],7);
+  for (const s of [-1,1]) m.merge(box(.088,.017,.9,RUST,7),xf(s*.404,.034,0));
+  for (let i=-4;i<=4;i++) m.merge(box(.744,.023,.052,i%3?STEEL:PAINT,7),xf(0,.034,.099*i));
+  return m;
+}
 function drumMesh() {
   const m = new Mesh();
-  m.merge(cyl(0.45, 0.45, 1.1, 14, RUST, 7), xf(0, 0, 0));
-  for (const y of [0.3, 0.75]) m.merge(torus(0.46, 0.025, 14, 3, RUST, 7), xf(0, y, 0));
+  // 함몰된 뚜껑과 말아 올린 가장자리, 용접 턱 아래로 색이 번진다.
+  const profile = [[.448,0],[.457,.059],[.446,.082],[.446,.287],[.474,.31],[.446,.339],[.446,.75],[.473,.78],[.446,.81],[.446,1.056],[.463,1.097],[.424,1.097],[.415,1.067],[.001,1.067]];
+  const body = lathe(profile,14,RUST,7);
+  for (let i=0;i<body.v.length;i+=10) {
+    const [x,y,z]=[body.v[i],body.v[i+1],body.v[i+2]];
+    const oxidized = y<.29 || y>.81 || Math.sin(18*x+31*z+3*y)>.59;
+    const c = oxidized ? RUST : PAINT;
+    const wear = .89+.16*Math.cos(32*x-8*z)+(y===.31 || y===.78 || y===1.097 ? .35 : 0);
+    for (let j=0;j<3;j++) body.v[i+6+j]=c[j]*wear;
+  }
+  m.merge(body,xf(0,0,0));
+  m.merge(cyl(.071,.064,.031,6,DARK,7),xf(.25,1.067,0));
   return m;
 }
 function palletMesh() {
@@ -406,6 +481,10 @@ function palletMesh() {
   for (let k = 0; k < 5; k++) m.merge(box(1.2, 0.03, 0.16, [0.42, 0.33, 0.22], 1), xf(0, 0.14, -0.4 + k * 0.2));
   for (const s of [-1, 0, 1]) m.merge(box(0.1, 0.12, 0.95, [0.36, 0.28, 0.19], 1), xf(s * 0.5, 0, 0));
   m.merge(box(1.0, 0.5, 0.8, [0.5, 0.48, 0.42], 0), xf(0, 0.17, 0));                    // 덮개 씌운 짐
+  for (const s of [-1,1]) {
+    m.merge(box(.067,.54,.821,PAINT,7),xf(s*.31,.14,0));
+    m.merge(box(.098,.082,.03,RUST,7),xf(s*.31,.48,.413));
+  }
   return m;
 }
 function tabletMesh() {

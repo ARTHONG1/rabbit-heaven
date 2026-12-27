@@ -72,16 +72,23 @@ function guardHairs(m, density, length) {
       const at=k=>v[a+k]*(1-r)+v[b+k]*(r-s)+v[c+k]*s;
       const x=at(0), y=at(1), z=at(2);
       if(mat===HEAD && (z>.305 || Math.hypot(Math.abs(x)-.216,y-.043,z-.135)<.074)) continue;
-      const n=unit(at(3),at(4),at(5)), l=length*(.48+.68*rand());
-      const down=mat===EAR ? 1 : mat===CREAM ? .5 : -.74, back=mat===EAR ? 0 : -.86;
-      const flow=unit(.65*(rand()-.5)+n[0]*.5,down+.48*(rand()-.5),back+.45*(rand()-.5));
-      const side=unit(...cross(n,flow)), width=.0012+rand()*.0021;
-      const tip=[x,y,z].map((p,k)=>p+l*(n[k]*(.72-.52*(n[1]*flow[1]+n[2]*flow[2]+n[0]*flow[0]))+.8*flow[k]));
+      const n=unit(at(3),at(4),at(5)), l=length*(.53+.57*rand());
+      // 코에서 양 볼을 거쳐 뒤로 빗고, 등에서는 꼬리 쪽으로 눕힌다. 귀 안은 얇은 솜털만.
+      const cheek=mat===HEAD ? clamp((z+.08)*4) : 0;
+      const down=mat===EAR ? 1 : mat===CREAM ? .6 : -.66+cheek*(.6+4*(y+.074));
+      const back=mat===EAR ? .08 : -1;
+      const flow=unit(.38*(rand()-.5)+x*(.65+3.4*cheek),down+.28*(rand()-.5),back+.26*(rand()-.5));
+      const side=unit(...cross(n,flow)), width=.0011+rand()*.0017;
+      const along=cross(side,n), rise=mat===EAR ? .51-.29*at(7) : .46+.13*(l/length);
+      // 관절 안쪽과 발끝에는 짧은 속털만 남긴다.
+      const trim=mat===HEAD ? .89 : mat===COAT ? 1-.56*clamp((y-.78)*5)-.29*clamp(n[2]) : 1;
+      const tip=[x,y,z].map((p,k)=>p+l*trim*(rise*n[k]+.84*along[k]));
+      const tipN=unit(...n.map((v,k)=>v+.16*along[k]));
       const root=d=>[x,y,z].map((p,k)=>p-.0015*n[k]+side[k]*width*d);
       // 움직일 때 가는 털 한 올이 밝은 점으로 튀지 않도록 바탕색에 가깝게 둔다.
-      const col=coat(at(6)*(.96+rand()*.08),at(7),at(8));
-      const id=m.vert(root(-1),n,col,mat); m.vert(root(1),n,col,mat);
-      m.vert(tip,n,[col[0]*1.02,col[1],col[2]],mat); m.tri(id,id+1,id+2);
+      const col=coat(at(6)*(.85+rand()*.14),at(7),at(8));
+      const id=m.vert(root(1),n,col,mat); m.vert(root(-1),n,col,mat);
+      m.vert(tip,tipN,[col[0]*1.19,col[1],col[2]-.09],mat); m.tri(id,id+1,id+2);
     }
   }
 }
@@ -152,7 +159,13 @@ export function rabbitHead(detail) {
     }
   }
   loft(m,[[-.081,.001,.338,.341],[-.065,.021,.324,.353],[-.047,.035,.317,.352],[-.036,.029,.31,.342],[-.033,.002,.324,.328]],
-    detail?2:1,detail?16:8,SKIN,()=>[.71,.264,.21]);
+    detail?2:1,detail?16:8,SKIN,(x,y)=>{
+      const light=.69+.36*clamp((y+.072)*34)-.12*Math.exp(-((x*156)**2));
+      return [.815*light,.276*light,.237*light];
+    },(p,u,v)=>{
+      const cleft=Math.exp(-((p[0]*125)**2))*clamp((p[1]+.068)*42);
+      p[1]-=.004*cleft; p[2]-=.003*cleft*clamp(v);
+    });
   if(detail) guardHairs(m,4800,.016);
   return m;
 }
@@ -162,8 +175,11 @@ export function rabbitEar(detail) {
   // 그릇 모양의 단면: 중앙은 얇고 양쪽 테두리는 앞쪽으로 말린다.
   loft(m,[[0,.025,-.02,.025],[.067,.055,-.041,.038],[.165,.081,-.052,.046],
     [.3,.09,-.047,.055],[.41,.082,-.025,.063],[.495,.057,.002,.068],[.535,.031,.028,.064],[.547,.001,.048,.052]],
-    detail?3:1,detail?32:16,EAR,(x,y,z,v)=>coat(.72+.32*clamp(y*6)-.38*clamp((y-.46)*12),
-      clamp((v-.33)*3)*clamp((y-.058)*12)*clamp((.512-y)*22),.08),
+    detail?3:1,detail?32:16,EAR,(x,y,z,v)=>{
+      const bowl=clamp((v-.33)*3)*clamp((y-.058)*12)*clamp((.512-y)*22);
+      const fold=clamp(1-Math.abs(v-.66)*5)*clamp(y*7);
+      return coat(.72+.32*clamp(y*6)-.19*clamp((y-.46)*12)-.17*fold,bowl,.08+.24*fold);
+    },
     (p,u,v)=>{p[2]-=.068*Math.max(0,v)**3*clamp(p[1]*8)*clamp((.528-p[1])*12);});
   if(detail) guardHairs(m,4300,.010);
   return m;

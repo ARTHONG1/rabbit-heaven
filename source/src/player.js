@@ -1,7 +1,9 @@
 // 토끼 플레이어: 입력, 이동, 충돌, 깡충 애니메이션, 3인칭 카메라
 import { loadLevel, RUN_SPEED, multiplier, rabbitScale, hopRate } from './growth.js';
-import { LAMB_SEASON } from './season.js';
-import { lambMeshes, lambEarPose, lambStep, lambTilt } from './lamb.js';
+import { LAMB_SEASON, WINTER } from './season.js';
+import { clamp } from './math.js';
+import { snowContact } from './winter-fx.js';
+import { lambMeshes, lambEarPose, lambTilt } from './lamb.js';
 import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
@@ -117,8 +119,10 @@ function moveHorizontal(vx, vz, dt) {
   }
   P.x = nx; P.z = nz;
 }
+let gaitSpeed=0;
 export function updatePlayer(dt) {
-  if (CAM.free) return;
+  if (CAM.free) { gaitSpeed=0; return; }
+  const oldX=P.x, oldZ=P.z, supported=P.ground;
   const stick=Math.hypot(touch.x,touch.z);
   let ix=stick>.16?touch.x:0, iz=stick>.16?touch.z:0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
@@ -179,8 +183,13 @@ export function updatePlayer(dt) {
     const t = document.getElementById('toast'); if (t) { t.textContent = CUR.W.NAME === 'exile' ? '⛓️ 탈출은 불가능해요! 유배동으로 돌아와요' : CUR.W.NAME === 'hell' ? '🔥 용암에 빠졌어요! 지옥도 시작 자리로 돌아와요' : '☁️ 구름 아래로 떨어졌어요! 시작 자리로 돌아와요'; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = 0; }, 2200); }
   }
   if (P.fade > 0) P.fade = Math.max(0, P.fade - dt * 1.2);
-  // 걷는 동안 깡충 위상
-  P.hop += dt * hopRate(P.speed, P.level, indoors());
+  // 벽·장애물이 막은 거리는 걸음에 넣지 않는다. 이동·통신 속도는 그대로 둔다.
+  gaitSpeed=dt>0 ? Math.min(P.speed,Math.hypot(P.x-oldX,P.z-oldZ)/dt) : 0;
+  if (P.ground) {
+    // 깡충 위상 .5는 앞발 착지(눈 밟는 소리와 공유). 공중에서는 걸음 정지.
+    if (!supported) P.hop=Math.floor(P.hop+.5)+.5;
+    else P.hop+=dt*hopRate(gaitSpeed,P.level,indoors());
+  }
 }
 
 // 부위 인스턴스 기록 (사전 할당 배열에 직접). seed = 외형 번호(털·목도리·크기)
@@ -212,8 +221,71 @@ function lambParts(R,detail,n) {
   R.bodies.push(parts.body);
   return parts;
 }
+// 렌더링 전용. 착지한 발의 월드 좌표는 다음 발구름까지 유지한다.
+const poses=new WeakMap();
+function motion(actor,x,y,z,S,time,ground,photo) {
+  let p=poses.get(actor);
+  if(!p) {
+    p={feet:Array.from({length:4},()=>({}))};
+    poses.set(actor,p);
+  }
+  const reset=p.world!==CUR.W || p.id!==actor.id || p.lamb!==actor.lamb || p.scale!==S ||
+    p.photo!==photo || time<p.time || time-p.time>.25 || (x-p.x)**2+(z-p.z)**2>1.6*S*S;
+  p.landed=!reset && !p.ground && ground;
+  if(reset || !ground) p.impact=-Infinity;
+  if(p.landed) p.impact=time;
+  p.x=x; p.y=y; p.z=z; p.time=time; p.world=CUR.W; p.id=actor.id;
+  p.ground=ground; p.photo=photo; p.scale=S; p.lamb=actor.lamb; p.reset=reset;
+  return p;
+}
+
+// 한 주기 중 지지 구간은 지면에 고정, 나머지 구간은 다리를 접어 앞으로 회수한다.
+// 양은 대각선 두 발씩, 토끼는 앞발 한 쌍을 먼저 딛고 뒷발로 밀어낸다.
+function leg(batch,idx,p,n,angle) {
+  const {ry,hop,stride,moving,look,glow,bob,flight,compression,near}=p;
+  const back=n>=2, side=(n&1)?1:-1, lamb=p.lamb, foot=p.feet[n], S=p.scale;
+  const pair=lamb ? (n===0 || n===3 ? 0 : 1) : +back;
+  const start=lamb ? pair*.5 : .5+pair*.20;
+  const u=hop-start-Math.floor(hop-start);
+  const stance=lamb ? clamp(.74/Math.max(.1,stride),.28,.5) : back?.30:.24;
+  const swing=Math.max(0,(u-stance)/(1-stance));
+  const lift=Math.sin(Math.PI*swing)**2;
+  const reach=stride*stance*.5*(swing ? -Math.cos(Math.PI*swing) : 1-2*u/stance);
+  const length=lamb?.526:back?.38:.45, toe=lamb?.025:back?.082:.048;
+  const wide=lamb ? (back?.184:.162) : (back?.242:.123);
+  const base=lamb ? (back?-.359:.321) : (back?-.201:.318);
+  const raise=Math.min(1,angle), spread=side*(wide+.12*raise)*S;
+  const yaw=ry+side*(lamb?.04:.065);
+  const ahead=(base+reach+.065*raise)*S;
+  const x=xR+cR*spread+sR*ahead+Math.sin(yaw)*toe*S;
+  const z=zR-sR*spread+cR*ahead+Math.cos(yaw)*toe*S;
+  const planted=p.ground && !angle && bob<=.001 && (u<=stance || !moving);
+  // 한 번에 멀리 이동하거나 방향이 급변한 경우 관절이 몸에서 떨어지지 않게 한다.
+  const locked=planted && foot.planted && !p.reset && moving && !p.landed &&
+    (x-foot.x)**2+(z-foot.z)**2<.18*.18*S*S;
+  foot.strike=planted && !p.reset && (p.landed || (moving && !foot.planted && u<=stance));
+  foot.planted=planted;
+  if(!locked) { foot.x=x; foot.z=z; foot.ry=yaw; }
+  const W=p.world;
+  const height=near && !p.photo && p.ground ? (W.floorAt ? W.floorAt(foot.x,foot.z,p.y) : W.groundY(foot.x,foot.z)) : p.y;
+  const slope=clamp((height-p.y)/S,-.18,.18);
+  const sy=1-.09*compression-.45*slope;
+  const pitch=Math.round(100*(p.ground ? -reach*(lamb?1.65:back?1.18:1.56)+lift*moving*(back?.23:-.15) :
+    (lamb ? (back?.66:-.76) : (back?.49:-.53))*flight))*.01;
+  // 셰이더와 같은 0.01라디안 단위로 돌린 발바닥 윤곽 중 가장 낮은 점을 맞춘다.
+  const c=Math.cos(pitch)*sy, s=Math.sin(pitch);
+  const sole=lamb ? Math.max(.526*c+Math.max(.093*s,-.046*s),.522*c+Math.max(.108*s,-.052*s)) :
+    back ? Math.max(.38*c+.082*s,.371*c+Math.max(.304*s,-.081*s),.333*c+Math.max(.367*s,-.158*s)) :
+      Math.max(.45*c+.048*s,.441*c+Math.max(.14*s,-.051*s),.41*c+Math.max(.178*s,-.075*s));
+  const dz=S*(toe*c/sy-length*sy*s);
+  const up=p.ground ? moving*lift*(lamb?.123:.11)+flight : .105*flight;
+  foot.y=height; foot.lift=up+raise*.2+Math.max(0,bob);
+  put(batch.arr,idx,foot.x-dz*Math.sin(foot.ry),p.y+S*(slope+sole+up+raise*.2+bob),
+    foot.z-dz*Math.cos(foot.ry),foot.ry,S,S*sy,S,tilt(look,side*angle,pitch)*glow);
+}
+
 // 몸짓은 렌더링 좌표만 바꾼다. 충돌, 이동, 대결 거리는 바뀌지 않는다.
-export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor) {
+export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor, photo=false) {
   let pawL=0, pawR=0, bow=0, squash=0, bob=0, sway=0, ears=0;
   if (actor.ex>6) {
     const u=Math.min(1,Math.max(0,(time*1000-actor.exAt)/EXPRESS_MS));
@@ -228,8 +300,10 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
     }
   }
   // 내 토끼와 근거리 친구만 잔털을 쓴다. 여럿이 겹쳐도 상세 메시 수는 제한한다.
-  const d2=(CAM.x-x)**2+(CAM.z-z)**2+(CAM.y-y-1)**2;
-  const near=slot===0 || (d2<42 && detailCount<(renderer.quality<.6?1:DETAIL_LIMIT));
+  const inside=indoors(x,z), S=rabbitScale(look,actor.level,inside);
+  const d2=(CAM.x-x)**2+(CAM.z-z)**2+(CAM.y-y-S)**2;
+  const budget=renderer.quality<.6 ? 1 : renderer.quality<.95 ? 2 : DETAIL_LIMIT;
+  const near=slot===0 || (d2<42*S*S && detailCount<budget);
   if(actor.lamb && !renderer.lambs) {
     renderer.lambs=[lambParts(renderer,!renderer.plain,DETAIL_LIMIT),lambParts(renderer,false,N)];
   }
@@ -238,29 +312,40 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   if(near) detailCount++;
   slot=parts.used++;
   sR=Math.sin(ry); cR=Math.cos(ry);
-  speed /= multiplier(actor.level, indoors(x,z));
-  const moving=Math.min(1, speed/3), idle=1-moving;
+  const floor=near && !photo && (actor!==P || !ground) ? (CUR.W.floorAt ? CUR.W.floorAt(x,z,y) : CUR.W.groundY(x,z)) : y;
+  if(actor!==P && y-floor>.055*S) ground=false;
+  const p=motion(actor,x,y,z,S,time,ground,photo);
+  const rate=hopRate(speed,actor.level,inside), stride=rate && ground ? speed/(rate*S) : 0;
+  speed /= multiplier(actor.level,inside);
+  const moving=rate ? Math.min(1,speed/3) : 0, idle=1-moving;
   const ph=hop*2*Math.PI;
-  const air=ground?moving*Math.max(0,Math.sin(ph)):1;
-  const push=ground?moving*Math.cos(ph):0;
-  const breathe=.012*Math.sin(tp*3.35)*idle;
-  const sq=1+squash+breathe+(actor.lamb ? -.018*moving+.01*air : -.084*moving+.047*air);
-  const S=rabbitScale(look,actor.level,indoors(x,z));
+  const air=ground ? moving*Math.max(0,Math.sin(ph)) : near ? clamp((y-floor)/(.38*S),0,1) : 1;
+  const push=ground ? moving*Math.cos(ph) : 0;
+  const elapsed=time-p.impact;
+  const impact=elapsed<.25 ? (1-elapsed*4)**2*Math.cos(elapsed*19) : 0;
+  const compression=impact+moving*(ground ? Math.max(0,-Math.sin(ph*(actor.lamb?2:1)))**2*.42 : 0);
+  const breath=tp*3.25+.32*Math.sin(tp*1.42);
+  const breathe=ground ? .016*idle*(Math.sin(breath)+.18*Math.sin(2*breath)) : 0;
+  const sq=1+squash+breathe-.106*compression+(actor.lamb ? -.018*moving+.01*air : -.043*moving+.055*air);
   // 부호와 가수(외형·관절)는 그대로 두고 지수에 성장 단계를 담는다.
   const glow=2 ** actor.level;
   xR=x+cR*sway*S; zR=z-sR*sway*S;
-  byR=y+S*(bob+(ground?(actor.lamb?.029*moving*Math.sin(2*ph):air*(.146+.011*speed)):0));
+  const bounce=ground ? (actor.lamb?.033*moving*Math.sin(ph)**2:air*(.124+.01*speed)) : 0;
+  byR=y+S*(bob+bounce);
   put(parts.body.arr,slot,xR,byR,zR,ry,S/Math.sqrt(sq),S*sq,S*(1+(actor.lamb?.018:.092)*air),tilt(look,0,0)*glow);
 
   // 무언가를 듣고 고개를 돌릴 때 양쪽 귀의 뿌리도 함께 회전한다.
   const listen=idle*Math.max(0,Math.sin(tp*1.13))**4;
   const turn=idle*.083*Math.sin(tp*.88)+.29*listen*Math.sin(tp*.61);
-  const nod=.037*Math.sin(tp*2.1)*idle+.15*listen+.28*bow-.095*push;
+  const nod=.037*Math.sin(tp*2.1)*idle+.15*listen+.28*bow-.095*push+.115*impact-.52*breathe;
   const hy=(actor.lamb?1.097:1.026)*sq-.048*bow-.033*listen, hz=(actor.lamb?.431:.354)+.097*moving+.103*bow;
   let h=at(0,hy*S,hz*S);
   put(parts.head.arr,slot,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,actor.lamb?lambTilt(tp,listen):0,nod)*glow);
   const rootZ=-.087*Math.cos(nod)+.155*Math.sin(nod);
   const rootY=hy+.155*Math.cos(nod)+.087*Math.sin(nod);
+  p.flight=ground ? (actor.lamb?0:bounce) : air;
+  p.ry=ry; p.hop=hop; p.stride=stride; p.moving=moving; p.look=look;
+  p.glow=glow; p.bob=bob; p.compression=compression; p.near=near;
   for(let e=0;e<2;e++) {
     const side=e?1:-1, idx=slot*2+e;
     const flick=Math.max(0,Math.cos(tp*1.68+side*1.93))**32;
@@ -277,21 +362,12 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
         tilt(look,-side*spread,fold)*glow);
     }
 
-    // 앞발을 내밀어 착지한 뒤 뒷발을 모아 지면을 밀어낸다.
-    const angle=e?pawR:pawL, raise=Math.min(1,angle);
-    if(actor.lamb){
-      const step=lambStep(side,ph,moving,ground);
-      h=at((.162+.109*raise)*side*S,(step.fy+.14*raise)*S,(.321+.06*raise)*S);
-      put(parts.front.arr,idx,h[0],h[1],h[2],ry+side*.04,S,S,S,tilt(look,side*angle,step.front)*glow);
-      h=at(.184*side*S,step.by*S,-.359*S);
-      put(parts.back.arr,idx,h[0],h[1],h[2],ry+side*.045,S,S,S,tilt(look,0,step.back)*glow);
-      continue;
-    }
-    const reach=.48*air-.2*push;
-    h=at((.123+.126*raise)*side*S,(.45+.21*raise-.038*air+.025*push*push)*S,(.318+.07*raise-.035*push)*S);
-    put(parts.front.arr,idx,h[0],h[1],h[2],ry+side*.06,S,S,S,tilt(look,side*angle,-reach)*glow);
-    h=at(.242*side*S,(.38+.037*air)*S,(-.201-.088*air-.065*push)*S);
-    put(parts.back.arr,idx,h[0],h[1],h[2],ry+side*.072,S,S,S,tilt(look,0,.47*air+.12*push)*glow);
+    leg(parts.front,idx,p,e,e?pawR:pawL);
+    leg(parts.back,idx,p,e+2,0);
+  }
+  if(WINTER && near && !photo && !renderer.plain && renderer.realm?.W===CUR.W && CUR.W.NAME==='heaven') {
+    if(actor===P) renderer.pawPose=p;
+    snowContact(renderer,p,floor,addDynamic,tilt);
   }
 }
 function countParts(parts,n) {
@@ -299,17 +375,20 @@ function countParts(parts,n) {
   parts.ear.count=parts.front.count=parts.back.count=n*2;
 }
 export function setRabbitCount(n) {
+  if(!n && renderer.snowMarks) renderer.snowMarks.count=0;
   for(const parts of renderer.rabbits) countParts(parts,n?parts.used:0);
   if(renderer.lambs) for(const parts of renderer.lambs) countParts(parts,n?parts.used:0);
 }
 export function poseRabbit(time, photo=false) {
   detailCount=0;
+  renderer.pawPose=null;
+  if(renderer.snowMarks) renderer.snowMarks.count=0;
   for(const parts of renderer.rabbits) parts.used=0;
   if(renderer.lambs) for(const parts of renderer.lambs) parts.used=0;
-  if(photo) return poseOne(0,0,1.6,10,0,0,0,true,LOOK,time,P);
+  if(photo) return poseOne(0,0,1.6,10,0,0,0,true,LOOK,time,P,true);
   const d=revealYaw-P.ry;
   const yaw=reveal ? P.ry+reveal*Math.atan2(Math.sin(d),Math.cos(d)) : P.ry;
-  poseOne(0,P.x,P.y,P.z,yaw,P.speed,P.hop,P.ground,LOOK,time,P);
+  poseOne(0,P.x,P.y,P.z,yaw,Math.min(P.speed,gaitSpeed),P.hop,P.ground,LOOK,time,P);
 }
 
 export function updateCamera(dt) {

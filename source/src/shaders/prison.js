@@ -171,7 +171,9 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   let xz = wp.xz;
   let large = fbm2(xz * 0.08, 4);
   let fine = vnoise(xz * 4.0);
-  let grit = vnoise(xz * 23.0);
+  let px = length(fwidth(xz));
+  let pores = textureSampleLevel(stoneTex,tileSmp,xz*1.25,log2(max(1.,px*80.)));
+  let grit = clamp(.5 + (pores.a-.808)*1.8 + (pores.b-.95),0.,1.);
   let rock = mix(vec3f(0.07, 0.075, 0.08), vec3f(0.2, 0.2, 0.21), large) * (0.7 + 0.5 * fine);
   // 콘크리트 판: 4m 줄눈(어둡게 패임) + 금 + 기름·물 얼룩 + 거친 알갱이
   let g = abs(fract(xz / 4.0) - 0.5);
@@ -192,13 +194,14 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   let wet = m.x * (0.55 + 0.45 * pud);
   c *= 1.0 - 0.35 * wet;
   // 거친 알갱이, 줄눈, 금의 높낮이. 고인 물은 평평하게 덮는다.
-  let px = length(fwidth(xz));
   let sharp = 1.0 - smoothstep(0.012, 0.05, px);
   let rise = 0.022 * fine + 0.0035 * grit * sharp - (0.014 * seam + 0.012 * crack) * sharp * m.x;
   var nn = bump(n, wp, rise * (1.0 - pud), 1.0 - smoothstep(0.08, 0.3, px));
   if (F.misc.z > 0.6) { let r = ripple(xz * 1.6) + ripple(xz * 1.6 + 17.3); nn += vec3f(r.x, 0.0, r.y) * 0.25 * pud; }
-  *nOut = normalize(nn);
-  *roughOut = mix(0.85, mix(0.32, 0.03, pud), wet);
+  let exposed = sharp*(1.-pud)*(1.-.7*m.z);
+  *nOut = aggregateNormal(normalize(nn),pores.rg,exposed*.42);
+  c *= mix(1.,pores.b,exposed*.66);
+  *roughOut = mix(mix(.85,pores.a,exposed), mix(.32,.03,pud), wet);
   return c;
 }
 fn terrainEmit(wp: vec3f, n: vec3f, m: vec4f) -> vec3f { return vec3f(0.0); }

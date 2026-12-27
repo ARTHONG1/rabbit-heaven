@@ -28,17 +28,25 @@ test('한국 시각 종료 경계와 새해 첫 1분, 명시적 미리보기', (
 test('정미년 양털이 추가된 천국 셰이더와 겨울 치환', () => {
   const shaders = (c,alb) => [TERRAIN(c,alb),OBJECT(c),CHERRY(c),SKY(c,'heaven'),GRASS(c),WATER(c,W),FX(c),POST];
   const digest = () => createHash('sha256').update(shaders(BASE+HEAVEN).join('\0')).digest('hex');
-  const hash='22d1d93832a01a0787956f4ee3c43a0de58b0147b2845d01ba98eb579eb09947';
+  // 계절 공통의 동공·털결과 지면 텍스처 바인딩을 포함하는 비겨울 기준.
+  const hash='0adfb01433e1566b80ed6cb1951aa37e944c61f8a3503a5833b7aa6cbbc305e6';
+  for (const s of shaders(BASE+HEAVEN)) assert.doesNotMatch(s,/fn aurora|fn snowfall|let snowLoad/);
   assert.equal(digest(),hash);
   const src=shaders(winterCommonCode(),winterAlb([[1,2]]));
   for(const [i,name] of ['terrain','object','cherry','sky','grass','water','fx','post'].entries()) {
     const code=name==='post'?winterPost(src[i]):winterPatch(name,src[i]);
     assert.doesNotMatch(code,/undefined|NaN/);
     if(name!=='post') assert.match(code,/fn aurora/);
+    if(name==='cherry') assert.match(code,/let snowLoad/);
+    if(name==='fx') assert.match(code,/fn snowfall/);
     if(name==='object') {
       assert.match(code,/case 6u, 14u, 15u, 16u, 46u, 47u:/);
-      assert.match(code,/let slit = length/);
-      assert.match(code,/let pinpoint = max/);
+      assert.match(code,/let pupil = length\(uv\*select\(.+i.c.z > 1.5/);
+      assert.match(code,/let iris = smoothstep/);
+      assert.match(code,/pow\(glint,mix\(/);
+      assert.match(code,/pow\(point,420\./);
+      assert.match(code,/let fibre = vnoise/);
+      assert.match(code,/let strand = vnoise/);
       assert.match(code,/let curl = vnoise/);
       assert.match(code,/if \(i.mat == 46u\) \{\s+alb = i.c;/);
     }

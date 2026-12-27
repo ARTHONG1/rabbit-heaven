@@ -156,15 +156,17 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
   let pixel = length(fwidth(p));
   let close = 1.0 - smoothstep(.03, .12, pixel);
   let wide = vnoise(p * .11);
-  let drift = vnoise(p * .43 + wide * 2.0);
+  let wind = vec2f(dot(p,vec2f(.64,.77)), dot(p,vec2f(.77,-.64)));
+  let drift = vnoise(wind * vec2f(.24,.55) + wide * 2.0);
   let lump = vnoise(p * 1.9 + drift);
   var fine = .5;
   if (close > 0.0) { fine += (vnoise(p * 13.0) - .5) * close; }
   *roughOut = .82;
   // 바람이 쓸고 간 잔물결 결은 넓은 눈밭에서만
-  let comb = sin(dot(p, vec2f(2.1,1.3)) + drift * 7.0 + lump * 2.0) * smoothstep(.45, .75, wide);
-  var high = .16 * drift + .040 * lump + .012 * comb + .0065 * fine;
-  var c = mix(vec3f(.77,.80,.85), vec3f(1.0,.97,.86), .30 + .5 * drift + .2 * lump);
+  let comb = sin(wind.y * 3.1 + drift * 7.0 + lump * 2.0) * smoothstep(.45, .75, wide);
+  let ridge = smoothstep(.24,.78,drift + .12*(lump-.5));
+  var high = .13 * ridge + .031 * lump + .017 * comb + .005 * fine;
+  var c = mix(vec3f(.66,.76,.91), vec3f(1.0,.98,.91), .12 + .64 * ridge + .21 * lump);
   // 발길에 다져진 길: 결이 거칠고 군데군데 언 흙과 자갈이 비친다.
   let path = smoothstep(.20, .80, m.x + .40 * (lump - .5)) * (1.0 - m.y);
   if (path > 0.0) {
@@ -177,7 +179,10 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
     *roughOut = mix(.82, .62, path * (1.0 - bare));
   }
   // 길섶에는 치운 눈이 두둑하게 쌓인다.
-  high += .10 * smoothstep(.10, .38, m.x) * (1.0 - smoothstep(.38, .72, m.x)) * (1.0 - m.y);
+  let shoulder = m.x + .12*(lump-.5);
+  let bank = smoothstep(.05,.32,shoulder)*(1.0-smoothstep(.32,.64,shoulder))*(1.0-m.y);
+  high += (.095+.10*ridge)*bank;
+  c = mix(c,vec3f(.97,.98,1.0),bank*.63);
   if (m.y > 0.0) {
     let hc = hexCell(p / 1.15);
     let r = length(p);
@@ -192,7 +197,7 @@ fn terrainAlbedo(wp: vec3f, n: vec3f, m: vec4f, nOut: ptr<function, vec3f>, roug
     let dust = 1.0 - bare * grout * (.80 + .2 * fine);
     let tile = mix(stone, mix(vec3f(.72,.76,.82), vec3f(.97,.94,.86), lump), dust);
     c = mix(c, tile, m.y);
-    high = mix(high, .020 * dust + .012 * grout * bare + .010 * lump * dust + .005 * fine * dust, m.y);
+    high = mix(high, .045 * dust + .012 * grout * bare + .016 * lump * dust + .005 * fine * dust, m.y);
     *roughOut = mix(*roughOut, mix(.24 + .20 * fine, .80, dust), m.y);
   }
   let cliff = smoothstep(.25, .45, 1.0 - n.y + .16 * (lump - .3));
@@ -229,10 +234,16 @@ fn terrainEmit(wp: vec3f, n: vec3f, m: vec4f) -> vec3f {
 // 벚나무는 서리꽃 핀 눈나무로, 침엽수와 덤불은 눈을 얹은 모습으로. 씨앗 9는 가운데 큰 트리.
 function cherry(c) {
   // 보통 이하의 큰 트리: 겹친 잎마다 그림자 맵과 안개를 읽지 않고 잎 깊이로 음영을 낸다.
-  c = swap(c, '  let shadow = petalShadow(i.wp);', /* wgsl */ `  if (i.seed > 8.5 && F.misc.z < .95) {
+  c = swap(c, '  let shadow = petalShadow(i.wp);', /* wgsl */ `  let needle = green && i.c.y < .75;
+  let grand = i.seed > 8.5;
+  // 솔잎 아틀라스의 파란 채널은 눈의 단면. 처진 잎은 바늘이 드러나고 위쪽은 눈이 이어진다.
+  let snowLoad = clamp(n.y*.62+.32*i.c.z+.12*f.g,0.0,1.0);
+  let powder = smoothstep(.16,.78,f.b + .28*snowLoad - select(.02,.18,grand)) * (.38+.62*snowLoad);
+  let evergreen = vec3f(f.r*f.r*.49,f.g*f.g*.89,f.g*.235);
+  let crest = mix(vec3f(.49,.62,.78),vec3f(.98,.98,.95),f.b);
+  if (grand && F.misc.z < .95) {
     let depth = clamp(i.c.z, .0, 1.0);
-    let snow = smoothstep(.56,1.02,.46*n.y+.25*depth+.35*f.g+.24*(1.0-fract(i.c.y*4.0)));
-    let albedo = mix(f.rgb*vec3f(.31,.51,.49),vec3f(.74,.83,.98),snow*.76);
+    let albedo = mix(evergreen,crest,powder);
     let sunlight = vec3f(.39,.61,.92) + vec3f(2.6,2.26,1.71)*max(.0,ndl)*depth;
     let bulb = vec3f(1.0,.52,.20)*F.misc.x*(.18+.54*f.g)*(1.2-.5*depth);
     let c = albedo*(sunlight+bulb)*(.34+.66*depth);
@@ -240,20 +251,20 @@ function cherry(c) {
   }
   let shadow = petalShadow(i.wp);`);
   c = swap(c, '  let own = fract(i.seed*7.31);', /* wgsl */ `  let own = fract(i.seed*7.31);
-  let grand = i.seed > 8.5;
-  let tip = 1.0-fract(i.c.y*4.0);
-  let tone = dot(f.rgb,vec3f(.33));
-  let grit = vnoise(i.wp.xz*7.0+i.wp.y*5.0);`);
+  let tone = dot(f.rgb,vec3f(.33));`);
   c = swap(c, '  if (green) { base *= mix(vec3f(.82,.96,1.12),vec3f(1.22,1.04,.78),own); }\n  else { base *= mix(vec3f(1.0,.92,.95),vec3f(1.02,1.0,.99),own); }', /* wgsl */ `
   var laden = 1.0;
-  if (green) {
-    let needle = i.c.y < .75;
-    base = select(base*vec3f(.72,.80,.92), base*vec3f(.60,.86,.80), needle);
-    laden = smoothstep(select(.46,.62,grand),select(.98,1.12,grand),.46*n.y+.40*grit+.28*tip+.22*clamp(i.c.z,0.0,1.0));
-    laden *= select(.95,.72,grand);
+  if (needle) {
+    laden = powder;
+    base = mix(evergreen,crest,laden);
+  } else if (green) {
+    let grit = vnoise(i.lp.xz*7.0+i.lp.y*5.0);
+    let tip = 1.0-fract(i.c.y*4.0);
+    base *= vec3f(.72,.80,.92);
+    laden = .95*smoothstep(.46,.98,.46*n.y+.40*grit+.28*tip+.22*clamp(i.c.z,0.0,1.0));
     // 열매는 눈 사이로 붉게 남긴다.
     let berry = smoothstep(.10,.28,f.r-max(f.g,f.b));
-    if (!needle) { laden *= 1.0-berry; base = mix(base,vec3f(.72,.035,.030),berry); }
+    laden *= 1.0-berry; base = mix(base,vec3f(.72,.035,.030),berry);
     base = mix(base,vec3f(.80,.87,.97)*(.72+.42*tone),laden);
   } else {
     // 꽃잎 그림의 결만 남기고 얼음 결정의 흰빛으로 바꾼다.
@@ -270,6 +281,8 @@ function cherry(c) {
   c = swap(c, 'pow(max(dot(n,h),0.0),22.0)*.035*', 'pow(max(dot(n,h),0.0),22.0)*(.035+.06*laden)*');
   // 눈앞의 가지는 일찍부터 옅어져 화면을 막지 않는다.
   c = swap(c, 'smoothstep(.6,1.5,dist)', 'smoothstep(.8,2.6,dist)');
+  // 금줄·장식과 가지가 어긋나지 않게 대형 트리의 줄기는 바람을 덜 탄다. 그림자도 같은 변형.
+  c = swap(c, 'return wp+sway(wp,', 'return wp+select(1.0,.23,ss.w>8.5)*sway(wp,');
   // 껍질: 이끼 대신 바람 받은 쪽에 붙은 눈
   c = swap(c, 'bark = mix(bark,mix(vec3f(.045,.075,.018),vec3f(.13,.17,.045),.5+fine),moss*.85);', /* wgsl */ `let rime = clamp(moss*.6+smoothstep(.25,.85,n.y+.55*patchy-.1)+smoothstep(.55,.9,dot(n,vec3f(-.72,.1,.68))+.5*patchy-.2),0.0,1.0);
   bark = mix(bark*vec3f(.80,.86,1.0),vec3f(.78,.85,.96),rime*.92);`);
@@ -299,9 +312,10 @@ function object(c) {
       alb *= .92+.16*weave; rough = .78; sss = .25;
     }
     case 38u: { // 뭉친 눈
-      let packed = vnoise(i.wp.xz*9.0+i.wp.y*7.0);
-      alb *= .90+.12*packed; rough = .88; sss = .55; relief = .012*packed;
-      emit = sparkle(i.wp.xz+i.wp.y*.7,i.wp,pixel)*vec3f(1.5,1.9,2.6);
+      let packed = vnoise(lp.xz*9.0+lp.y*vec2f(7.0,-6.0));
+      alb *= mix(vec3f(.82,.87,.95),vec3f(1.06,1.03,1.0),packed);
+      rough = .90; sss = .48; relief = .010*packed;
+      if (i.c.g > .56) { emit = sparkle(lp.xz+lp.y*.7,i.wp,pixel)*vec3f(1.5,1.9,2.6); }
     }
     case 39u: { emit = vec3f(5.2,3.3,1.15)*(.025+.975*smoothstep(.91,1.0,F.misc.x))*(.80+.35*abs(n.y+n.x*.5)); alb = vec3f(.3,.2,.08); }
     default: { alb *= tint; }`);
@@ -390,6 +404,7 @@ fn facing(c: vec3f, q: vec2f, s: vec2f) -> vec3f {
 }
 // 세계에 고정된 상자를 카메라 둘레로 되풀이한다. 걸으면 눈송이 사이를 지나간다.
 fn snowfall(q: vec2f, id: f32) -> VO {
+  // 7번은 발자국과 눈가루. 큰 낙설에만 별도의 회전 결정 무늬를 쓴다.
   var o: VO; o.uv = q; o.kind = 7.0;
   let t = F.cam.w;
   let h1 = hash12(vec2f(id,1.7)); let h2 = hash12(vec2f(id,9.1)); let h3 = hash12(vec2f(id,4.3)); let h4 = hash12(vec2f(id,6.7));
@@ -409,12 +424,19 @@ fn snowfall(q: vec2f, id: f32) -> VO {
   let shelter = (abs(c.x) < 3.0 && c.z > 73.0 && c.z < 90.0) || (c.x > -66.5 && c.x < -55.5 && c.z < -109.0 && c.z > -122.0);
   let size = (.012 + .018 * h4 * h4) * (.74 + .58 * snow) * select(1.0, 1.5, B > 40.0);
   let px = far * .95 / F.res.y; // 한 화소의 크기(m)
-  let s = max(size, px * 1.05);
+  let s = min(max(size,px * 1.05),max(px*15.0,.001));
   let energy = fade * min(1.0, size * size / (s * s) * 1.8) * smoothstep(.35, 1.4, far) * (1.0 - smoothstep(B * .40, B * .5, far));
   let glow = treeGlow(c, normalize(F.cam.xyz - c + vec3f(0.0,.01,0.0)));
   let back = pow(max(dot(p / max(far,.01), normalize(F.sun.xyz)), 0.0), 3.0);
   o.tint = vec3f(2.45,2.65,3.0) + SUNC * (2.0 * back) + glow;
-  o.wp = vec3f(energy * .92);
+  o.wp = vec3f(energy * .92,0.0,0.0);
+  if (s > 3.5*px) {
+    let angle = h2*6.28 + t*(h1-.5)*.86;
+    let detail = smoothstep(3.5,9.0,s/max(px,.00001));
+    o.kind = 8.0 + detail;
+    o.wp = vec3f(energy*.92,cos(angle),sin(angle));
+    o.tint *= 1.0-.28*detail;
+  }
   o.pos = F.vp * vec4f(facing(c, q, vec2f(s)), 1.0);
   if (shelter || energy < .01) { o.pos = vec4f(0.0,0.0,2.0,1.0); }
   return o;
@@ -440,7 +462,8 @@ fn spark(q: vec2f, a: vec4f, b: vec4f) -> VO {
     // 점등 순서와 별개로, 트리 전구마다 다른 위상에서 짧게 반짝인다.
     let pulse = smoothstep(.82,1.0,sin(t*(1.3+.45*fract(b.z))+b.z*4.0));
     let ruby = b.y == 2.0 || (b.w > 0.0 && b.z < 2.0);
-    o.tint = select(vec3f(1.0,.51,.06), vec3f(1.0,.036,.012), ruby);
+    let gold = select(vec3f(1.0,.67,.23),vec3f(1.0,.44,.052),b.y == 1.0);
+    o.tint = select(gold, vec3f(1.0,.046,.017), ruby);
     if (b.w > 0.0) { s *= 1.13 + .34*pulse; o.tint *= 1.0 + pulse; }
     let far = max(.001, distance(c, F.cam.xyz));
     c += (F.cam.xyz - c) / far * .12;
@@ -475,12 +498,20 @@ fn spark(q: vec2f, a: vec4f, b: vec4f) -> VO {
     let e = (i.uv - .5) * 2.0; let rr = dot(e, e);
     if (rr > 1.0) { discard; }
     if (i.kind > 6.5) { // 눈송이
-      let a = (1.0 - rr) * (1.0 - rr) * i.wp.x;
+      var a = (1.0 - rr) * (1.0 - rr);
+      if (i.kind > 7.5) {
+        let p = abs(mat2x2f(i.wp.yz,vec2f(-i.wp.z,i.wp.y))*e);
+        let arm = min(p.y,abs(.866*p.x-.5*p.y));
+        let spoke = (1.0-smoothstep(.035,.14,arm))*(1.0-smoothstep(.42,.85,rr));
+        a = mix(a,.32*a+.68*spoke,i.kind-8.0);
+      }
+      a *= i.wp.x;
       return vec4f(i.tint * a, a);
     }
-    let halo = (1.0 - rr) * (1.0 - rr);
-    let core = exp(-rr * 34.0);
-    return vec4f((i.tint * (halo * .26 + core * 5.8) + vec3f(1.0,.92,.8) * core * core * .53) * i.wp.x, 0.0);
+    let halo = (1.0 - rr) * (1.0 - rr) / (1.0 + 4.0*rr);
+    let core = exp(-rr * 39.0);
+    let lamp = i.tint * (.56*halo + 5.1*core) + vec3f(1.0,.89,.69)*core*core*1.55;
+    return vec4f(lamp * i.wp.x, 0.0);
   }`);
   // 폭포는 얼어붙어 천천히 흐르고, 빛기둥은 은은한 햇빛이 된다.
   c = swap(c, 'i.uv.y * 3.0 - t * 1.6', 'i.uv.y * 3.0 - t * .22');

@@ -82,25 +82,37 @@ fn furCol(look: u32) -> vec3f {
   return pal[look & 7u];
 }
 // 부위 좌표에 고정한 털결. 얼굴은 코에서 볼로, 등은 뒤쪽으로, 귀는 끝을 향한다.
-fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
-  if (dist > 10.0) { return 0.0; }
+fn coatGrain(p: vec3f, mat: u32, dist: f32, footprint: f32) -> f32 {
+  if (dist > 10.0 || footprint > .045) { return 0.0; }
+  let close = (1.-smoothstep(1.8,5.5,dist))*(1.-smoothstep(.004,.014,footprint));
+  let visible = (1.-smoothstep(4.,10.,dist))*(1.-smoothstep(.018,.045,footprint));
   // 꼬인 양모 다발과 미세한 섬유. 국소 좌표를 휘어 옆면에도 결이 이어진다.
   if (mat == 46u) {
     let uv = vec2f(p.x+.63*p.z, p.y-.77*p.z);
     let twist = vec2f(vnoise(uv*21.0),vnoise(p.zy*24.0-p.x*16.0))-.5;
-    let fold = vnoise(uv*39.0+twist*1.8)-.5;
-    let curl = vnoise(uv*87.0+twist*3.7+fold*1.6)-.5;
-    let hair = vnoise(uv*vec2f(196.,127.)+2.8*curl+twist*4.)-.5;
-    return (.42*fold+.34*curl+.21*hair*(1.0-smoothstep(1.5,3.8,dist)))*(1.0-smoothstep(3.,9.,dist));
+    // 꼬임 방향으로 굽은 골과 그 둘레의 작은 고리. 골 안은 어둡고 마루는 넓다.
+    let fold = vnoise(uv*31.+twist*1.45)-.5;
+    let ridge = .36-abs(fold)*2.;
+    var locks = .37*fold+.29*ridge;
+    if (close > 0.) {
+      let curl = vnoise(uv*63.+twist*2.4+vec2f(fold,-fold)*2.6)-.5;
+      let strand = vnoise(uv*vec2f(146.,94.)+twist*3.6+curl*2.7)-.5;
+      locks += close*(.27*curl+.17*strand);
+    }
+    return locks*visible;
   }
-  var uv = vec2f(p.x, p.y - .48*p.z);
-  if (mat == 14u) { uv = vec2f(p.x*(1.0 + p.z*1.6), p.y - p.z*.34); }
-  if (mat == 15u) { uv = p.xy; }
-  let wave = vnoise(uv*vec2f(39.0,16.0) + p.z*4.0) - .5;
-  // 한 픽셀보다 가늘어지는 결은 멀어질수록 부드럽게 지운다.
-  let f = uv*vec2f(82.0,26.0) + vec2f(wave*.8,p.z*10.0);
-  let fine = .12*(vnoise(f)-.5)*(1.0-smoothstep(2.0,5.5,dist));
-  return .14*wave*(1.0-smoothstep(4.0,10.0,dist)) + fine;
+  var uv = vec2f(p.x+.72*(p.y-.66*p.z),p.z+.48*p.y);
+  if (mat == 14u || mat == 47u) {
+    uv = vec2f(p.x*(1.+1.85*p.z),p.y-.54*p.z);
+  }
+  if (mat == 15u) { uv = vec2f(p.x*(1.16-.65*p.y),p.y); }
+  let bundle = vnoise(uv*vec2f(46.,14.) + p.z*3.)-.5;
+  var grain = .19*bundle;
+  if (close > 0.) {
+    let fibre = vnoise(uv*vec2f(154.,29.)+vec2f(bundle*1.25,p.z*8.))-.5;
+    grain += close*(.24*fibre+.14*(fibre*fibre-.05));
+  }
+  return grain*visible;
 }
 // 털의 로컬 좌표에 별을 고정하고, 각 별의 밝기만 서로 다른 주기로 바꾼다.
 fn goldStars(p: vec3f, t: f32) -> vec3f {
@@ -207,7 +219,8 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     }
     case 6u, 14u, 15u, 16u, 46u, 47u: {
       let view = F.cam.xyz-i.wp;
-      let grain = coatGrain(lp,i.mat,length(view));
+      let grain = coatGrain(lp,i.mat,length(view),length(fwidth(lp)));
+      let through = max(0.,-dot(n,F.sun.xyz))*(.42+.58*max(0.,-dot(normalize(view),F.sun.xyz)));
       // 보간 오차로 이웃한 털 색 번호로 바뀌지 않도록 반올림한다.
       let base = furCol(u32(round(i.seed))) * (vec3f(1.0) + vec3f(.08,-.03,-.13)*i.c.b);
       let cream = vec3f(.94,.87,.761);
@@ -217,7 +230,8 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
         let light = smoothstep(.04,.28,lp.y);
         let inner = mix(vec3f(.46,.136,.094),vec3f(.93,.424,.328),light);
         alb = mix(base,inner,edge);
-        emit = vec3f(.12,.026,.012)*edge*max(0.0,-dot(normalize(view),F.sun.xyz));
+        let membrane = smoothstep(.055,.23,lp.y)*(1.-smoothstep(.058,.087,abs(lp.x)));
+        emit = vec3f(.32,.066,.034)*through*membrane*(.4+.6*edge);
       }
       // Warm bounce from neighbouring locks keeps red fibres readable in blue snow shade.
       if (i.mat == 46u) {
@@ -229,11 +243,13 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       } else if (i.mat == 47u) {
         alb = i.c;
         // 눈밭의 푸른 그늘에서도 살구빛 솜털과 볼의 혈색을 살린다.
-        emit = alb * vec3f(.42,.313,.257) * (.92+.15*n.y+.12*max(0.,dot(n,normalize(view))));
+        emit = alb * vec3f(.42,.313,.257) * (.92+.15*n.y+.12*max(0.,dot(n,normalize(view)))+.6*grain);
+        let pink = 1.-smoothstep(.37,.54,alb.g/max(.01,alb.r));
+        emit += vec3f(.29,.052,.025)*through*pink;
       } else { alb *= i.c.r; }
       alb *= 1.0+grain;
       // 털 뭉치의 결을 따라 빛이 갈라지고, 안쪽 골에는 하늘빛이 덜 든다.
-      relief = .013*grain;
+      relief = select(.009,.014,i.mat == 46u)*grain;
       ao = 1.0 + 1.5*min(grain,0.0);
       // 천국도의 직사광에서 흰 털이 블룸에 날아가지 않도록 입사각에 따라 노출을 낮춘다.
       if (REALM < .5) { alb *= .86/(1.0 + 1.25*max(0.0,dot(n,F.sun.xyz))); }
@@ -251,28 +267,30 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     }
     case 17u: { // 투명한 각막 아래 짙은 홍채, 하늘과 작은 광원의 반사
       let v = normalize(F.cam.xyz-i.wp);
-      let radius = length(i.c.xy);
-      let iris = smoothstep(.57,.71,radius)*(1.0-smoothstep(.84,1.0,radius));
-      alb = mix(vec3f(.004,.002,.002),vec3f(.115,.048,.017),iris*(.78-.48*i.c.y));
-      if (i.c.z > 1.5) {
-        // 양의 가로로 긴 동공, 황갈색 섬유가 방사형으로 퍼지는 홍채.
-        let slit = length(i.c.xy*vec2f(1.29,1.87));
-        let spokes = vnoise(normalize(i.c.xy+vec2f(.0001))*24.0);
-        let amber = vec3f(.128,.046,.016)*(.81+.43*spokes-.72*i.c.y);
-        alb = mix(vec3f(.004,.002,.001),amber,smoothstep(.78,1.06,slit)*(1.-smoothstep(.77,.99,radius)));
-      }
-      let refl = reflect(-v,n);
-      let glint = clamp(dot(n,normalize(v + vec3f(-.29,.54,.09))),0.0,1.0);
-      emit = vec3f(.065,.096,.14)*smoothstep(.07,.98,refl.y) + vec3f(.62,.65,.7)*pow(glint,150.0);
-      if (i.c.z > 1.5) {
-        // 넓은 창의 반사와 눈밭에서 튀는 작은 반사광. 시선에 따라 각막 위를 움직인다.
-        let pinpoint = max(0.,dot(n,normalize(v+vec3f(.23,.34,.06))));
-        emit = vec3f(.047,.065,.091)*smoothstep(.21,.96,refl.y)
-          + vec3f(1.,.96,.89)*(1.34*pow(glint,82.)+.52*pow(pinpoint,398.));
-      }
+      // 윗눈꺼풀의 그늘과 짙은 외곽 테 안쪽으로, 아래쪽 홍채가 반사광을 받는다.
+      let uv = i.c.xy;
+      let radius = length(uv);
+      let pupil = length(uv*select(vec2f(1.46),vec2f(1.29,1.87),i.c.z > 1.5));
+      let iris = smoothstep(.82,1.01,pupil)*(1.-smoothstep(.80,.99,radius));
+      let small = smoothstep(.004,.016,pixel);
+      var spokes = 0.;
+      if (small < 1.) { spokes = (vnoise(uv*(19./max(.24,radius)))-.5)*(1.-small); }
+      let amber = vec3f(.139,.054,.019)*(.89+.54*spokes-.65*uv.y);
+      alb = mix(vec3f(.004,.002,.001),amber,iris);
+      let glint = clamp(dot(n,normalize(v+vec3f(-.29,.54,.09))),0.,1.);
+      let point = clamp(dot(n,normalize(v+vec3f(.23,.34,.06))),0.,1.);
+      emit = vec3f(.046,.067,.099)*smoothstep(.18,.96,reflect(-v,n).y)
+        + vec3f(1.,.96,.89)*mix(1.36,.65,small)*pow(glint,mix(132.,60.,small))
+        + vec3f(.54,.64,.75)*(1.-small)*pow(point,420.);
       rough = .17;
     }
-    case 18u: { rough=.58; sss=.48; emit=alb*.106; }
+    case 18u: {
+      rough=.52; sss=.48; emit=alb*.106;
+      if (alb.r > .32) {
+        let gleam = max(0.,dot(n,normalize(normalize(F.cam.xyz-i.wp)+vec3f(-.27,.45,.23))));
+        emit += vec3f(.18,.092,.073)*pow(gleam,52.);
+      }
+    }
     case 19u: { rough=.82; emit=alb*.21; }
     case 7u: { // 황동
       rough = 0.28;
