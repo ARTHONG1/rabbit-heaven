@@ -300,8 +300,8 @@ export function festivalDecor(R,W,P,time,dt,active,lite) {
   for(let i=0;i<(lite?2:4);i++) {
     const t=time%2.48-i*.078;
     if(t<0 || t>.87) continue;
-    const d=(.42+.74*t)*s;
-    puff((head?.[0]??P.x)+d*sin(yaw)+t*t*.2,(head?.[1]??P.y+s)+(.36*t-.035)*s,(head?.[2]??P.z)+d*cos(yaw),s*(.038+.12*t)*(1-t**3));
+    const d=((P.lamb?.47:.42)+.74*t)*s;
+    puff((head?.[0]??P.x)+d*sin(yaw)+t*t*.2,(head?.[1]??P.y+s)+(.36*t-(P.lamb?.137:.035))*s,(head?.[2]??P.z)+d*cos(yaw),s*(.038+.12*t)*(1-t**3));
   }
   if (P.ground && state.ground===false) {
     state.landing=0; state.x=P.x; state.y=P.y; state.z=P.z;

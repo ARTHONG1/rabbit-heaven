@@ -28,7 +28,7 @@ test('한국 시각 종료 경계와 새해 첫 1분, 명시적 미리보기', (
 test('정미년 양털이 추가된 천국 셰이더와 겨울 치환', () => {
   const shaders = (c,alb) => [TERRAIN(c,alb),OBJECT(c),CHERRY(c),SKY(c,'heaven'),GRASS(c),WATER(c,W),FX(c),POST];
   const digest = () => createHash('sha256').update(shaders(BASE+HEAVEN).join('\0')).digest('hex');
-  const hash='4e9e3e4ad1c02cc0d8c906b57d1087d48a64239b7a6ac8d606b06d7b0ac27728';
+  const hash='28ea2b88888cff4b5d524397dc46c1483adb85003d8f0a8c41e36301f502817a';
   assert.equal(digest(),hash);
   const src=shaders(winterCommonCode(),winterAlb([[1,2]]));
   for(const [i,name] of ['terrain','object','cherry','sky','grass','water','fx','post'].entries()) {
@@ -36,7 +36,9 @@ test('정미년 양털이 추가된 천국 셰이더와 겨울 치환', () => {
     assert.doesNotMatch(code,/undefined|NaN/);
     if(name!=='post') assert.match(code,/fn aurora/);
     if(name==='object') {
-      assert.match(code,/case 6u, 14u, 15u, 16u, 46u:/);
+      assert.match(code,/case 6u, 14u, 15u, 16u, 46u, 47u:/);
+      assert.match(code,/let slit = length/);
+      assert.match(code,/let curl = vnoise/);
       assert.match(code,/if \(i.mat == 46u\) \{\s+alb = i.c;/);
     }
   }

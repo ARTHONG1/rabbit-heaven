@@ -150,7 +150,7 @@ void main(){
   kind=int(data.w+.5);
   ice=kind==41 ? 1. : 0.;
   base=rabbitPaint(kind,data.rgb,look);
-  objectPos=pos*scaleSeed.xyz;
+  objectPos=kind==17 ? data.rgb : pos*scaleSeed.xyz;
   shadowPos=.5+.5*(lightVP*vec4(world+norm*bias,1.)).xyz;
   gl_Position=vp*vec4(world,1.);
   gl_Position.z=2.*gl_Position.z-gl_Position.w;
@@ -263,7 +263,18 @@ void main(){
     c*=.76+.33*rings.b+.15*rings.a;
   }else if(kind==43){
     c+=base*vec3(.118,.161,.086)*lit*(1.-lambert)+.048*rim;
-  }else if(kind==17) c+=.95*pow(gloss,43.);
+  }else if(kind==46){
+    vec3 tuft=texture(crystals,objectPos*.58).rgb;
+    float curl=texture(crystals,objectPos*1.36+.016*tuft).a;
+    c+=base*(.16+.12*rim);
+    c*=1.+(.34*(tuft.r-.5)+.42*(curl-.5))*(1.-smoothstep(4.,11.,dist));
+  }else if(kind==17){
+    if(objectPos.z>1.5){
+      float slit=length(objectPos.xy*vec2(1.46,3.65));
+      c+=vec3(.133,.062,.02)*smoothstep(.81,1.14,slit)*(1.-smoothstep(.71,.98,length(objectPos.xy)));
+    }
+    c+=.95*pow(gloss,43.);
+  }
   else c+=base*(.13*rim+.07);
   float haze=smoothstep(fogRange.x,fogRange.y,dist);
   haze+=.095*min(1.,dist/fogRange.x)*(1.-haze);

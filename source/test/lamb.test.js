@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {lambMeshes} from '../src/lamb.js';
+import {lambMeshes,lambStep} from '../src/lamb.js';
 import {meadowAvatar} from '../src/meadow-avatar.js';
 
 globalThis.location=new URL('http://localhost/?solo&season=winter');
@@ -78,4 +78,27 @@ test('meadow lamb has two drooping ears and no leftover rabbit scarf',()=>{
   assert.deepEqual(R.batches.map(b=>b.count),[1,1,2,2,2]);
   const ear=R.batches[2].arr;
   assert(ear[0]<-.29&&ear[8]>.29);assert(R.batches.every(b=>b.arr.every(Number.isFinite)));
+});
+
+
+test('양의 대각선 발걸음과 발굽 접지, 점프할 때는 다리 접기',()=>{
+  const {front,back}=lambMeshes(true);
+  const sole=mesh=>{
+    const points=[];
+    for(let i=0;i<mesh.v.length;i+=10) if(mesh.v[i+1]<-.45) points.push([mesh.v[i+1],mesh.v[i+2]]);
+    return points;
+  };
+  const feet=[sole(front),sole(back)];
+  for(const run of [0,.42,1])for(let i=0;i<48;i++){
+    const phase=i*Math.PI/24,bob=.029*run*Math.sin(2*phase);
+    const a={...lambStep(-1,phase,run,true)},b=lambStep(1,phase,run,true);
+    assert.equal(a.front,b.back);assert.equal(a.by,b.fy);
+    for(const step of [a,b]){
+      const height=(n,y,r)=>y+bob+Math.min(...feet[n].map(([h,z])=>h*Math.cos(r)-z*Math.sin(r)));
+      const f=height(0,step.fy,step.front),h=height(1,step.by,step.back);
+      assert(Math.min(f,h)>-.005 && Math.min(f,h)<.005,`support: ${f}, ${h}`);
+    }
+  }
+  const jump=lambStep(-1,0,1,false);
+  assert(jump.front<-.5&&jump.back>.5);
 });

@@ -68,7 +68,7 @@ void main(){
     int bits=floatBitsToInt(-seed)&0x7fffff;
     if(seed<=-1024.) glow=float((floatBitsToInt(-seed)>>23)-137)*.1;
     int look=seed<=-1024. ? bits>>17 : int(seed);
-    if(mat==46 || mat==6 || (mat>=14 && mat<=16)){
+    if(mat==47 || mat==46 || mat==6 || (mat>=14 && mat<=16)){
       local=p.xy+p.z*vec2(.53,-.37);
     }
     if(mat==17){
@@ -77,6 +77,7 @@ void main(){
     }
     if(mat==6 || mat==10 || (mat>=14 && mat<=17)) c=rabbitPaint(mat,c,look);
     else if(mat<10){ c*=.89+.22*fract(seed*7.31); }
+    if(mat==17) local=data.b>1.5 ? data.xy : vec2(2.);
     p*=scaleSeed.xyz; n/=scaleSeed.xyz;
     // player.js의 tilt: 로컬 X, Z 관절 뒤에 월드 Y 회전.
     if(seed<=-1024.){
@@ -229,7 +230,7 @@ void main(){
     light+=vec3(1.,.54,.21)*160./(116.+dot(q,q)+1156.-68.*proj);
   }
   // 0승 토끼의 털과 목도리는 무광. 눈의 반사는 그대로 둔다.
-  bool coat=mat==46 || mat==6 || mat==10 || (mat>=14 && mat<=16);
+  bool coat=mat==47 || mat==46 || mat==6 || mat==10 || (mat>=14 && mat<=16);
   bool matte=coat && glow==0.;
   vec3 c=albedo*light;
   if((mat>=21 && mat<=27) || realm>=3){
@@ -281,11 +282,23 @@ void main(){
     float wave=.5+.5*sin(10.*length(q)-3.*eye.w+sin(q.x*3.+eye.w)*cos(q.y*4.));
     c=mix(realm==0 ? vec3(.84,.028,.01) : vec3(.09,.42,1.),vec3(2.,1.2,.35),wave*wave);
   }else if(mat==17){
+    if(local.x<1.5){
+      float slit=length(local*vec2(1.46,3.65));
+      c=mix(vec3(.006,.003,.002),vec3(.168,.065,.018),smoothstep(.81,1.14,slit)*(1.-smoothstep(.71,.98,length(local))));
+      c+=vec3(.05,.068,.082)*smoothstep(.18,.98,reflect(-v,n).y);
+    }
     c+=vec3(.58)*pow(max(0.,dot(n,normalize(v+vec3(-.29,.54,.09)))),105.);
   }else if(coat || mat==18 || mat==19){
     if(realm<3){
       c=albedo*(.5+.42*up+.31*diffuse);
       if(!matte) c+=vec3(.055,.05,.045)*rim*rim*rim;
+    }
+    if(mat==46){
+      float twist=vnoise(local*22.)-.5;
+      float fold=vnoise(local*39.+twist*1.7)-.5;
+      float curl=vnoise(local*87.+3.2*twist+1.5*fold)-.5;
+      c*=1.+(.46*fold+.37*curl)*(1.-smoothstep(3.,9.,length(eye.xyz-world)));
+      c+=vec3(.067,.02,.01)*rim*rim*rim;
     }
     if(coat && mat!=10 && glow>0.){
       c+=vec3(1.,.64,.22)*glow*(.10+.96*rim*rim*rim);

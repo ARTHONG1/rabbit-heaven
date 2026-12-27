@@ -1,4 +1,4 @@
-import { lambMeshes, lambEarPose } from './lamb.js';
+import { lambMeshes, lambEarPose, lambStep } from './lamb.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { Mesh, box, sphere, xf } from './mesh.js';
 
@@ -77,16 +77,16 @@ export function meadowAvatar(R, low, look, lamb=false) {
     const run = Math.min(1, speed / 3.6), idle = ground ? 1 - run : 0;
     const air = ground ? run * Math.max(0, Math.sin(hop)) : 1;
     const push = ground ? run * Math.cos(hop) : 0;
-    const height = 1 + idle * .014 * Math.sin(time * 3.3) - .083 * run + .046 * air;
-    const width = 1 / Math.sqrt(height), length = 1 + .094 * air;
-    ox = x; oy = y + (ground ? air * (.14 + .07 * run) : 0); oz = z;
+    const height = 1 + idle * .014 * Math.sin(time * 3.3) + (lamb ? -.018*run+.01*air : -.083*run+.046*air);
+    const width = 1 / Math.sqrt(height), length = 1 + (lamb ? .018 : .094) * air;
+    ox = x; oy = y + (ground ? (lamb ? .029*run*Math.sin(2*hop) : air * (.14 + .07 * run)) : 0); oz = z;
     sin = Math.sin(yaw); cos = Math.cos(yaw); facing = yaw;
     put(body, 0, 0, 0, 0, 0, 0, 0, width, height, length);
 
     const listen = idle * Math.max(0, Math.sin(time * 1.18)) ** 4;
     const turn = idle * .09 * Math.sin(time * .83) + listen * .32 * Math.sin(time * .61);
     const nod = idle * .044 * Math.sin(time * 2.13) + .13 * listen - .1 * push;
-    const hy = 1.026 * height - .026 * listen, hz = .354 + .092 * run;
+    const hy = (lamb ? 1.097 : 1.026) * height - .026 * listen, hz = (lamb ? .431 : .354) + .092 * run;
     put(head, 0, 0, hy, hz, turn, 0, nod);
     const earY = hy + .155 * Math.cos(nod) + .087 * Math.sin(nod);
     const earZ = -.087 * Math.cos(nod) + .155 * Math.sin(nod);
@@ -96,6 +96,10 @@ export function meadowAvatar(R, low, look, lamb=false) {
       if(lamb) {
         const ear=lambEarPose(side,time,turn,nod,flick,listen,push,air);
         put(ears,i,ear.x,hy+ear.y,hz+ear.z,turn,ear.roll,ear.pitch);
+        const step=lambStep(side,hop,run,ground);
+        put(front,i,.162*side,step.fy,.321,side*.04,0,step.front);
+        put(back,i,.184*side,step.by,-.359,side*.045,0,step.back);
+        continue;
       } else {
         const spread = .18 + side * .043 + .052 * Math.sin(time * 1.38 + side) + .25 * flick;
         const fold = -.22 + .083 * side - .48 * run - .18 * air + .12 * push + .21 * flick + nod;

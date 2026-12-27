@@ -1,7 +1,7 @@
 // 토끼 플레이어: 입력, 이동, 충돌, 깡충 애니메이션, 3인칭 카메라
 import { loadLevel, RUN_SPEED, multiplier, rabbitScale, hopRate } from './growth.js';
 import { LAMB_SEASON } from './season.js';
-import { lambMeshes, lambEarPose } from './lamb.js';
+import { lambMeshes, lambEarPose, lambStep } from './lamb.js';
 import { CUR } from './realm.js';
 import { rabbitBody, rabbitHead, rabbitEar, rabbitLeg } from './rabbit.js';
 import { addDynamic } from './draw.js';
@@ -248,19 +248,19 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
   const air=ground?moving*Math.max(0,Math.sin(ph)):1;
   const push=ground?moving*Math.cos(ph):0;
   const breathe=.012*Math.sin(tp*3.35)*idle;
-  const sq=1+squash+breathe-.084*moving+.047*air;
+  const sq=1+squash+breathe+(actor.lamb ? -.018*moving+.01*air : -.084*moving+.047*air);
   const S=rabbitScale(look,actor.level,indoors(x,z));
   // 부호와 가수(외형·관절)는 그대로 두고 지수에 성장 단계를 담는다.
   const glow=2 ** actor.level;
   xR=x+cR*sway*S; zR=z-sR*sway*S;
-  byR=y+S*(bob+(ground?air*(.146+.011*speed):0));
-  put(parts.body.arr,slot,xR,byR,zR,ry,S/Math.sqrt(sq),S*sq,S*(1+.092*air),tilt(look,0,0)*glow);
+  byR=y+S*(bob+(ground?(actor.lamb?.029*moving*Math.sin(2*ph):air*(.146+.011*speed)):0));
+  put(parts.body.arr,slot,xR,byR,zR,ry,S/Math.sqrt(sq),S*sq,S*(1+(actor.lamb?.018:.092)*air),tilt(look,0,0)*glow);
 
   // 무언가를 듣고 고개를 돌릴 때 양쪽 귀의 뿌리도 함께 회전한다.
   const listen=idle*Math.max(0,Math.sin(tp*1.13))**4;
   const turn=idle*.083*Math.sin(tp*.88)+.29*listen*Math.sin(tp*.61);
   const nod=.037*Math.sin(tp*2.1)*idle+.15*listen+.28*bow-.095*push;
-  const hy=1.026*sq-.048*bow-.033*listen, hz=.354+.097*moving+.103*bow;
+  const hy=(actor.lamb?1.097:1.026)*sq-.048*bow-.033*listen, hz=(actor.lamb?.431:.354)+.097*moving+.103*bow;
   let h=at(0,hy*S,hz*S);
   put(parts.head.arr,slot,h[0],h[1],h[2],ry+turn,S,S,S,tilt(look,0,nod)*glow);
   const rootZ=-.087*Math.cos(nod)+.155*Math.sin(nod);
@@ -283,6 +283,14 @@ export function poseOne(slot, x, y, z, ry, speed, hop, ground, look, time, actor
 
     // 앞발을 내밀어 착지한 뒤 뒷발을 모아 지면을 밀어낸다.
     const angle=e?pawR:pawL, raise=Math.min(1,angle);
+    if(actor.lamb){
+      const step=lambStep(side,ph,moving,ground);
+      h=at((.162+.109*raise)*side*S,(step.fy+.14*raise)*S,(.321+.06*raise)*S);
+      put(parts.front.arr,idx,h[0],h[1],h[2],ry+side*.04,S,S,S,tilt(look,side*angle,step.front)*glow);
+      h=at(.184*side*S,step.by*S,-.359*S);
+      put(parts.back.arr,idx,h[0],h[1],h[2],ry+side*.045,S,S,S,tilt(look,0,step.back)*glow);
+      continue;
+    }
     const reach=.48*air-.2*push;
     h=at((.123+.126*raise)*side*S,(.45+.21*raise-.038*air+.025*push*push)*S,(.318+.07*raise-.035*push)*S);
     put(parts.front.arr,idx,h[0],h[1],h[2],ry+side*.06,S,S,S,tilt(look,side*angle,-reach)*glow);

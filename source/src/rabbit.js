@@ -26,7 +26,7 @@ vec3 rabbitPaint(int mat, vec3 c, int look){
   return c;
 }`;
 
-function loft(m, rings, steps, seg, mat, color, shape) {
+export function loft(m, rings, steps, seg, mat, color, shape) {
   const rows = (rings.length-1)*steps, base=m.count, grid=[];
   for (let j=0;j<=rows;j++) {
     const k=Math.min(rings.length-2,Math.floor(j/steps)), t=j/steps-k;

@@ -3,7 +3,7 @@ import { blockGPU } from './block-light.js';
 import { lodgeGPU } from './lodge-shading.js';
 
 
-// 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용, 46 붉은 양털
+// 인스턴스 메시. 재질: 0 무광, 1 나무, 2 돌, 3 잎, 4 기와, 5 발광, 6 털, 7 황동, 8 꽃잎, 9 나무껍질, 10 목도리, 14~19 토끼 전용, 46 붉은 양털, 47 짧은 솜털
 export const OBJECT = (COMMON) => COMMON + lodgeGPU + blockGPU + exileGPU + /* wgsl */ `
 struct VO {
   @builtin(position) pos: vec4f,
@@ -31,7 +31,7 @@ fn faceMotion(p: vec3f, mat: u32, look: f32) -> vec3f {
     let blink = 1.0-smoothstep(.012,.115,abs(fract(t*.197)-.5)*5.076);
     return vec3f(p.x, mix(p.y,.045,blink*.96),p.z);
   }
-  if (mat == 18u || mat == 19u || (mat == 14u && p.z > .22)) {
+  if (mat == 18u || mat == 19u || mat == 47u || (mat == 14u && p.z > .22)) {
     let sniff = sin(t*17.8 + .85*sin(t*4.3))*(.55+.45*sin(t*2.5));
     let motion = sniff*smoothstep(.22,.34,p.z);
     return p+vec3f(0.0,.008*motion,.004*motion);
@@ -84,6 +84,15 @@ fn furCol(look: u32) -> vec3f {
 // 부위 좌표에 고정한 털결. 얼굴은 코에서 볼로, 등은 뒤쪽으로, 귀는 끝을 향한다.
 fn coatGrain(p: vec3f, mat: u32, dist: f32) -> f32 {
   if (dist > 10.0) { return 0.0; }
+  // 꼬인 양모 다발과 미세한 섬유. 국소 좌표를 휘어 옆면에도 결이 이어진다.
+  if (mat == 46u) {
+    let uv = vec2f(p.x+.63*p.z, p.y-.77*p.z);
+    let twist = vec2f(vnoise(uv*21.0),vnoise(p.zy*24.0-p.x*16.0))-.5;
+    let fold = vnoise(uv*39.0+twist*1.8)-.5;
+    let curl = vnoise(uv*87.0+twist*3.7+fold*1.6)-.5;
+    let hair = vnoise(uv*vec2f(196.,127.)+2.8*curl+twist*4.)-.5;
+    return (.42*fold+.34*curl+.21*hair*(1.0-smoothstep(1.5,3.8,dist)))*(1.0-smoothstep(3.,9.,dist));
+  }
   var uv = vec2f(p.x, p.y - .48*p.z);
   if (mat == 14u) { uv = vec2f(p.x*(1.0 + p.z*1.6), p.y - p.z*.34); }
   if (mat == 15u) { uv = p.xy; }
@@ -196,7 +205,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
     case 5u: { // 등불
       emit = i.c * 8.0 * (0.9 + 0.1 * sin(F.cam.w * 2.0 + i.seed * 6.0)); alb = i.c * 0.2;
     }
-    case 6u, 14u, 15u, 16u, 46u: {
+    case 6u, 14u, 15u, 16u, 46u, 47u: {
       let view = F.cam.xyz-i.wp;
       let grain = coatGrain(lp,i.mat,length(view));
       // 보간 오차로 이웃한 털 색 번호로 바뀌지 않도록 반올림한다.
@@ -213,8 +222,13 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       // Warm bounce from neighbouring locks keeps red fibres readable in blue snow shade.
       if (i.mat == 46u) {
         alb = i.c;
-        let bounce = .65 + .28*n.y + .19*max(0.0,dot(n,normalize(view)));
+        let facing = clamp(dot(n,normalize(view)),0.,1.);
+        let bounce = .55 + .24*n.y + .18*facing + .17*max(0.,dot(n,F.sun.xyz));
         emit = alb * vec3f(1.12,.92,.84) * bounce * (1.0+grain);
+        emit += vec3f(.105,.034,.021)*pow(1.0-facing,3.)*(.5+.5*n.y);
+      } else if (i.mat == 47u) {
+        alb = i.c;
+        emit = alb * (.22+.085*n.y);
       } else { alb *= i.c.r; }
       alb *= 1.0+grain;
       // 털 뭉치의 결을 따라 빛이 갈라지고, 안쪽 골에는 하늘빛이 덜 든다.
@@ -239,6 +253,13 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
       let radius = length(i.c.xy);
       let iris = smoothstep(.57,.71,radius)*(1.0-smoothstep(.84,1.0,radius));
       alb = mix(vec3f(.004,.002,.002),vec3f(.115,.048,.017),iris*(.78-.48*i.c.y));
+      if (i.c.z > 1.5) {
+        // 양의 가로로 긴 동공, 황갈색 섬유가 방사형으로 퍼지는 홍채.
+        let slit = length(i.c.xy*vec2f(1.46,3.65));
+        let spokes = vnoise(normalize(i.c.xy+vec2f(.0001))*24.0);
+        let amber = vec3f(.226,.094,.032)*(.67+.46*spokes-.48*i.c.y);
+        alb = mix(vec3f(.004,.002,.001),amber,smoothstep(.81,1.14,slit)*(1.-smoothstep(.71,.98,radius)));
+      }
       let refl = reflect(-v,n);
       let glint = clamp(dot(n,normalize(v + vec3f(-.29,.54,.09))),0.0,1.0);
       emit = vec3f(.065,.096,.14)*smoothstep(.07,.98,refl.y) + vec3f(.62,.65,.7)*pow(glint,150.0);
@@ -323,7 +344,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   // 가벼움 단계에서는 생략한다.
   if (F.misc.z > .7) { n = bump(n, i.wp, relief, 1.0-smoothstep(.06,.2,pixel)); }
   // 0승은 털과 목도리의 조명 반사·테두리광도 끈다. 눈은 별도 재질이다.
-  let matte = i.glow == 0.0 && (i.mat == 46u || i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 16u));
+  let matte = i.glow == 0.0 && (i.mat == 47u || i.mat == 46u || i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 16u));
   if (matte) { rough = 1.0; }
   if (REALM == 4.0) {
     if (i.mat == 25u) { return vec4f(throughGlass(emit,i.wp,normalize(F.cam.xyz-i.wp)),1.0); }
@@ -365,7 +386,7 @@ fn goldStars(p: vec3f, t: f32) -> vec3f {
   c = applyFog(c, i.wp);
   // 다음 풀잎 패스용 마스크. 가까운 토끼의 윤곽 안에서만 풀빛을 줄인다.
   var grass = 1.0;
-  if (i.mat == 46u || i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 19u)) {
+  if (i.mat == 47u || i.mat == 46u || i.mat == 6u || i.mat == 10u || (i.mat >= 14u && i.mat <= 19u)) {
     grass = smoothstep(7.0, 12.0, distance(F.cam.xyz, i.wp));
   }
   return vec4f(c, grass);
