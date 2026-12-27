@@ -28,6 +28,7 @@ async function requestNumber() {
 // 머리 위 이름표: 미리 만든 div 풀을 카메라 행렬로 화면에 투영 (가까운 토끼만, 30m)
 const POOL = [];
 const waitTitles = new Map([
+  ['equation','수식 신호등'],
   ['carrot', '🥕 무거운 13'],
   ['omok', '⚫ 오목'], ['gugu', '🧮 19단'], ['rps', '✊ 가위바위보'],
   ['point', '🎯 포인트 오목'], ['memory', '🐾 동물 메모리'], ['chess', '체스'], ['baduk', '바둑'], ['kingdom', '그레이트 킹덤'],

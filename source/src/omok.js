@@ -11,8 +11,11 @@ import { BadukGame } from './baduk-game.js';
 import { openBaduk } from './baduk-ui.js';
 import { scoreText } from './baduk-rules.js';
 import { BaseballDuel, baseballSummary } from './baseball-game.js';
+import { EquationDuel } from './equation-game.js';
+import { openEquation } from './equation-ui.js';
+import { openEquationPractice } from './equation-practice.js';
 import { openBaseball } from './baseball-ui.js';
-import { art, HANDS, chessBadge, badukBadge, kingdomBadge, baseballBadge } from './game-art.js';
+import { art, HANDS, chessBadge, badukBadge, kingdomBadge, baseballBadge, equationBadge } from './game-art.js';
 import { memoryBadge } from './memory-art.js';
 import { Search, queued, groups, bellGroups, elapsed, ticket } from './match.js';
 import { createMemoryDuel } from './memory-duel.js';
@@ -30,12 +33,12 @@ import { PointGame } from './point-game.js';
 import { pointCSS, pointClock, pointPanel } from './point-ui.js';
 import { openTable } from './omok-controls.js';
 import { omokCSS } from './omok-style.js';
-const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스', baduk: '바둑', kingdom: '그레이트 킹덤', baseball: '숫자 야구' };
+const KINDS = { omok: '오목', gugu: '19단', rps: '가위바위보', point: '포인트 오목', memory: '동물 메모리', carrot: '무거운 13', chess: '체스', baduk: '바둑', kingdom: '그레이트 킹덤', baseball: '숫자 야구', equation: '수식 신호등' };
 const DUELS = Object.keys(KINDS).filter(kind => kind !== 'carrot');
-const RULES = { bell: '2~4인 · 15점 선취', omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 90초 · 배분 90초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '한 수 90초', baseball: '4자리 · 한 턴 100초' };
+const RULES = { bell: '2~4인 · 15점 선취', omok: '한 수 60초', gugu: '150초 · 점수 대결', rps: '15초 · 2선승', point: '선택 90초 · 배분 90초', memory: '두 장 25초 · 5분', carrot: '25초 · 최대 12회', chess: '2인 · 한 수 최대 90초', baduk: '9줄 · 한 수 90초', kingdom: '한 수 90초', baseball: '4자리 · 한 턴 100초', equation: '9칸 · 차례당 5분' };
 const VERSION = 3, HAND_MS = 15000;
 const RPS = ['바위', '가위', '보']; // 메시지의 손 번호와 같은 순서
-const version = kind => ['point','baseball'].includes(kind) ? 6 : ['chess','baduk','kingdom','omok'].includes(kind) ? 5 : VERSION;
+const version = kind => ['point','baseball','equation'].includes(kind) ? 6 : ['chess','baduk','kingdom','omok'].includes(kind) ? 5 : VERSION;
 const cooldown = new Map();
 const inbox = new InviteLimit(), outbox = new InviteLimit();
 let receiving = true; // 예전 OFF 저장값과 무관하게 접속할 때마다 켠다.
@@ -84,9 +87,11 @@ const CSS = `
 #ok .recruit:disabled{opacity:.58;cursor:default}
 #ok .card .local-play{background:#e5ddff;color:#352652;border:2px solid #fff;box-shadow:0 4px #8375b2,0 6px #201b3e}
 #ok .games .tile[data-kind=kingdom]{--tile:#b3deff;--base:#5586ac}
+#ok .games .tile[data-kind=equation]{--tile:#a4efff;--base:#438fb1}
+#ok .card .solos .equation{background:#a4efff;color:#142d44;border:2px solid #e0fbff;box-shadow:0 5px #438fb1,0 7px #201b3e}
 #ok .games .tile[data-kind=baseball]{--tile:#b9f0be;--base:#459960}
 #ok-near span{font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center}
-#ok .card .solos{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%;margin-bottom:3px}
+#ok .card .solos{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;width:100%;margin-bottom:3px}
 #ok .card .solos button:not(.tile){display:flex;justify-content:center;align-items:center;gap:6px;padding:9px 4px;font-size:clamp(14px,1.8vw,19px)}
 #ok .card .solos .baduk{background:#ffe0a1;color:#442e21;border:2px solid #fff0d2;box-shadow:0 5px #b77c48,0 7px #201b3e}
 #ok .card .solos .chess{background:#bcf1ed;color:#143539;border:2px solid #eefffe;box-shadow:0 5px #3e9397,0 7px #201b3e}
@@ -155,7 +160,7 @@ const CSS = `
 #ok .card #game-sound{left:0;right:auto}
 @media(max-width:430px){#ok header:has(#game-sound:not([hidden])) .tag{visibility:hidden}}
 #ok .card[data-mode=pick]{width:min(96vw,1160px);padding:clamp(12px,3vmin,28px)}
-#ok .choices.games{grid-template-columns:repeat(9,minmax(0,1fr));gap:clamp(5px,0.9vw,12px)}
+#ok .choices.games{grid-template-columns:repeat(10,minmax(0,1fr));gap:clamp(5px,0.9vw,12px)}
 #ok .games .tile{font-size:clamp(14px,2.1vw,20px);padding:clamp(6px,1.5vh,14px) 1px}
 #ok .games .tile:nth-child(4){--tile:#cab6ff;--base:#8860c7}
 #ok .games .tile[data-kind=baduk]{--tile:#ffe0a1;--base:#b77c48}
@@ -171,6 +176,8 @@ const CSS = `
 @media(max-width:890px) and (min-height:481px), (max-width:720px){
  #ok .choices.games{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}
  #ok .games .tile{grid-column:auto;padding:5px 1px;gap:2px;font-size:clamp(13px,3.6vw,17px)}
+ #ok .games .tile[data-kind=equation]{grid-column:1/-1;display:flex;justify-content:center;gap:10px}
+ #ok .games .tile[data-kind=equation] svg{width:38px}
  #ok .games .tile svg{width:min(8.5vh,58px,76%)}
  #ok .games .tile small{display:none}
  #ok .card .solos button:not(.tile){padding:6px 2px;font-size:clamp(12.5px,3.7vw,15px)}
@@ -242,7 +249,7 @@ function button(title, fn, style = '', parent = el.b) {
   b.type = 'button'; b.className = style; b.textContent = title; b.onclick = fn;
   parent.appendChild(b); return b;
 }
-const iconFor = key => key === 'baseball' ? baseballBadge() : key === 'kingdom' ? kingdomBadge : key === 'baduk' ? badukBadge() : key === 'chess' ? chessBadge() : key === 'carrot' ? carrotBadge : key === 'memory' ? memoryBadge : art(key === 'rps' ? 'scissors' : key);
+const iconFor = key => key === 'equation' ? equationBadge() : key === 'baseball' ? baseballBadge() : key === 'kingdom' ? kingdomBadge : key === 'baduk' ? badukBadge() : key === 'chess' ? chessBadge() : key === 'carrot' ? carrotBadge : key === 'memory' ? memoryBadge : art(key === 'rps' ? 'scissors' : key);
 function choices(hands) {
   const row = document.createElement('div'); row.className = hands ? 'choices' : 'choices games'; el.b.appendChild(row);
   // 공개 신청과 직접 초대 모두 같은 2인 게임 목록을 쓴다.
@@ -499,7 +506,7 @@ function startCountdown(r,m,t,leader,direct) {
     S.reservation = {fromTicket:reserved.nonce,toTicket:m.fromTicket};
   }
   const mySchool = school.public && school.id;
-  if (mySchool && r.school) {
+  if (S.kind !== 'equation' && mySchool && r.school) {
     if (mySchool === r.school) S.sameSchool = true;
     else S.rank = {mySchool, opSchool:r.school};
   }
@@ -806,7 +813,7 @@ function launchBoard(s) {
   el.card.inert = true;
   el.card.hidden = true;
   const baduk = s.kind === 'baduk', kingdom = s.kind === 'kingdom', baseball = s.kind === 'baseball';
-  if (!solo) {
+  if (!solo && s.kind !== 'equation') {
     s.boardGame = baseball
       ? new BaseballDuel(s.me, s.g, now(), () => { if (S === s && s.phase === 'play') baseballChanged(s); })
       : kingdom ? new KingdomGame(s.me,now()) : baduk ? new BadukGame(s.me,now()) : new ChessGame(s.me === 1 ? 'w' : 'b',now());
@@ -824,6 +831,33 @@ function launchBoard(s) {
   };
   const opponent = solo ? null : REMOTE.find(r => r.id === s.op);
   const looks = [LOOK, opponent?.look ?? (LOOK ^ 37)];
+  if (s.kind === 'equation') {
+    const options = {onExit, looks, lambs:[!!P.lamb,!!opponent?.lamb], myName:nickText(NICK.code,P.lamb), opName:s.opName};
+    if (solo) {
+      s.practice = true;
+      s.screen = openEquationPractice(options, (secret, rounds) => {
+        s.finishTimer = setTimeout(() => {
+          if (S === s) end(`${rounds}차례 만에 ${secret} 찾기 성공!`, '모두 초록이에요!');
+        }, 900);
+      });
+      return;
+    }
+    const active = () => S === s && s.phase === 'play' && !s.settled;
+    const game = s.boardGame = new EquationDuel(s.me, s.g, now(), () => {
+      if (active()) boardTick(now(), true);
+    });
+    const act = action => {
+      if (!active() || el.confirm.open || P.help) return false;
+      const t = now();
+      if (t-s.seen > RECOVERY) { disconnect(); return false; }
+      const accepted = action(t);
+      if (active()) boardTick(t,true);
+      return accepted;
+    };
+    s.screen = openEquation({...options, onDraft:str => game.draft(str),
+      onSubmit:str => act(t => game.submit(str,t)), onAgree:() => act(t => game.agree(t))});
+    return boardTick(now(),true);
+  }
   s.screen = baseball
     ? openBaseball({
         solo, onExit, looks, opName: solo ? '' : s.opName,
@@ -881,6 +915,22 @@ function settleBaseball(s, t) {
   if (immediate) done();
   else s.finishTimer = setTimeout(done, 1100);
 }
+function settleEquation(s,t) {
+  const game = s.boardGame;
+  s.settled = true;
+  boardReceipt = {op:s.op,g:s.g,kind:s.kind,game,until:t+RECOVERY};
+  sendBoard(boardReceipt,t);
+  el.confirm.close();
+  const {result:reason,winner} = game.outcome;
+  const won = winner === game.side;
+  if (reason === 'agree') return end('둘이 함께 수업을 마쳤어요. 승패는 없어요.');
+  if (reason === 'idle') return end('두 차례 연속 둘 다 제출하지 않아 승패 없이 마쳤어요.');
+  if (reason === 'resign') return winner ? result(won,won ? '상대가 기권했어요.' : '기권했어요.') : end('둘 다 기권했어요.');
+  if (reason !== 'solve' || !winner) return end('두 사람의 기록이 일치하지 않아 승패 없이 마쳤어요.');
+  s.screen.update(game.view(t));
+  const text = `상대 식  ${game.peerSecret}  ·  내 추측  ${game.history.at(-1)?.guess || '미제출'}\n내 식  ${game.mySecret}  ·  상대 추측  ${game.peerHistory.at(-1)?.guess || '미제출'}`;
+  s.finishTimer = setTimeout(() => { if (S === s) result(won,text); }, 1200);
+}
 function sendBoard({op,g,kind,game},t) {
   sendDirect(op,{t:kind,g,data:game.packet(t)});
 }
@@ -888,6 +938,7 @@ function boardTick(t,force=false) {
   if (S.settled) return;
   const game = S.boardGame;
   if (game.expire(t)) force = true;
+  if (S.kind === 'equation' && game.confirmed) return settleEquation(S,t);
   if (game.outcome && !S.settling) {
     S.settling = t;
     el.confirm.close();
@@ -907,6 +958,7 @@ function receiveBoard(data,t) {
   if (S.settling && t-S.settling > RECOVERY) return disconnect();
   if (!game.receive(data,t)) return;
   S.seen = t;
+  if (S.kind === 'equation') return boardTick(t,before !== game.position);
   if (S.kind === 'baseball') {
     if (game.dirty) S.rank = null;
     if (game.confirmed) return settleBaseball(S, t);
@@ -944,7 +996,7 @@ function receiveBoard(data,t) {
 function begin() {
   cue('start');
   S.seen = now();
-  if (['chess','baduk','kingdom','baseball'].includes(S.kind)) return launchBoard(S);
+  if (['chess','baduk','kingdom','baseball','equation'].includes(S.kind)) return launchBoard(S);
   if (S.kind === 'gugu') {
     S.myScore = null; S.opScore = null;
     S.myPoints=S.opPoints=S.mySubmit=S.opSubmit=0;
@@ -1127,7 +1179,7 @@ function render() {
     onlineBell.innerHTML = `${bellBadge}<span>할리갈리</span><small>2~4인 모집</small><em></em>`;
     solos.before(onlineBell);
     updateCounts(now());
-    for (const [title, icon, style, launch] of [['할리갈리',bellBadge,'bell',openBell],['숫자 야구',baseballBadge(),'baseball',()=>practiceBoard('baseball')],['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',()=>practiceBoard('chess')],['바둑 연습',badukBadge(),'baduk',()=>practiceBoard('baduk')]]) {
+    for (const [title, icon, style, launch] of [['할리갈리',bellBadge,'bell',openBell],['수식 신호등',equationBadge(),'equation',()=>practiceBoard('equation')],['숫자 야구',baseballBadge(),'baseball',()=>practiceBoard('baseball')],['19단',art('gugu'),'mint',el.solo],['동물 메모리',memoryBadge,'memory',el.memory],['체스 연습',chessBadge(),'chess',()=>practiceBoard('chess')],['바둑 연습',badukBadge(),'baduk',()=>practiceBoard('baduk')]]) {
       const b = button(title, () => { cancelSearch(); close(); launch(); }, style, solos);
       b.innerHTML = `${icon}<span><small>혼자 하기</small> ${title}</span>`;
     }
@@ -1170,12 +1222,13 @@ function render() {
     button('규칙', null).dataset.guide = '';
     button('기권',askResign);
   } else {
-    el.tag.textContent = `${KINDS[S.kind]} ${matchLabel()} · ${op}`;
+    el.tag.textContent = S.practice ? '수식 신호등 · 혼자 하기' : `${KINDS[S.kind]} ${matchLabel()} · ${op}`;
     el.h.textContent = S.title;
     el.p.textContent = S.msg;
     if (S.log) rpsScore(op);
     else if (!board) el.extra.innerHTML = iconFor(S.won ? 'cup' : S.kind);
-    if (!S.eliminated) button('한 번 더 찾기', () => pick(S.kind), 'mint');
+    if (S.practice) button('다시 연습하기', () => { close(false); practiceBoard('equation'); }, 'mint');
+    else if (!S.eliminated) button('한 번 더 찾기', () => pick(S.kind), 'mint');
     button('닫기', close, 'y');
   }
   if (playing) el.tag.prepend(matchLabel() + (S.kind === 'omok' ? '' : ' · '));

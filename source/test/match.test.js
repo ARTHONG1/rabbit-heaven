@@ -41,7 +41,7 @@ test('expired, stale, incompatible and cooling peers cannot match; rejoining inv
   assert.equal(elapsed(12999),'00:12');assert.equal(elapsed(65000),'01:05');
 });
 
-for (const kind of ['omok','gugu','rps','point','memory','chess','baduk','kingdom','baseball']) {
+for (const kind of ['omok','gugu','rps','point','memory','chess','baduk','kingdom','baseball','equation']) {
   test(`${kind}: existing and later applicants match while moving, not with a group`,()=>{
     const first = new Search(kind,0), second = new Search(kind,1000), cooldown = new Map();
     const a = {...player(1,1),wait:kind}, b = {...player(2,2),wait:kind};

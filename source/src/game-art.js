@@ -92,3 +92,12 @@ export function baseballBadge() {
     <path d="M22 14L25 22L33 25L25 28L22 36L19 28L11 25L19 22Z" fill="#ffeb8a" stroke-width="2.2"/>
   </svg>`;
 }
+
+export function equationBadge() {
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#252040" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M30 76h13v15H30zM18 92h38" fill="#aaa1cd"/>
+    <rect x="14" y="5" width="45" height="80" rx="16" fill="#514875"/>
+    ${['#ff6972','#ffd953','#73f0b5'].map((c,i)=>`<circle cx="36" cy="${22+i*23}" r="10" fill="${c}"/><path d="M32 ${20+i*23}l2-2" stroke="#fff" stroke-width="3"/>`).join('')}
+    <g transform="rotate(-12 72 65)"><rect x="50" y="44" width="42" height="45" rx="10" fill="#db9c66"/><rect x="50" y="40" width="42" height="43" rx="10" fill="#fff4ce"/><path d="M62 56h18m-18 11h18" stroke-width="6"/></g>
+    <path d="M78 10v20m-10-10h20" stroke-width="6"/></svg>`;
+}

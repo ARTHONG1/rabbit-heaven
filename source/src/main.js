@@ -443,7 +443,7 @@ async function main() {
     updatePlayer(dt); portalCheck(dt); updateCamera(dt); updateExpressions(now); updateGuide(); updateUI();
     netUpdate(dt, now, P, LOOK);
     omokUpdate(now);
-    // 체스·바둑·그레이트 킹덤·오목판이 화면을 덮는 동안에도 시계와 통신은 유지하되 뒤쪽 월드는 그리지 않는다.
+    // 대결판이 화면을 덮는 동안에도 시계와 통신은 유지하되 뒤쪽 월드는 그리지 않는다.
     const winter = WINTER && CUR.W === HW;
     snow.update(R,time,winter);
     const photo=snow.modal==='photo';
@@ -457,7 +457,7 @@ async function main() {
       if (winter && !R.gl) turnHeads(R.protos, P, dt);
       if (winter && !R.plain) trackSnow(R, P, time);
     }
-    if ($('chess') || $('baduk') || $('kingdom') || $('ok')?.classList.contains('table-open')) { requestAnimationFrame(frame); return; }
+    if ($('eq') || $('chess') || $('baduk') || $('kingdom') || $('ok')?.classList.contains('table-open')) { requestAnimationFrame(frame); return; }
     let nr = 1;
     if (!photo && NET.room) {
       actors.begin(CAM,R.w/R.h,!R.gl && !CUR.W.INDOORS && R.quality>(winter ? .95 : .7));
