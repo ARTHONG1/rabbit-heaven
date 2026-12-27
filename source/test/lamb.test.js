@@ -136,3 +136,35 @@ test('고개를 기울여도 귀 뿌리의 간격과 높이가 머리 회전을 
     assert(Math.abs(b.y-a.y-.626*Math.sin(lambTilt(t,listen)))<1e-6);
   }
 });
+
+test('costume follows the player, not the number, including Korean particles', async () => {
+  const {nickText, playerName, withPlayer, subject}=await import('../src/names.js');
+  assert.equal(nickText(0,true),'');
+  assert.equal(playerName({nick:0,lamb:true}),'친구 양');
+  for (const lamb of [false,true,false]) {
+    const name=playerName({nick:27,lamb});
+    assert.equal(name,lamb?'27번 양':'27번 토끼');
+    assert.equal(withPlayer(name),lamb?'27번 양과':'27번 토끼와');
+    assert.equal(subject(name),lamb?'27번 양이':'27번 토끼가');
+  }
+});
+
+test('local and remote nameplates refresh when only the costume changes', async t => {
+  const {createLabels,placeLabel,finishLabels}=await import('../src/names.js?costumes');
+  const labels=[];
+  const element=()=>({style:{},dataset:{},append(...children){this.children=children;},setAttribute(){}});
+  const doc={createElement:element,head:{appendChild(){}},body:{appendChild:d=>labels.push(d)}};
+  for(const [k,v] of Object.entries({document:doc,innerWidth:640,innerHeight:360})) {
+    const desc=Object.getOwnPropertyDescriptor(globalThis,k);
+    t.after(()=>{if(desc)Object.defineProperty(globalThis,k,desc);else delete globalThis[k];});
+    globalThis[k]=v;
+  }
+  createLabels(2);
+  const vp=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+  for(const lamb of [false,true,false]) {
+    for(let i=0;i<2;i++)placeLabel(i,vp,0,0,0,27,0,0,0,0,0,'',3,i?!lamb:lamb);
+    finishLabels(2);
+    assert.deepEqual(labels.map(l=>l.children[1].textContent),lamb?['27번 양','27번 토끼']:['27번 토끼','27번 양']);
+    assert.equal(labels[0].children[0].textContent,'👑 3');
+  }
+});

@@ -4,7 +4,7 @@ import {fate} from './fate.js';
 import {carrotRank} from './carrot-rank.js';
 import {P, CAM, clearInput} from './player.js';
 import {NET, REMOTE, netOnline, sendDirect} from './net.js';
-import {NICK, nickText} from './names.js';
+import {NICK, playerName} from './names.js';
 import {school} from './ranking.js';
 import {notify} from './game-ui.js';
 import {elapsed} from './match.js';
@@ -42,7 +42,7 @@ export function initCarrot(el,show,back) {
   const root=document.createElement('div'); root.id='harvest'; el.card.append(root);
   const [edit,exit]=el.near.querySelectorAll('button');
   let lastPhase,lastHp;
-  let party,game,view,channel,rank,receipt,mode='',offline=0,selected=5;
+  let party,game,playerNames,view,channel,rank,receipt,mode='',offline=0,selected=5;
   const send=(id,m)=>sendDirect(id,{...m,t:'garden',channel,rules:RULES});
   function panel(content) {
     clearInput(); el.card.dataset.mode='carrot'; show(true);
@@ -114,7 +114,11 @@ export function initCarrot(el,show,back) {
     if (document.querySelector('#guide[open]')) document.querySelector('#guide [data-go=close]')?.click();
     NET.wait=''; NET.ticket=null; mode='game'; rank=undefined; panel('');
     game=new Rounds(party.list.map(p=>p.id),me,t,(id,m)=>send(id,{...m,key:party.key,rev:party.rev}));
-    view=createCarrotUI({root,me,players:party.list,exile:CUR.W.NAME==='exile',
+    // 경기 시작 때의 표시 이름을 결과 화면까지 유지한다. 통신용 명단은 바꾸지 않는다.
+    const players=party.list.map(p=>({...p, name:playerName({nick:p.nick,
+      lamb:p.id===me ? P.lamb : REMOTE.find(r=>r.alive && r.id===p.id)?.lamb})}));
+    playerNames=new Map(players.map(p=>[p.id,p.name]));
+    view=createCarrotUI({root,me,players,exile:CUR.W.NAME==='exile',
       submit(move) {
         if (!netOnline() || !game.submit(move,now())) return false;
         cue('select'); return true;
@@ -147,7 +151,7 @@ export function initCarrot(el,show,back) {
     const outcome=draw?'공동 1등이라 남은 친구들은 이 세계에 남아요.':win||lost?fate(win):'이 세계에서 계속 놀아요!';
     const rows=ranks.map(({id,place})=>{
       const p=game.state.players.find(p=>p.id===id);
-      const name=nickText(party.list.find(a=>a.id===id).nick)||'친구 토끼';
+      const name=playerNames.get(id);
       return `<div class="rank-row${id===me?' me':''}"><b>${id===winner?'👑 ':''}${place}등</b><span>${id===me?'나 · ':''}${name}</span><i>${p.hp?'♥'.repeat(p.hp):p.forfeit?'기권패':p.disconnected?'연결 종료':p.out+'R 탈락'}</i></div>`;
     }).join('');
     // 마지막 결과가 유실되면 창을 닫은 뒤에도 짧게 재전송한다.

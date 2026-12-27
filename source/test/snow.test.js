@@ -188,3 +188,14 @@ test('number pins follow yaw and scale with bounded near and far digit pools',()
   assert.equal(pin.count,2);assert.equal(batches.filter(b=>b.arr.length===224*8).reduce((s,b)=>s+b.count,0),4);
   drawFigures(R,[]);assert(batches.every(b=>!b.count));
 });
+
+test('snowmen remember the maker costume without changing size or the one-per-number limit',async()=>{
+  const {queueSnow,snowLamb}=await import('../src/snow-store.js?costume');
+  const old=queueSnow(42,decode(1),128,10), lamb=queueSnow(42,decode(1),128,10,true);
+  const {items}=page({[old.id]:{n:42,s:1,q:1,t:100},[lamb.id]:{n:42,s:1,q:2,t:110}});
+  assert.deepEqual(items.map(row=>snowLamb(row.id)),[true,false]);
+  assert.deepEqual(items.map(row=>snowScale(row.id)),[6.6,6.6]);
+  assert.equal(snowLamb('5a0b1f2a'),false);
+  const display=plazaDisplay();display.receive({items,next:null},120);
+  assert.deepEqual(display.visible(120),[items[0]]);
+});

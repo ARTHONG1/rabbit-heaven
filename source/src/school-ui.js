@@ -37,7 +37,7 @@ function initBadge() {
 
 function initEntry(panel, close, refresh) {
   panel.innerHTML = `
-    <p>학교를 선택하면 내 토끼 이름 옆에 학교가 표시돼요.</p>
+    <p>학교를 선택하면 내 이름 옆에 학교가 표시돼요.</p>
     <div class="finder">
       <label for="school-search">우리 학교 찾기 <small>전국 초등학교 ${number(schools.length)}곳</small></label>
       <input id="school-search" type="search" maxlength="60" autocomplete="off" spellcheck="false" placeholder="학교명 또는 초성 · 예: 청주 서경초, ㅅㄱㅊ" aria-controls="school-results">
@@ -47,7 +47,7 @@ function initEntry(panel, close, refresh) {
     <button class="picked" hidden></button>
     <div class="privacy">
       <label><input type="checkbox" id="school-public" aria-describedby="school-notice">학교 공개 및 순위 참여</label>
-      <small id="school-notice">기본은 나만 보기예요. 켜면 공개 중계 서버를 통해 다른 사람도 내 토끼 번호와 학교를 볼 수 있고, 승리가 학교 순위에 더해져요.</small>
+      <small id="school-notice">기본은 나만 보기예요. 켜면 공개 중계 서버를 통해 다른 사람도 내 접속 번호와 학교를 볼 수 있고, 승리가 학교 순위에 더해져요.</small>
     </div>
     <label><input type="checkbox" id="school-remember">이 기기에 학교 기억하기</label>
     <footer><button class="guest">학교 없이 입장</button><button class="join" disabled>입장하기</button></footer>`;

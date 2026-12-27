@@ -5,8 +5,11 @@ import {createGLMeadow} from './meadow-gl.js';
 import {createCPUMeadow} from './meadow-cpu.js';
 import {meadowControls} from './meadow-controls.js';
 import {meadowWorld,ground,walk} from './meadow-world.js';
+import {nickText} from './names.js';
+import {snowLamb} from './snow-store.js';
 import {archive,SPAN} from './meadow-archive.js';
 
+const maker = item => nickText(item.n,snowLamb(item.id));
 const date=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'long'});
 const {sin,cos,hypot,abs}=Math;
 const markup=`<style>
@@ -64,11 +67,11 @@ export function openMeadow({load,close,plain=false,lite=false}){
     $('.prev').hidden=$('.next').hidden=store.count<=1;
     $('.look').hidden=ready&&!near;
     $('.look').disabled=busy||!near;
-    $('.look').textContent=near?`${near.item.n}번 토끼 · 보기`:'가까이 보기';
+    $('.look').textContent=near?`${maker(near.item)} · 보기`:'가까이 보기';
     $('section').hidden=!selected;$('footer').hidden=$('.pad').hidden=!!selected;
     if(!selected)return;
     $('section small').textContent=`${page+1}구역 · ${selected.i+1} / ${data.works.length}　드래그로 둘러보기`;
-    $('section strong').textContent=`${selected.item.n}번 토끼`;
+    $('section strong').textContent=maker(selected.item);
     $('section span').textContent=date.format(selected.item.t)+' · '+selected.scale+'배';
     $('.before').disabled=busy||!page&&!selected.i;
     $('.after').disabled=busy||last&&selected.i===data.works.length-1;

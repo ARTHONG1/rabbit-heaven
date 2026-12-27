@@ -20,7 +20,7 @@ import { notify } from './game-ui.js';
 // 마지막 차례의 번호와 입력을 주기적으로 다시 보내 유실을 복구한다.
 import { P, CAM, LOOK, clearInput } from './player.js';
 import { REMOTE, NET, sendDirect, onDirect, onPeerDeparture, netOnline } from './net.js';
-import { NICK, nickText } from './names.js';
+import { NICK, nickText, playerName, withPlayer, subject } from './names.js';
 import { CUR } from './realm.js';
 import { fate } from './fate.js';
 import { school, prepareRank, reportWin, matchId } from './ranking.js';
@@ -43,7 +43,6 @@ let exileSince=null;
 let carrot, bell, S = null, search = null;
 let el = {}, lastHb = 0, lastNear = 0;
 const now = () => performance.now();
-const name = (n) => nickText(n) || '친구 토끼';
 
 const blocked = () => P.lock2 || P.out || P.help || P.travel || P.choosing || CAM.free;
 
@@ -281,7 +280,7 @@ function escapeDuel() {
 function updateCounts(t) {
   if (S.op !== undefined) {
     const r = peer(t,4.5), seconds = outbox.remaining(S.op,t);
-    const hint = !r ? '친구가 멀어졌어요. 다시 가까이 가세요.' : seconds ? `${seconds}초 후 다시 신청할 수 있어요.` : `${name(S.opNick)}와 대결할 게임을 골라요!`;
+    const hint = !r ? '친구가 멀어졌어요. 다시 가까이 가세요.' : seconds ? `${seconds}초 후 다시 신청할 수 있어요.` : `${withPlayer(playerName(r))} 대결할 게임을 골라요!`;
     if (el.p.textContent !== hint) el.p.textContent = hint;
     for (const b of el.b.querySelectorAll('[data-kind]')) b.disabled = !r || !!seconds;
     return;
@@ -347,7 +346,7 @@ function promptInvite(t) {
   if (!r) return;
   el.target = r.id;
   el.team = host?.key;
-  const label = host ? `${name(r.nick)} 초대하기` : `${name(r.nick)}와 대결`;
+  const label = host ? `${playerName(r)} 초대하기` : `${withPlayer(playerName(r))} 대결`;
   if (el.invite.textContent !== label) el.invite.textContent = label;
 }
 function openInvite() {
@@ -358,13 +357,15 @@ function openInvite() {
   const seconds = outbox.remaining(r.id,t);
   if (seconds) return notify(`${seconds}초 후 다시 신청할 수 있어요.`);
   clearInput();
-  S = {phase:'pick',op:r.id,opNick:r.nick,channel:NET.channel};
+  S = {phase:'pick',op:r.id,opName:playerName(r),channel:NET.channel};
   if (host) return ask('carrot',host.key);
   render();
 }
 function ask(kind,key) {
   const t = now();
-  if (!peer(t,4.5) || !outbox.take(S.op,t)) return close();
+  const r = peer(t,4.5);
+  if (!r || !outbox.take(S.op,t)) return close();
+  S.opName = playerName(r);
   Object.assign(S,{phase:'asking',kind,key,g:1+Math.floor(Math.random()*0x7fffffff),t0:t});
   sendDirect(S.op,{t:'ask',g:S.g,kind,key,channel:S.channel});
   render();
@@ -398,7 +399,7 @@ function invitation(m) {
     return sendDirect(r.id,{t:'unavailable',g:m.g});
   }
   clearInput();
-  S = {phase:'asked',op:r.id,opNick:r.nick,g:m.g,channel:m.channel,kind:m.kind,key:group?m.key:undefined,t0:t};
+  S = {phase:'asked',op:r.id,opName:playerName(r),g:m.g,channel:m.channel,kind:m.kind,key:group?m.key:undefined,t0:t};
   render();
 }
 function accept() {
@@ -432,7 +433,7 @@ function invitePanel(op) {
   const incoming = S.phase === 'asked';
   el.tag.textContent = `${KINDS[S.kind]} · ${RULES[S.kind]}`;
   el.h.textContent = incoming ? '대결 신청이 왔어요!' : '대결을 신청했어요';
-  el.p.textContent = incoming ? `${op}와 한판 할까요?` : `${op}의 답을 기다리고 있어요.`;
+  el.p.textContent = incoming ? `${withPlayer(op)} 한판 할까요?` : `${op}의 답을 기다리고 있어요.`;
   const group = S.kind === 'carrot';
   if (group) {
     el.h.textContent = incoming ? '무거운 13에 초대받았어요!' : '무거운 13에 초대했어요';
@@ -489,7 +490,7 @@ function startCountdown(r,m,t,leader,direct) {
   cancelSearch(); clearInput();
   // 유배지 포인트 오목을 제외하면 선공은 대결마다 무작위. 두 쪽의 예약 확인 전에는 이동 신호에서 선택을 지우지 않는다.
   const me = leader === !!(m.g & 1) ? 1 : 2;
-  S = {phase:'count', op:r.id, opNick:r.nick, leader, me, g:m.g, kind:m.kind,
+  S = {phase:'count', op:r.id, opName:playerName(r), leader, me, g:m.g, kind:m.kind,
     channel:NET.channel, t0:t, seen:t, next:0, confirmed:leader, direct};
   // Freeze elapsed stay once; the two performance clocks have different origins.
   if (S.kind==='point') S.stay=exileSince===null ? 0 : Math.max(0,Math.floor(t-exileSince));
@@ -825,7 +826,7 @@ function launchBoard(s) {
   const looks = [LOOK, opponent?.look ?? (LOOK ^ 37)];
   s.screen = baseball
     ? openBaseball({
-        solo, onExit, looks, opName: solo ? '' : name(s.opNick),
+        solo, onExit, looks, opName: solo ? '' : s.opName,
         onSecret: digits => {
           if (S !== s || s.phase !== 'play' || el.confirm.open || P.help) return;
           const t = now(); if (t - s.seen > RECOVERY) return disconnect();
@@ -949,7 +950,7 @@ function begin() {
     S.myPoints=S.opPoints=S.mySubmit=S.opSubmit=0;
     show(false);
     const s = S;
-    guguBattle(S.g, `19단 ${matchLabel()} · ${name(S.opNick)}`, (v) => {
+    guguBattle(S.g, `19단 ${matchLabel()} · ${S.opName || '친구'}`, (v) => {
       if (S !== s || s.phase !== 'play') return;
       S.myScore = v; sendDirect(S.op, { t: 'sc', g: S.g, v });
       render(); judgeGugu();
@@ -979,7 +980,7 @@ function judgeGugu() {
   const a=S.myScore??S.myPoints, b=S.opScore??S.opPoints;
   if (S.myScore===null && (S.opScore===null || a<=b)) return;
   if (S.opScore===null && b<=a) return;
-  const t = `나 ${a}점 : ${b}점 ${name(S.opNick)}`;
+  const t = `나 ${a}점 : ${b}점 ${S.opName || '친구'}`;
   if (a===b) end(t, '비겼어요!'); else completed(a>b,t);
 }
 function hand(h) {
@@ -1072,12 +1073,12 @@ function rpsScore(op) {
 }
 function players(op) {
   const stone = (black) => `<i class="${black ? '' : 'white'}" role="img" aria-label="${black ? '흑돌' : '백돌'}"></i>`;
-  el.tag.innerHTML = `<div class="players"><span>${stone(S.me === 1)}나 · ${name(NICK.code)}</span>VS<span>${stone(S.me === 2)}${op}</span></div>`;
+  el.tag.innerHTML = `<div class="players"><span>${stone(S.me === 1)}나 · ${nickText(NICK.code, P.lamb) || '나'}</span>VS<span>${stone(S.me === 2)}${op}</span></div>`;
 }
 function render() {
   if (!S) return show(false);
   show(true);
-  const op = name(S.opNick), playing = S.phase === 'play';
+  const op = S.opName || '친구', playing = S.phase === 'play';
   const board = !!S.point || S.kind === 'omok' && (playing || (S.phase === 'over' && S.clock?.stones.length > 0));
   const hadBoardFocus = document.activeElement === el.c;
   el.time.hidden=true; el.card.inert=playing && !!S.resigning;
@@ -1139,7 +1140,7 @@ function render() {
     button('닫기', close);
   } else if (S.phase === 'count') {
     el.h.textContent = '친구를 찾았어요!';
-    el.p.textContent = `${op}와 함께 해요.`;
+    el.p.textContent = `${withPlayer(op)} 함께 해요.`;
     el.extra.innerHTML = iconFor(S.kind) + stakes + '<div class="timer"><i aria-hidden="true"></i><span></span></div>';
     el.timer = el.extra.querySelector('.timer');
     button('취소',close,'mint');
@@ -1150,7 +1151,7 @@ function render() {
   } else if (playing && S.kind === 'gugu') {
     el.tag.textContent = '19단 대결';
     el.h.textContent = `내 점수 ${S.myScore}점`;
-    el.p.textContent = `${op}가 끝내길 기다리고 있어요.`;
+    el.p.textContent = `${subject(op)} 끝내길 기다리고 있어요.`;
     button('기권',askResign);
     el.extra.innerHTML = art('gugu');
   } else if (playing && S.kind === 'rps') {

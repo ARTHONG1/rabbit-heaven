@@ -2,7 +2,7 @@ import {cue,sound,soundOn,toggleSound,stopSounds} from '../game-sound.js';
 import {actors} from './actors.js';
 import {Match,duration,goal} from './game.mjs';
 
-export function mountBell(root,table,exitOnline){
+export function mountBell(root,table,exitOnline,seatName){
   const online=!!table;
   const $=sel=>root.querySelector(sel), all=sel=>[...root.querySelectorAll(sel)];
   const dialog=$('dialog'), bell=$('#bell'), msg=$('#message');
@@ -182,7 +182,7 @@ export function mountBell(root,table,exitOnline){
         el.hidden=i>=order.length;if(el.hidden)return;
         const p=s.players[order[i]];looks[i]=p.look;
         names[i]=i?`${p.nick}번`:'나';el.querySelector('.score').firstChild.textContent=names[i];
-        el.title=`${p.nick}번 토끼`;
+        el.title=seatName(p);
       });
       react(0,'win');
     }

@@ -1,5 +1,5 @@
 import {NET,REMOTE,netOnline,sendDirect} from '../net.js';
-import {NICK} from '../names.js';
+import {NICK,playerName} from '../names.js';
 import {P,CAM,LOOK,clearInput} from '../player.js';
 import {ticket} from '../match.js';
 import {notify} from '../game-ui.js';
@@ -52,7 +52,10 @@ export function initBell(el,show){
       root.append(document.getElementById('bell-template').content.cloneNode(true));
       modal.oncancel=e=>{e.preventDefault();root.querySelector('#pause').click();};
       modal.append(host);document.body.append(modal);modal.showModal();
-      view=mountBell(root,table,again=>{stop();if(again)begin();});
+      view=mountBell(root,table,again=>{stop();if(again)begin();}, p=>{
+        const id=parseInt(p.id.slice(0,8),16);
+        return playerName({nick:p.nick,lamb:p.id===table.id ? P.lamb : REMOTE.find(r=>r.alive && r.id===id)?.lamb});
+      });
       const main=root.querySelector('main');main.tabIndex=-1;main.style.outline='none';main.focus();
     }
     view?.display(kind,data);

@@ -1,6 +1,5 @@
 import { warned } from './carrot-game.js';
 import { PICK_SECONDS } from './carrot-rounds.js';
-import { nickText } from './names.js';
 import { carrotCSS } from './carrot-style.js';
 
 const labels = ['A', 'B', 'C'];
@@ -91,7 +90,7 @@ export function createCarrotUI({root, me, players, submit, leave, exile}) {
   const confirm = get('[data-confirm]'), dialog = get('dialog');
   const bins = [...root.querySelectorAll('[data-basket]')], cards = [...root.querySelectorAll('[data-card]')];
   const roster = [...root.querySelectorAll('.cg-player')];
-  const names = players.map(p => nickText(p.nick) || '친구 토끼');
+  const names = players.map(p => p.name);
   roster.forEach((row,i) => {
     row.querySelector('span').textContent = players[i].id===me ? '나' : names[i];
     row.title = names[i];
@@ -181,7 +180,7 @@ export function createCarrotUI({root, me, players, submit, leave, exile}) {
       tip.textContent = state.result && !last.moves.length ? '승부가 끝났어요. 결과 확인 중…'
         : warning && !mine.out && !state.result ? '자동 선택됐어요. 다음에도 놓치면 기권패예요!'
         : !burst ? '모든 바구니가 안전해요!' : `${burst} 바구니가 터졌어요! ` +
-        (last.hurt.includes(me) ? (mine.out ? '하트가 없어 탈락했어요.' : '내 하트 −1') : '넣은 토끼는 하트 −1');
+        (last.hurt.includes(me) ? (mine.out ? '하트가 없어 탈락했어요.' : '내 하트 −1') : '넣은 사람은 하트 −1');
     }
   }
 

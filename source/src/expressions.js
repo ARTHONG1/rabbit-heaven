@@ -35,7 +35,7 @@ export function initExpressions(player, blocked, publish) {
   const style = document.createElement('style'); style.textContent = css; document.head.append(style);
   const tabs = '<button data-mode="0"><kbd>Z</kbd> 이모티콘</button><button data-mode="1"><kbd>X</kbd> 동작</button>';
   document.body.insertAdjacentHTML('beforeend', `<div id="ex-dock" hidden>${tabs}</div>
-    <div id="ex-menu" role="dialog" aria-modal="true" aria-label="토끼 표현 고르기" hidden>
+    <div id="ex-menu" role="dialog" aria-modal="true" aria-label="캐릭터 표현 고르기" hidden>
       <section><header>${tabs}</header><div id="ex-ring">
         <div id="ex-center"><b></b><span>클릭 또는 1~6</span><button>닫기 · Esc</button></div>
       </div><label><input type="checkbox">친구의 표현 숨기기</label></section>

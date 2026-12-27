@@ -1,14 +1,14 @@
 import { WINTER,LAMB_SEASON } from './season.js';
 import { rabbitScale } from './growth.js';
 import { CAM,P,LOOK,clearInput,changeCostume } from './player.js';
-import { NICK,ensureNick } from './names.js';
-import { notify } from './game-ui.js';
+import { NICK,ensureNick,nickText } from './names.js';
+import { notify,lambPortrait } from './game-ui.js';
 import { gate,drawGate } from './snow-gate.js';
 import { drawFigures } from './snow-figures.js';
 import { openPhoto } from './snow-photo.js';
 import { openMeadow } from './snow-meadow.js';
 import { openWorkshop,openWish } from './snow-workshop.js';
-import { snowScale,loadSnow,queueSnow,sendSnow,waiting,lastSnow,inPlaza,snowNow,PLAZA_MS,plazaDisplay } from './snow-store.js';
+import { snowLamb,snowScale,loadSnow,queueSnow,sendSnow,waiting,lastSnow,inPlaza,snowNow,PLAZA_MS,plazaDisplay } from './snow-store.js';
 
 const controls=`<style>
 #snow-tools{left:var(--edge);top:calc(var(--edge) + 5.2em);text-align:left;pointer-events:none}
@@ -29,12 +29,7 @@ const controls=`<style>
 @media(max-width:470px) and (any-pointer:fine){#snow-tools{top:158px}}
 @media(max-height:490px){#snow-tools{display:flex;gap:6px;max-width:85vw;align-items:flex-start}#snow-tools div:not([hidden]){display:flex;gap:6px;flex-wrap:wrap}#snow-tools div button{margin:0}#snow-tools small,#snow-tools #snow-lamb small{display:none}#snow-tools #snow-lamb{padding:4px 9px 4px 5px}#snow-lamb svg{width:1.9em;height:1.9em}}
 </style><section id="snow-tools" hidden><button id="snow-menu" aria-expanded="false" aria-controls="snow-actions">☃ 눈사람</button>
-<button id="snow-lamb" hidden><svg aria-hidden="true" viewBox="0 0 40 40">
-<path fill="#ac2139" d="M7 18Q2 9 12 8Q17 -1 24 6Q35 4 34 17Q40 25 31 30Q28 39 20 35Q10 39 8 30Q0 27 7 18"/>
-<path fill="#fff5df" stroke="#bd643f" d="M13 18Q1 14 1 26Q8 27 13 18M27 18Q39 14 39 26Q32 27 27 18"/>
-<path fill="none" stroke="#ecac45" stroke-width="3" d="M11 8C0 4 0 20 8 15Q10 11 6 12M29 8C40 4 40 20 32 15Q30 11 34 12"/>
-<ellipse cx="20" cy="23" rx="11" ry="10" fill="#fff3dc"/><g fill="#e03847"><circle cx="14" cy="13" r="5"/><circle cx="26" cy="13" r="5"/><circle cx="20" cy="11" r="6"/></g>
-<g fill="#43211e"><circle cx="15" cy="22" r="1.8"/><circle cx="25" cy="22" r="1.8"/><path d="M17.5 26Q20 30 22.5 26Z"/></g></svg><span><small>2027 정미년</small><b id="snow-lamb-label"></b></span></button>
+<button id="snow-lamb" hidden>${lambPortrait}<span><small>2027 정미년</small><b id="snow-lamb-label"></b></span></button>
 <div id="snow-actions" hidden><button id="snow-build" aria-keyshortcuts="G">눈사람 만들기 · G<small>걸어서 눈덩이 굴리기</small></button>
 <button id="snow-visit">❄ 눈사람 광장</button><button id="snow-wish">★ 소원 빌기</button><button id="snow-photo" hidden>기념사진 찍기</button></div>
 <button id="snow-roll" hidden><span></span>　×<progress max="100"></progress><small>걸으면 커져요 · 눌러 취소</small></button></section>
@@ -138,14 +133,14 @@ export function snowEvent(W,available) {
   }
   function complete(style) {
     close();
-    const level=P.level,scale=size(),reach=2.6*scale;
+    const level=P.level,lamb=P.lamb,scale=size(),reach=2.6*scale;
     const x=P.x+Math.sin(P.ry-.52)*reach,z=P.z+Math.cos(P.ry-.52)*reach;
     finish={x,z,y:W.groundY(x,z),time:clock,style,scale,yaw:P.ry+Math.PI,wave:true};
     const preview=finish;
     const save=n=>{
       preview.n=n;
-      mine=queueSnow(n,style,LOOK,level); expand(true); publish();
-      notify(n+'번 토끼 · '+scale+'배 눈사람 완성! '+(navigator.onLine?'광장에 등록 중…':'오프라인 · 등록 대기 중'));
+      mine=queueSnow(n,style,LOOK,level,lamb); expand(true); publish();
+      notify(nickText(n,lamb)+' · '+scale+'배 눈사람 완성! '+(navigator.onLine?'광장에 등록 중…':'오프라인 · 등록 대기 중'));
     };
     if(NICK.code) save(NICK.code); else ensureNick().then(save);
   }
@@ -168,7 +163,7 @@ export function snowEvent(W,available) {
     if(b.d>=40){
       // 공방을 닫은 다음 프레임에 같은 40m 기록으로 다시 열리지 않게 한다.
       stop();
-      show('workshop',openWorkshop,{finish:complete,scale,n:NICK.code});
+      show('workshop',openWorkshop,{finish:complete,scale,n:NICK.code,lamb:P.lamb});
     }
   }
   function update(R,time,active) {
@@ -219,7 +214,7 @@ export function snowEvent(W,available) {
     const {x,y,z,row}=nearest;
     const remaining=row.t+PLAZA_MS-snowNow();
     if(remaining<=0){owner.hidden=true;return;}
-    const text=row.n+'번 토끼 · '+(remaining<60000?Math.ceil(remaining/1000)+'초':Math.min(10,Math.ceil(remaining/60000))+'분')+' 남음';
+    const text=nickText(row.n,snowLamb(row.id))+' · '+(remaining<60000?Math.ceil(remaining/1000)+'초':Math.min(10,Math.ceil(remaining/60000))+'분')+' 남음';
     if(owner.textContent!==text)owner.textContent=text;
     label(owner,m,x,y+3.12*nearest.scale,z);
     if(owner.hidden&&nearest.scale>1.4)label(owner,m,x,y+1.25*nearest.scale,z);

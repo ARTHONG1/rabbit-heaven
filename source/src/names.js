@@ -4,7 +4,11 @@ import { byId } from './schools.js';
 import { icons, titles } from './expression-art.js';
 const COUNTER = 'https://abacus.jasoncameron.dev/hit/arthong1-rabbit-heaven/visitors';
 const KEY = 'rabbit-heaven-no';
-export const nickText = (code) => (code > 0 ? code + '번 토끼' : '');
+const species = lamb => lamb ? '양' : '토끼';
+export const nickText = (code, lamb = false) => code > 0 ? `${code}번 ${species(lamb)}` : '';
+export const playerName = ({nick, lamb}) => nickText(nick, lamb) || `친구 ${species(lamb)}`;
+export const withPlayer = name => name + (name.endsWith('양') ? '과' : '와');
+export const subject = name => name + (name.endsWith('양') ? '이' : '가');
 export const NICK = { code: (() => { try { const v = Number(localStorage.getItem(KEY)); return v >= 1 && v < 1e7 ? v | 0 : 0; } catch { return 0; } })() };
 // 번호가 없으면 받아 온다. 실패하면 이번 접속만 임시 번호(저장 안 함, 다음 접속에 다시 시도)
 let requesting;
@@ -96,7 +100,7 @@ export function createLabels(n) {
 }
 // i번째 이름표를 (x,y,z) 위에 놓는다. vp: 열 우선 뷰·투영 행렬
 let visibleStickers=0;
-export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, wait = '', level = 0) {
+export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, wait = '', level = 0, lamb = false) {
   if (!i) { visibleStickers = waitCount = 0; myWait = wait; }
   const L = POOL[i]; if (!L) return;
   L.nextGame = '';
@@ -121,10 +125,10 @@ export function placeLabel(i, vp, x, y, z, code, cx, cy, cz, ex, schoolId = 0, w
     L.crown.textContent = level ? `👑 ${level}` : '';
     L.crown.setAttribute('aria-label', `왕관 ${level}단계`);
   }
-  if (show && (L.code !== code || L.school !== schoolId)) {
-    L.code = code; L.school = schoolId;
+  if (show && (L.code !== code || L.school !== schoolId || L.lamb !== lamb)) {
+    L.code = code; L.school = schoolId; L.lamb = lamb;
     const badge = byId.get(schoolId)?.short;
-    L.name.textContent = (badge ? badge + (code > 0 ? ' · ' : '') : '') + nickText(code);
+    L.name.textContent = (badge ? badge + (code > 0 ? ' · ' : '') : '') + nickText(code, lamb);
   }
   // 한 화면에 내 그림 + 친구 그림 6개까지. 외부 문자열은 넣지 않는다.
   const sticker=show && ex>=1 && ex<=6 && (!i || (d2<400 && visibleStickers<6)) ? ex : 0;

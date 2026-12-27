@@ -1,4 +1,5 @@
 // 정원 통합 숫자 야구 화면: 온라인 2인 대결 + 혼자 연습 (외형 꾸미기 없음, 매칭 즉시 진행)
+import { withPlayer, subject } from './names.js';
 import {
   STD, getPreset, evaluate, formatScore, scoreKind,
   randomSecret, allCandidates, filterCandidates, chooseAiGuess,
@@ -194,7 +195,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
   root.id = 'baseball';
   root.innerHTML = `<style>${CSS}</style>
     <header>
-      <div class="title"><h1>달토끼 숫자야구</h1><span class="sub">${solo ? '혼자 연습' : `${opName}와 대결`}</span></div>
+      <div class="title"><h1>달토끼 숫자야구</h1><span class="sub">${solo ? '혼자 연습' : `${withPlayer(opName)} 대결`}</span></div>
       <div class="sb">
         <div class="sb-cell"><span>이닝</span><b class="v-inn">1회초</b></div>
         <div class="sb-cell"><span>역할</span><b class="v-role">비밀 설정</b></div>
@@ -612,7 +613,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
           practice.over = true; practice.msg = '둘 다 홈런! 무승부';
           setBanner(`🤝 ${practice.inning}회 동시 홈런 무승부! 상대 숫자 ${practice.secret.join(' ')}`);
         } else if (practice.topSolved) {
-          practice.over = true; practice.msg = '내 토끼 승리!';
+          practice.over = true; practice.msg = '내가 이겼어요!';
           setBanner(`🏆 ${practice.inning}회 홈런 승리! 상대 숫자 ${practice.secret.join(' ')}`);
         } else if (res.homerun) {
           practice.over = true; practice.msg = '연습 토끼 승리!';
@@ -788,7 +789,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
         el.role.textContent = view.myReady ? '상대 대기' : '비밀 설정';
         el.setup.hidden = false;
         el.setupMsg.innerHTML = view.myReady
-          ? `내 비밀 숫자 <b>${view.mySecret.join(' ')}</b> 확정! ${opName}가 정할 때까지 기다려요.`
+          ? `내 비밀 숫자 <b>${view.mySecret.join(' ')}</b> 확정! ${subject(opName)} 정할 때까지 기다려요.`
           : `상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. (${sec}초)`;
         if (view.mySecret && !setupInput.length) setupInput = view.mySecret.slice();
         drawSetupPad();
@@ -820,7 +821,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], opName = 
             if (!busy) { histTab = 'me'; drawHistory(view.myHistory, view.peerHistory, true); }
           }
         } else {
-          el.hint.textContent = `${opName}가 공격 숫자를 고르는 중…`;
+          el.hint.textContent = `${subject(opName)} 공격 숫자를 고르는 중…`;
           el.hint.className = 'hint wait';
           if (prev?.phase === 'setup' || (prev && prev.attacker === view.side)) {
             setBanner(view.topSolved && view.half === 'bottom' ? `내 홈런! ${opName}의 마지막 말공격 수비!` : `${view.inningLabel} 수비 차례!`, false, 2600);

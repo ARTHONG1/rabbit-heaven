@@ -1,19 +1,23 @@
 import { rabbitScale, validLevel } from './growth.js';
 import { databaseURL, snowSession } from './ranking.js';
 
-// Versioned work IDs: tag + build and streak at completion + 96 random bits.
-// This keeps the immutable Firebase row and all 720 styles readable by old clients.
-const mark='5a0b1e';
-export function snowScale(id) {
-  if(typeof id!=='string'||!id.startsWith(mark)||!/^[a-f0-9]{32}$/.test(id))return 1;
-  const code=parseInt(id.slice(6,8),16), level=code&15, body=code>>4;
-  return body<3&&validLevel(level) ? +rabbitScale(body<<6,level).toFixed(2) : 1;
+// 제작 당시 모습(기존 토끼 / 새 양) + 체형·성장 + 96비트 난수. 기존 작품과 DB 구조는 유지한다.
+const mark='5a0b1e', lambMark='5a0b1f';
+function snowCode(id) {
+  if(typeof id!=='string' || !(id.startsWith(mark)||id.startsWith(lambMark)) || !/^[a-f0-9]{32}$/.test(id))return -1;
+  const code=parseInt(id.slice(6,8),16);
+  return (code>>4)<3 && validLevel(code&15) ? code : -1;
 }
-function snowId(look,level) {
-  if(!validLevel(level)||!(look>=0&&look<192))throw RangeError('토끼 크기');
+export const snowLamb = id => snowCode(id)>=0 && id.startsWith(lambMark);
+export function snowScale(id) {
+  const code=snowCode(id);
+  return code<0 ? 1 : +rabbitScale((code>>4)<<6,code&15).toFixed(2);
+}
+function snowId(look,level,lamb) {
+  if(!validLevel(level)||!(look>=0&&look<192))throw RangeError('캐릭터 크기');
   const code=(look>>6)*16+level;
   const salt=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
-  return mark+code.toString(16).padStart(2,'0')+salt;
+  return (lamb?lambMark:mark)+code.toString(16).padStart(2,'0')+salt;
 }
 
 // Reserve a full arm span on the ring, leaving the entry and ice gate clear.
@@ -158,9 +162,9 @@ try {
   }
 } catch {}
 export const waiting=()=>pending.size;
-export function queueSnow(n,style,look=64,level=0) {
+export function queueSnow(n,style,look=64,level=0,lamb=false) {
   encode(style);
-  const id=snowId(look,level);
+  const id=snowId(look,level,lamb);
   queuedAt=Math.max(snowNow(),queuedAt+1);
   const item={id,n,style,t:queuedAt};
   pending.set(id,item); save(queue+id,item); save(prefix+'last',item);

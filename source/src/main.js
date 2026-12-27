@@ -31,7 +31,7 @@ import { buildPrison } from './build-prison.js';
 import { buildWorld } from './build-world.js';
 import { createRenderer, createRealm, useRealm, realmReady, realmPipes } from './renderer.js';
 import { resize, drawFrame, vp } from './draw.js';
-import { NICK, nickText, ensureNick, createLabels, placeLabel, finishLabels } from './names.js';
+import { NICK, ensureNick, createLabels, placeLabel, finishLabels } from './names.js';
 import { initGuide } from './guide.js';
 import { initOmok, omokUpdate, duelGuide } from './omok.js';
 import { initGugu, guguActive } from './gugu.js';
@@ -130,7 +130,7 @@ async function main() {
   };
   const lite = params.has('lite') ? (params.get('lite') === '2' ? 2 : 1) : 0;
   if (!await open(Math.max(lite, savedView()))) { status('화면을 열 수 없어요. 최신 Safari나 Chrome에서 다시 열어 주세요.'); return; }
-  status('토끼가 모험을 준비하고 있어요…'); await tick();
+  status(P.lamb ? '양이 모험을 준비하고 있어요…' : '토끼가 모험을 준비하고 있어요…'); await tick();
   // 각 세계는 처음 방문하거나 위에서 내려다볼 때 한 번만 만든다.
   const baked = new Set();
   const ensureHeaven = () => {
@@ -387,7 +387,7 @@ async function main() {
     return guguActive() ? 'gugu' : magicActive() ? 'magic' : 'busy';
   });
   const updateUI = initUI(returnToPlayer, openGames, toggleVista);
-  ensureNick().then(() => { $('me-n').textContent = nickText(NICK.code); });
+  ensureNick();
   window.__R = R; window.__P = P; window.__CAM = CAM; window.__NET = NET; window.__REMOTE = REMOTE;
 
   // 비행 경로 (F): 뷰포인트를 부드럽게 잇는다
@@ -472,10 +472,10 @@ async function main() {
     snow.labels(vp);
     // 이름표: 이번 프레임 카메라 행렬로 투영
     if (CUR.W.INDOORS) updateExit(vp, CUR.W.PORTAL);
-    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,indoors()), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level);
+    placeLabel(0, vp, P.x, CAM.free ? -1e4 : P.y + 1.75 * rabbitScale(LOOK,P.level,indoors()), P.z, NICK.code, CAM.x, CAM.y, CAM.z, P.ex, school.id, NET.wait, P.level, P.lamb);
     let ln = 1;
     for (let i = 0; !photo && NET.room && i < MAXR; i++) { const r = REMOTE[i]; if (!r.alive) continue;
-      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * rabbitScale(r.look,r.level,indoors(r.x,r.z)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait, r.level); }
+      placeLabel(ln++, vp, r.x, Math.max(r.y, CUR.W.groundY(r.x, r.z)) + 1.75 * rabbitScale(r.look,r.level,indoors(r.x,r.z)), r.z, r.nick, CAM.x, CAM.y, CAM.z, r.ex, r.school, r.wait, r.level, r.lamb); }
     finishLabels(photo || glassView ? 0 : ln);
     const cpu = performance.now() - c0;
     if (!bench && adapt(R.stats.gpu, raw)) applyTier();
