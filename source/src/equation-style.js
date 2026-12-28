@@ -82,7 +82,7 @@ export const equationCSS = `
 #eq .cells button{position:relative;min-height:0;padding:0;background:#0c1933;border:1.5px solid #52688d;border-radius:11px;
   color:white;box-shadow:inset 0 4px 6px #0003,0 1px #ffffff25;font:900 clamp(19px,3.6dvh,35px)/1 system-ui,sans-serif}
 #eq .cells .current{background:#143b50;border-color:var(--mint);box-shadow:0 0 0 1px var(--mint),0 0 15px #5dffca42}
-#eq .current span:empty:before{content:'';display:block;width:.56em;height:3px;margin-top:.7em;background:var(--mint);border-radius:9px}
+#eq .cells .current:after{content:'';position:absolute;left:27%;bottom:2px;width:46%;height:3px;background:var(--mint);border-radius:9px}
 #eq .cells svg{display:none}
 #eq .cells .pinned svg{display:block;position:absolute;top:-.35em;right:-.15em;width:1.1em;height:1.1em;padding:.1em;border-radius:35%;font-size:.5em;color:#1a2b41;background:var(--gold)}
 #eq .cells .pinned,#eq .cells .source{color:var(--gold);border-color:var(--gold);background:#413448}

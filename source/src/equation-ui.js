@@ -1,3 +1,4 @@
+import { CellEntry } from './cell-entry.js';
 import { checkGuess, checkSecret, makeSecret, normalize } from './equation-rules.js';
 import { createEquationStage } from './equation-stage.js';
 import { equationCSS } from './equation-style.js';
@@ -68,7 +69,7 @@ function guide(solo) {
     <p>추측은 <b>1234=5678</b>처럼 계산이 틀려도 돼요. 기호 위치도 자유지만 아홉 칸과 등호 하나는 꼭 지켜요.</p>
     <div class="legend">${legend}</div>
     <p>같은 글자는 초록을 먼저 세고 남은 수만큼 왼쪽부터 노랑이에요. 빨강은 그 글자가 없거나 다른 칸에서 다 썼다는 뜻이에요.</p>
-    <p>지난 줄을 복사해 보세요. 칸을 누르고 ‘칸 고정’을 선택하면 다음 차례에도 남아요. 바꾸려면 그 칸을 선택해 고정을 풀어요. ‘등호 이동’을 누른 뒤 다른 칸을 고르면 두 글자가 맞바뀌어요.</p>
+    <p>원하는 칸을 누른 뒤 숫자나 기호를 넣으면 그 칸만 바뀌어요. 지난 줄을 복사해 고쳐도 돼요. 칸을 누르고 ‘칸 고정’을 선택하면 다음 차례에도 남아요. 바꾸려면 그 칸을 선택해 고정을 풀어요. ‘등호 이동’을 누른 뒤 다른 칸을 고르면 두 글자가 맞바뀌어요.</p>
     <h3>${solo ? '' : '3. '}모두 초록이면 성공!</h3>
     <p>못 낸 차례에는 단서가 없어요. 순서까지 모두 맞혀야 해요.${solo ? '' : ' 먼저 제출해도 유리하지 않아요. 동시에 맞히면 새 식으로 다시 겨뤄요. 둘 다 연속 두 차례 못 내거나 수업 마치기에 동의하면 승패 없이 끝나요. 혼자 기권하면 져요.'}</p>
     <p>키보드의 * / - 도 쓸 수 있어요. 화살표로 칸 선택 · Backspace로 지우기 · Enter로 제출</p>`;
@@ -127,7 +128,8 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   const stage = createEquationStage($('canvas'), { looks, lambs });
 
   let v, turn, closed = false, sent = false, logSize = -1, viewStamp;
-  let line = blank(), cursor = 0, lastTyped = -1, original, moving = false, suggestion = '';
+  const entry = new CellEntry(9), line = entry.cells;
+  let original, moving = false, suggestion = '';
   const pins = new Set();
   const setup = () => v.phase === 'setup';
   const locked = () => sent || v.locked || !!v.outcome;
@@ -135,7 +137,6 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   const editable = () => !blocked() && !locked() && v.ms > 0;
   const focus = () => root.focus({ preventScroll: true });
   const validate = str => (setup() ? checkSecret : checkGuess)(str);
-  const firstFree = () => line.findIndex((_, i) => !pins.has(i));
 
   function message(msg, error = false) {
     text(hint, msg);
@@ -145,8 +146,10 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
     if (v.outcome) return '대결 결과를 확인하고 있어요.';
     if (locked()) return '상대가 마칠 때까지 잠시 기다려 주세요.';
     if (moving) return '등호와 자리를 바꿀 칸을 눌러 주세요.';
-    if (pins.has(cursor)) return '고정한 칸이에요. 바꾸려면 고정을 풀어 주세요.';
-    if (!line.includes('')) return validate(line.join('')) || (setup() ? '계산이 맞아요! 이 식으로 확정할까요?' : '준비됐어요. 이 줄을 제출해 보세요.');
+    if (pins.has(entry.cursor)) return '고정한 칸이에요. 바꾸려면 고정을 풀어 주세요.';
+    if (entry.empty && (setup() || !v.history.length)) return '원하는 칸을 누르고 숫자나 기호를 넣어요. 등호는 한 번만!';
+    if (entry.full) return validate(line.join('')) || (setup() ? '계산이 맞아요! 이 식으로 확정할까요?' : '준비됐어요. 바꾸려면 원하는 칸을 눌러요.');
+    if (line[entry.cursor]) return `${entry.cursor + 1}번 칸 선택 · 숫자나 기호를 누르면 이 칸만 바뀌어요.`;
     if (setup()) return '1~9와 연산 기호를 쓰고, 등호는 딱 한 번!';
     const prev = v.history.at(-1);
     if (prev && !prev.guess) return '지난 차례는 시간 초과! 이번에는 꼭 제출해요.';
@@ -159,16 +162,16 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
       const value = masked ? '•' : line[i];
       text(b.firstElementChild, value);
       b.disabled = frozen;
-      b.classList.toggle('current', !frozen && i === cursor);
+      b.classList.toggle('current', !frozen && i === entry.cursor);
       b.classList.toggle('pinned', pins.has(i));
       b.classList.toggle('source', moving && value === '=');
       b.setAttribute('aria-label', `${i + 1}번 칸 ${masked ? '비밀' : value || '빈칸'}${pins.has(i) ? ' 고정' : ''}`);
-      b.setAttribute('aria-pressed', String(i === cursor));
+      b.setAttribute('aria-pressed', String(!frozen && i === entry.cursor));
     });
     lock.hidden = setup();
-    lock.disabled = frozen || !line[cursor];
-    lock.setAttribute('aria-pressed', String(pins.has(cursor)));
-    text($('#eq-lock span'), pins.has(cursor) ? '고정 풀기' : '칸 고정');
+    lock.disabled = frozen || !line[entry.cursor];
+    lock.setAttribute('aria-pressed', String(pins.has(entry.cursor)));
+    text($('#eq-lock span'), pins.has(entry.cursor) ? '고정 풀기' : '칸 고정');
     swap.disabled = frozen;
     swap.setAttribute('aria-pressed', String(moving));
     text($('#eq-swap span'), moving ? '이동 취소' : '등호 이동');
@@ -185,47 +188,34 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
     if (setup()) onDraft(line.join(''));
   }
   function choose(i) {
-    lastTyped = -1;
-    if (!moving) { cursor = i; drawLine(); return; }
-    if (pins.has(i)) { moving = false; cursor = i; drawLine(); return; }
+    entry.select(i);
+    if (!moving || pins.has(i)) { moving = false; drawLine(); return; }
     const from = line.indexOf('=');
     [line[from], line[i]] = [line[i], line[from]];
-    cursor = line[from] ? i : from;
+    entry.select(line[from] ? i : from);
     changed();
   }
   function insert(k) {
     if (moving) return message(tip());
     if (!/^[1-9+−×÷=]$/.test(k)) return message('1~9와 + − × ÷ = 만 쓸 수 있어요.', true);
-    if (k === '=' && line.includes('=')) {
+    if (k === '=' && line.includes('=') && line[entry.cursor] !== '=') {
       const existing = line.indexOf('=');
       cells[existing].classList.add('source');
       return message(`${existing + 1}번 칸에 이미 등호가 있어요.`, true);
     }
-    if (pins.has(cursor)) return message(tip(), true);
-    if (lastTyped === cursor) return message('아홉 칸이 찼어요. 고칠 칸을 눌러 주세요.', true);
-    lastTyped = cursor;
-    line[cursor] = k;
-    for (let n = 1; n < 9; n++) {
-      const i = (lastTyped + n) % 9;
-      if (!line[i]) { cursor = i; break; }
-    }
+    if (pins.has(entry.cursor)) return message(tip(), true);
+    if (!entry.put(k)) return message('아홉 칸이 찼어요. 고칠 칸을 눌러 주세요.', true);
     changed();
   }
   function erase(back = true) {
     if (moving) { moving = false; drawLine(); return; }
-    let i = back && lastTyped >= 0 ? lastTyped : cursor;
-    if (back && !line[i]) while (i > 0 && (!line[i] || pins.has(i))) i--;
-    if (pins.has(i)) return message('고정한 칸은 먼저 풀어 주세요.', true);
-    line[i] = ''; cursor = i; lastTyped = -1;
-    changed();
+    if (pins.has(entry.cursor)) return message('고정한 칸은 먼저 풀어 주세요.', true);
+    if (entry.erase(back)) changed();
   }
   function replace(next) {
     // Copy and paste are atomic: no partial overwrites or extra equals around pins.
     if ([...pins].some(i => next[i] !== line[i])) return message('다른 글자가 고정돼 있어요. 먼저 풀어 주세요.', true);
-    line = next;
-    cursor = line.indexOf('');
-    if (cursor < 0) cursor = Math.max(0, firstFree());
-    lastTyped = -1;
+    entry.reset(next, Math.max(0, next.findIndex((_, i) => !pins.has(i))));
     changed();
   }
   function submit() {
@@ -333,17 +323,17 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
     if (b === send) return submit();
     if (b.id === 'eq-erase') return erase();
     if (b.id === 'eq-clear') return replace(line.map((c, i) => pins.has(i) ? c : ''));
-    lastTyped = -1;
+    entry.select(entry.cursor);
     if (b === swap) {
       const i = line.indexOf('=');
       if (i < 0) return message('등호를 한 번 넣어 주세요.', true);
-      if (pins.has(i)) { cursor = i; drawLine(); return message('등호의 고정을 먼저 풀어 주세요.', true); }
+      if (pins.has(i)) { entry.select(i); drawLine(); return message('등호의 고정을 먼저 풀어 주세요.', true); }
       moving = !moving;
     }
-    if (b === lock && !setup() && line[cursor]) {
+    if (b === lock && !setup() && line[entry.cursor]) {
       moving = false;
-      if (pins.has(cursor)) pins.delete(cursor);
-      else pins.add(cursor);
+      if (pins.has(entry.cursor)) pins.delete(entry.cursor);
+      else pins.add(entry.cursor);
     }
     drawLine();
   };
@@ -371,7 +361,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
     if (k === 'Enter') { e.preventDefault(); if (!e.repeat) submit(); return; }
     if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); erase(k === 'Backspace'); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
-      e.preventDefault(); choose((cursor + (k === 'ArrowLeft' ? 8 : 1)) % 9); return;
+      e.preventDefault(); focus(); choose((entry.cursor + (k === 'ArrowLeft' ? 8 : 1)) % 9); return;
     }
     if (k.length === 1 && k !== ' ') {
       e.preventDefault(); e.stopPropagation(); focus();
@@ -404,7 +394,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   function render() {
     const making = setup(), frozen = locked();
     if ((v.outcome || (making && frozen && $('#eq-example'))) && dialog.open) dialog.close();
-    if (making && frozen) { original = null; suggestion = ''; line = blank(); }
+    if (making && frozen) { original = null; suggestion = ''; entry.reset(); }
     root.classList.toggle('guess', !making);
     root.classList.toggle('waiting', frozen);
     text($('#eq-turn'), `${v.match > 1 ? `${v.match}판 · ` : ''}${making ? '준비' : `${v.round}차례`}`);
@@ -433,9 +423,8 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
       $('.content').replaceChildren();
       if (dialog.open) dialog.close();
       if (setup() || !turn || turn.split(':')[0] !== String(v.match)) { pins.clear(); logSize = -1; }
-      turn = id; sent = false; moving = false; original = null; suggestion = ''; lastTyped = -1;
-      line = line.map((c, i) => pins.has(i) ? c : '');
-      cursor = Math.max(0, firstFree());
+      turn = id; sent = false; moving = false; original = null; suggestion = '';
+      entry.reset(line.map((c, i) => pins.has(i) ? c : ''));
     }
     const stamp = [turn, v.locked, v.peerReady, v.myEnd, v.theirEnd, !!v.outcome, !!v.mySecret, v.history.length].join('/');
     if (viewStamp !== stamp) { viewStamp = stamp; render(); }

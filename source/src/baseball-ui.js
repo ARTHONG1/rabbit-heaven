@@ -1,7 +1,8 @@
+import { CellEntry } from './cell-entry.js';
 // 정원 통합 숫자 야구 화면: 온라인 2인 대결 + 혼자 연습 (외형 꾸미기 없음, 매칭 즉시 진행)
 import { withPlayer, subject } from './names.js';
 import {
-  STD, getPreset, evaluate, formatScore, scoreKind,
+  STD, getPreset, validDigits, evaluate, formatScore, scoreKind,
   randomSecret, allCandidates, filterCandidates, chooseAiGuess,
 } from './baseball-rules.js';
 import { createStadiumStage } from './baseball-stadium.js';
@@ -122,8 +123,12 @@ const CSS = `
 #baseball .in-row{display:flex;align-items:center;gap:7px}
 #baseball .slots{flex:1;display:flex;justify-content:center;gap:6px}
 #baseball .slot{width:44px;height:46px;border-radius:12px;border:2px solid #8a7ed466;background:#1c173f;display:grid;place-items:center;font-size:23px;font-weight:950;color:#ffda75}
-#baseball .slot.active{border-color:#80f4d1;box-shadow:0 0 0 2px #80f4d133}
+#baseball .slot{padding:0;touch-action:manipulation;font-family:inherit;position:relative}
+#baseball .slot:enabled{cursor:pointer}
+#baseball .slot:focus-visible{outline:2px solid white;outline-offset:3px}
 #baseball .slot.filled{border-color:#ffda75;background:#292158}
+#baseball .slot.active{border-color:#80f4d1;background:#163d4c;color:#fff;box-shadow:0 0 0 2px #80f4d144}
+#baseball .slot.active:after{content:'';position:absolute;bottom:2px;width:45%;height:3px;border-radius:4px;background:#80f4d1}
 #baseball .swing{border:2px solid #fff3c9;background:linear-gradient(180deg,#ffe285,#f5ae4a);color:#2c1904;border-radius:14px;padding:0 16px;height:46px;font:950 15px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px #b86c25;white-space:nowrap}
 #baseball .swing:disabled{opacity:.4;cursor:default;box-shadow:none}
 #baseball .pad{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
@@ -230,8 +235,8 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
         <div class="setup" hidden>
           <div class="setup-card">
             <h2>내 비밀 숫자를 정해요!</h2>
-            <p class="setup-msg">상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요.</p>
-            <div class="slots setup-slots"></div>
+            <p class="setup-msg">상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. 칸을 눌러 바꿀 수 있어요.</p>
+            <div class="slots setup-slots" role="group" aria-label="비밀 숫자 칸 선택"></div>
             <div class="pad setup-pad"></div>
             <div class="setup-actions">
               <button type="button" class="v-rand">랜덤 추천</button>
@@ -263,7 +268,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
         </div>
         <div class="box in-box">
           <div class="in-row">
-            <div class="slots play-slots"></div>
+            <div class="slots play-slots" role="group" aria-label="공격 숫자 칸 선택"></div>
             <button type="button" class="swing v-swing" disabled>치기!</button>
           </div>
           <div class="pad play-pad"></div>
@@ -286,7 +291,8 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     playSlots: q('.play-slots'), playPad: q('.play-pad'), btnSwing: q('.v-swing'),
   };
 
-  let input = [], setupInput = [], histTab = 'me', busy = false, lastPly = 0, lastTickSec = -1;
+  let input = new CellEntry(STD.digits), setupInput = new CellEntry(STD.digits);
+  let histTab = 'me', busy = false, lastPly = 0, lastTickSec = -1;
   let calloutTimer = 0, bannerTimer = 0, aiTimer = 0;
   const memo = new Map(), outDigits = new Set();
 
@@ -374,54 +380,72 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     playBtns = preset.pool.map(d => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'kbtn'; b.textContent = String(d);
-      b.onclick = () => {
-        if (!canType() || input.includes(d) || input.length >= curPreset().digits) return;
-        cue('select'); input.push(d); drawPlayPad();
-      };
+      b.onclick = () => edit(input, d);
       el.playPad.append(b);
       return { d, b };
     });
     playDel = document.createElement('button');
     playDel.type = 'button'; playDel.className = 'kbtn act'; playDel.textContent = '지움';
-    playDel.onclick = () => { if (!canType() || !input.length) return; cue('select'); input.pop(); drawPlayPad(); };
+    playDel.onclick = () => edit(input, 'Backspace');
     playClr = document.createElement('button');
     playClr.type = 'button'; playClr.className = 'kbtn act'; playClr.textContent = '초기화';
-    playClr.onclick = () => { if (!canType() || !input.length) return; cue('select'); input = []; drawPlayPad(); };
+    playClr.onclick = () => edit(input, 'clear');
     el.playPad.append(playDel, playClr);
 
     el.setupPad.innerHTML = '';
     setupBtns = preset.pool.map(d => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'kbtn'; b.textContent = String(d);
-      b.onclick = () => {
-        if ((!solo && onlineView?.myReady) || setupInput.includes(d) || setupInput.length >= curPreset().digits) return;
-        cue('select'); setupInput.push(d); drawSetupPad();
-      };
+      b.onclick = () => edit(setupInput, d);
       el.setupPad.append(b);
       return { d, b };
     });
     setupDel = document.createElement('button');
     setupDel.type = 'button'; setupDel.className = 'kbtn act'; setupDel.textContent = '지움';
-    setupDel.onclick = () => { if ((!solo && onlineView?.myReady) || !setupInput.length) return; cue('select'); setupInput.pop(); drawSetupPad(); };
+    setupDel.onclick = () => edit(setupInput, 'Backspace');
     el.setupPad.append(setupDel);
   }
 
-  function drawSlots(container, arr, len) {
+  function canSetup() {
+    return !el.setup.hidden && (solo || (!onlineView?.mySecret && !onlineView?.finished));
+  }
+  function edit(entry, action) {
+    const setup = entry === setupInput;
+    if (!(setup ? canSetup() : canType())) return;
+    if (action === 'clear') entry.reset();
+    else if (action === 'ArrowLeft' || action === 'ArrowRight') entry.move(action === 'ArrowLeft' ? -1 : 1);
+    else if (action === 'Backspace' || action === 'Delete') {
+      if (!entry.erase(action === 'Backspace')) return;
+    } else if (!curPreset().pool.includes(action) || entry.cells.includes(action) || !entry.put(action)) return;
+    cue('select');
+    if (setup) drawSetupPad(); else drawPlayPad();
+  }
+  function drawSlots(container, entry, enabled) {
+    const len = entry.cells.length;
     if (container.children.length !== len) {
-      container.innerHTML = '';
+      container.replaceChildren();
       for (let i = 0; i < len; i++) {
-        const d = document.createElement('div');
-        d.className = 'slot';
+        const d = document.createElement('button');
+        d.type = 'button';
+        d.onclick = () => {
+          const setup = container === el.setupSlots;
+          if (!(setup ? canSetup() : canType())) return;
+          (setup ? setupInput : input).select(i);
+          if (setup) drawSetupPad(); else drawPlayPad();
+        };
         container.append(d);
       }
     }
-    for (let i = 0; i < len; i++) {
-      const d = container.children[i];
-      const cls = `slot${i < arr.length ? ' filled' : ''}${i === arr.length ? ' active' : ''}`;
-      const txt = i < arr.length ? String(arr[i]) : '';
-      if (d.className !== cls) d.className = cls;
-      if (d.textContent !== txt) d.textContent = txt;
-    }
+    entry.cells.forEach((value, i) => {
+      const d = container.children[i], active = enabled && !entry.finished && i === entry.cursor;
+      const cls = `slot${value !== '' ? ' filled' : ''}${active ? ' active' : ''}`;
+      const txt = String(value);
+      if (d.className !== cls || d.textContent !== txt || d.disabled !== !enabled) {
+        d.className = cls; d.textContent = txt; d.disabled = !enabled;
+        d.setAttribute('aria-pressed', String(!!active));
+        d.setAttribute('aria-label', `${i+1}번 칸 ${txt || '빈칸'}`);
+      }
+    });
   }
   function canType() {
     if (busy) return false;
@@ -443,28 +467,28 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
   function drawPlayPad() {
     ensureControls();
     const preset = curPreset(), ok = canType();
-    drawSlots(el.playSlots, input, preset.digits);
+    drawSlots(el.playSlots, input, ok);
     for (const { d, b } of playBtns) {
       const m = memo.get(d) || '';
       const cls = `kbtn${m ? ` memo-${m}` : ''}`;
       if (b.className !== cls) b.className = cls;
-      b.disabled = !ok || input.includes(d) || input.length >= preset.digits;
+      b.disabled = !ok || input.cells.includes(d) || input.finished;
     }
-    playDel.disabled = !ok || !input.length;
-    playClr.disabled = !ok || !input.length;
-    el.btnSwing.disabled = !ok || input.length !== preset.digits;
+    playDel.disabled = !ok || input.empty;
+    playClr.disabled = !ok || input.empty;
+    el.btnSwing.disabled = !ok || !validDigits(input.cells, preset);
   }
   function drawSetupPad() {
     ensureControls();
     const preset = curPreset();
-    const locked = !solo && !!onlineView?.myReady;
-    drawSlots(el.setupSlots, setupInput, preset.digits);
+    const locked = !canSetup();
+    drawSlots(el.setupSlots, setupInput, !locked);
     for (const { d, b } of setupBtns) {
-      b.disabled = locked || setupInput.includes(d) || setupInput.length >= preset.digits;
+      b.disabled = locked || setupInput.cells.includes(d) || setupInput.finished;
     }
-    setupDel.disabled = locked || !setupInput.length;
+    setupDel.disabled = locked || setupInput.empty;
     el.btnRand.disabled = locked;
-    el.btnOk.disabled = locked || setupInput.length !== preset.digits;
+    el.btnOk.disabled = locked || !validDigits(setupInput.cells, preset);
   }
   function scoreMarkup(entry, latest) {
     const { strikes, balls, out, homerun } = entry.result;
@@ -513,7 +537,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     practice.myHist = []; practice.opHist = [];
     practice.inning = 1; practice.half = 'top'; practice.topSolved = false;
     practice.over = false; practice.msg = '';
-    input = []; setupInput = []; memo.clear(); outDigits.clear(); histTab = 'me'; busy = false; lastHistKey = '';
+    input = new CellEntry(preset.digits); setupInput = new CellEntry(preset.digits); memo.clear(); outDigits.clear(); histTab = 'me'; busy = false; lastHistKey = '';
     el.callout.hidden = true; setLights(null);
     el.tcell.hidden = true;
 
@@ -522,7 +546,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
 
     if (practice.mode === 'ai') {
       el.setup.hidden = false;
-      el.setupMsg.innerHTML = `연습 토끼가 맞힐 서로 다른 숫자 <b>${preset.digits}개</b>를 고르세요.`;
+      el.setupMsg.innerHTML = `연습 토끼가 맞힐 서로 다른 숫자 <b>${preset.digits}개</b>를 고르세요. 칸을 눌러 바꿀 수 있어요.`;
       el.secretPill.hidden = true;
       drawSetupPad();
       setBanner('내 비밀 숫자를 정하면 바로 1회초 공격이 시작돼요.');
@@ -538,7 +562,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     const isAi = practice.mode === 'ai';
     el.inn.textContent = isAi ? `${practice.inning}회${practice.half==='top'?'초':'말'}` : `${Math.min(preset.maxInnings, practice.myHist.length+(practice.over?0:1))}/${preset.maxInnings}회`;
     el.role.textContent = practice.over ? '종료' : isAi && !practice.mySecret ? '비밀 설정' : (!isAi || practice.half==='top') ? '내 공격' : '상대 공격';
-    el.hint.textContent = practice.over ? practice.msg : isAi && !practice.mySecret ? '비밀 숫자를 정해 주세요' : canType() ? '내 공격 차례! 숫자를 골라 쳐요' : '연습 토끼가 추리 중…';
+    el.hint.textContent = practice.over ? practice.msg : isAi && !practice.mySecret ? '비밀 숫자를 정해 주세요' : canType() ? '칸을 눌러 숫자를 바꿔요' : '연습 토끼가 추리 중…';
     el.hint.className = `hint${!canType() && !practice.over ? ' wait' : ''}`;
     syncPlayers(!isAi || !practice.mySecret || practice.half === 'top');
     drawHistory(practice.myHist, practice.opHist, isAi);
@@ -547,9 +571,9 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
   }
   function submitPractice() {
     const preset = getPreset(practice.presetId);
-    if (!canType() || input.length !== preset.digits) return;
+    if (!canType() || !validDigits(input.cells, preset)) return;
     busy = true;
-    const guess = input.slice(); input = [];
+    const guess = input.cells.slice(); input.reset();
     const res = evaluate(practice.secret, guess);
     const entry = {
       inning: practice.mode === 'ai' ? practice.inning : practice.myHist.length + 1,
@@ -652,29 +676,30 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
   });
   el.btnRand.onclick = () => {
     cue('select');
-    setupInput = randomSecret(curPreset());
+    if (!canSetup()) return;
+    setupInput.reset(randomSecret(curPreset()), curPreset().digits - 1);
     drawSetupPad();
   };
   el.btnOk.onclick = () => {
     const preset = curPreset();
-    if (setupInput.length !== preset.digits) return;
+    if (!canSetup() || !validDigits(setupInput.cells, preset)) return;
     cue('move');
     if (solo) {
-      practice.mySecret = setupInput.slice();
+      practice.mySecret = setupInput.cells.slice();
       el.setup.hidden = true;
       el.secretPill.hidden = false;
       el.secretVal.textContent = practice.mySecret.join(' ');
       setBanner('1회초 내 공격! 숫자를 골라 치세요.', false, 2600);
       refreshPractice();
     } else {
-      onSecret?.(setupInput.slice());
+      onSecret?.(setupInput.cells.slice());
       drawSetupPad();
     }
   };
   el.btnSwing.onclick = () => {
     if (solo) return submitPractice();
-    if (!canType() || input.length !== STD.digits) return;
-    const digits = input.slice(); input = [];
+    if (!canType() || !validDigits(input.cells, STD)) return;
+    const digits = input.cells.slice(); input.reset();
     cue('move');
     drawPlayPad();
     onGuess?.(digits);
@@ -702,33 +727,19 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     if (document.querySelector('dialog[open]')) return;
     if (e.code === 'KeyR') return; // 정원 도감 단축키 허용
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onExit(); return; }
-    const inSetup = !el.setup.hidden && (solo || !onlineView?.myReady);
-    if (inSetup) {
-      const preset = curPreset();
-      if (/^[0-9]$/.test(e.key)) {
-        const d = Number(e.key);
-        if (preset.pool.includes(d) && !setupInput.includes(d) && setupInput.length < preset.digits) {
-          e.preventDefault(); cue('select'); setupInput.push(d); drawSetupPad();
-        }
-      } else if (e.key === 'Backspace' && setupInput.length) {
-        e.preventDefault(); cue('select'); setupInput.pop(); drawSetupPad();
-      } else if (e.key === 'Enter' && setupInput.length === preset.digits) {
-        e.preventDefault(); el.btnOk.click();
-      }
+    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const setup = canSetup();
+    if (!setup && !canType()) return;
+    const key = e.key;
+    if (key === 'Enter') {
+      const submit = setup ? el.btnOk : el.btnSwing;
+      if (!submit.disabled) { e.preventDefault(); if (!e.repeat) submit.click(); }
       return;
     }
-    if (!canType()) return;
-    const preset = curPreset();
-    if (/^[0-9]$/.test(e.key)) {
-      const d = Number(e.key);
-      if (preset.pool.includes(d) && !input.includes(d) && input.length < preset.digits) {
-        e.preventDefault(); cue('select'); input.push(d); drawPlayPad();
-      }
-    } else if (e.key === 'Backspace' && input.length) {
-      e.preventDefault(); cue('select'); input.pop(); drawPlayPad();
-    } else if (e.key === 'Enter' && input.length === preset.digits) {
-      e.preventDefault(); el.btnSwing.click();
-    }
+    const digit = /^[0-9]$/.test(key);
+    if (!digit && !['Backspace','Delete','ArrowLeft','ArrowRight'].includes(key)) return;
+    e.preventDefault();
+    if (!digit || !e.repeat) edit(setup ? setupInput : input, digit ? Number(key) : key);
   };
   window.addEventListener('keydown', onKeyDown);
 
@@ -744,10 +755,12 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
         lastPly = view.ply;
         if (entry) {
           const isMe = entry.attacker === view.side;
+          if (isMe) input.reset();
           if (isMe && entry.result.out && entry.guess) entry.guess.forEach(d => outDigits.add(d));
           // 연출하는 순간의 투수/타자 역할 고정
           syncPlayers(isMe);
           busy = true;
+          drawPlayPad();
           playPitchSound();
           stage.playPitch(entry.kind, {
             onImpact: () => {
@@ -790,8 +803,8 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
         el.setup.hidden = false;
         el.setupMsg.innerHTML = view.myReady
           ? `내 비밀 숫자 <b>${view.mySecret.join(' ')}</b> 확정! ${subject(opName)} 정할 때까지 기다려요.`
-          : `상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. (${sec}초)`;
-        if (view.mySecret && !setupInput.length) setupInput = view.mySecret.slice();
+          : `상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. 칸을 눌러 바꿀 수 있어요. (${sec}초)`;
+        if (view.mySecret && !prev?.mySecret) setupInput.reset(view.mySecret);
         drawSetupPad();
         el.hint.textContent = view.myReady ? '상대 준비 대기 중…' : `비밀 숫자 ${STD.digits}개를 정해 주세요`;
         el.hint.className = 'hint wait';
@@ -812,7 +825,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
           el.hint.textContent = '판정 결과를 받고 있어요…';
           el.hint.className = 'hint wait';
         } else if (myTurn) {
-          el.hint.textContent = view.topSolved && view.half === 'bottom' ? '말공격 마지막 반격 기회!' : '내 공격 차례! 숫자를 골라 쳐요';
+          el.hint.textContent = view.topSolved && view.half === 'bottom' ? '말공격 마지막 반격 기회!' : '칸을 눌러 숫자를 바꿔요';
           el.hint.className = 'hint';
           if (prev?.phase === 'setup' || (prev && prev.attacker !== view.side)) {
             if (view.topSolved && view.half === 'bottom') setBanner('상대가 홈런! 이번 말공격에 맞히면 무승부예요!', true);
