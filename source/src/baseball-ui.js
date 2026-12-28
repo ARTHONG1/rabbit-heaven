@@ -1,3 +1,4 @@
+import { createCellNotes } from './cell-notes.js';
 import { CellEntry } from './cell-entry.js';
 // 정원 통합 숫자 야구 화면: 온라인 2인 대결 + 혼자 연습 (외형 꾸미기 없음, 매칭 즉시 진행)
 import { withPlayer, subject } from './names.js';
@@ -235,7 +236,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
         <div class="setup" hidden>
           <div class="setup-card">
             <h2>내 비밀 숫자를 정해요!</h2>
-            <p class="setup-msg">상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. 칸을 눌러 바꿀 수 있어요.</p>
+            <p class="setup-msg">상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. 같은 칸을 두 번 누르면 메모해요.</p>
             <div class="slots setup-slots" role="group" aria-label="비밀 숫자 칸 선택"></div>
             <div class="pad setup-pad"></div>
             <div class="setup-actions">
@@ -315,6 +316,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
   };
 
   const curPreset = () => (solo ? getPreset(practice.presetId) : STD);
+  const notes = createCellNotes(root, curPreset().pool, () => canSetup() ? drawSetupPad() : drawPlayPad());
 
   function setBanner(text = '', warn = false, ms = 0) {
     clearTimeout(bannerTimer);
@@ -430,8 +432,10 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
         d.onclick = () => {
           const setup = container === el.setupSlots;
           if (!(setup ? canSetup() : canType())) return;
-          (setup ? setupInput : input).select(i);
+          const target = setup ? setupInput : input;
+          const repeat = target.tap(i);
           if (setup) drawSetupPad(); else drawPlayPad();
+          if (repeat) notes.open(i, target.cells[i]);
         };
         container.append(d);
       }
@@ -443,7 +447,9 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
       if (d.className !== cls || d.textContent !== txt || d.disabled !== !enabled) {
         d.className = cls; d.textContent = txt; d.disabled = !enabled;
         d.setAttribute('aria-pressed', String(!!active));
-        d.setAttribute('aria-label', `${i+1}번 칸 ${txt || '빈칸'}`);
+      }
+      if (container === el.setupSlots || el.setup.hidden) {
+        notes.decorate(d, i, `${i+1}번 칸 ${txt || '빈칸'}`);
       }
     });
   }
@@ -467,6 +473,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
   function drawPlayPad() {
     ensureControls();
     const preset = curPreset(), ok = canType();
+    if (!ok && el.setup.hidden) notes.close();
     drawSlots(el.playSlots, input, ok);
     for (const { d, b } of playBtns) {
       const m = memo.get(d) || '';
@@ -482,6 +489,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     ensureControls();
     const preset = curPreset();
     const locked = !canSetup();
+    if (locked) notes.close();
     drawSlots(el.setupSlots, setupInput, !locked);
     for (const { d, b } of setupBtns) {
       b.disabled = locked || setupInput.cells.includes(d) || setupInput.finished;
@@ -531,6 +539,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
   function resetPractice() {
     clearTimeout(aiTimer);
     const preset = getPreset(practice.presetId);
+    notes.reset(preset.pool);
     practice.secret = randomSecret(preset);
     practice.mySecret = null;
     practice.aiCandidates = allCandidates(preset);
@@ -546,7 +555,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
 
     if (practice.mode === 'ai') {
       el.setup.hidden = false;
-      el.setupMsg.innerHTML = `연습 토끼가 맞힐 서로 다른 숫자 <b>${preset.digits}개</b>를 고르세요. 칸을 눌러 바꿀 수 있어요.`;
+      el.setupMsg.innerHTML = `연습 토끼가 맞힐 서로 다른 숫자 <b>${preset.digits}개</b>를 고르세요. 같은 칸을 두 번 누르면 메모해요.`;
       el.secretPill.hidden = true;
       drawSetupPad();
       setBanner('내 비밀 숫자를 정하면 바로 1회초 공격이 시작돼요.');
@@ -562,7 +571,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     const isAi = practice.mode === 'ai';
     el.inn.textContent = isAi ? `${practice.inning}회${practice.half==='top'?'초':'말'}` : `${Math.min(preset.maxInnings, practice.myHist.length+(practice.over?0:1))}/${preset.maxInnings}회`;
     el.role.textContent = practice.over ? '종료' : isAi && !practice.mySecret ? '비밀 설정' : (!isAi || practice.half==='top') ? '내 공격' : '상대 공격';
-    el.hint.textContent = practice.over ? practice.msg : isAi && !practice.mySecret ? '비밀 숫자를 정해 주세요' : canType() ? '칸을 눌러 숫자를 바꿔요' : '연습 토끼가 추리 중…';
+    el.hint.textContent = practice.over ? practice.msg : isAi && !practice.mySecret ? '비밀 숫자를 정해 주세요' : canType() ? '칸을 두 번 누르면 메모' : '연습 토끼가 추리 중…';
     el.hint.className = `hint${!canType() && !practice.over ? ' wait' : ''}`;
     syncPlayers(!isAi || !practice.mySecret || practice.half === 'top');
     drawHistory(practice.myHist, practice.opHist, isAi);
@@ -685,6 +694,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
     if (!canSetup() || !validDigits(setupInput.cells, preset)) return;
     cue('move');
     if (solo) {
+      notes.reset();
       practice.mySecret = setupInput.cells.slice();
       el.setup.hidden = true;
       el.secretPill.hidden = false;
@@ -748,6 +758,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
       if (solo) return;
       const prev = onlineView;
       onlineView = view;
+      if (prev?.phase === 'setup' && view.phase !== 'setup') notes.reset();
 
       // 새 확정 공격이 들어왔으면 투구·타격 3D 애니메이션 재생!
       if (view.ply > lastPly) {
@@ -803,7 +814,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
         el.setup.hidden = false;
         el.setupMsg.innerHTML = view.myReady
           ? `내 비밀 숫자 <b>${view.mySecret.join(' ')}</b> 확정! ${subject(opName)} 정할 때까지 기다려요.`
-          : `상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. 칸을 눌러 바꿀 수 있어요. (${sec}초)`;
+          : `상대가 맞힐 서로 다른 숫자 <b>${STD.digits}개</b>를 고르세요. 같은 칸을 두 번 누르면 메모해요. (${sec}초)`;
         if (view.mySecret && !prev?.mySecret) setupInput.reset(view.mySecret);
         drawSetupPad();
         el.hint.textContent = view.myReady ? '상대 준비 대기 중…' : `비밀 숫자 ${STD.digits}개를 정해 주세요`;
@@ -825,7 +836,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
           el.hint.textContent = '판정 결과를 받고 있어요…';
           el.hint.className = 'hint wait';
         } else if (myTurn) {
-          el.hint.textContent = view.topSolved && view.half === 'bottom' ? '말공격 마지막 반격 기회!' : '칸을 눌러 숫자를 바꿔요';
+          el.hint.textContent = view.topSolved && view.half === 'bottom' ? '말공격 마지막 반격 기회!' : '칸을 두 번 누르면 메모';
           el.hint.className = 'hint';
           if (prev?.phase === 'setup' || (prev && prev.attacker !== view.side)) {
             if (view.topSolved && view.half === 'bottom') setBanner('상대가 홈런! 이번 말공격에 맞히면 무승부예요!', true);
@@ -850,6 +861,7 @@ export function openBaseball({ solo = false, onExit, looks = [65, 19], lambs = [
       q('.v-exit').disabled = view.finished;
     },
     close() {
+      notes.close();
       window.removeEventListener('keydown', onKeyDown);
       clearTimeout(calloutTimer); clearTimeout(bannerTimer); clearTimeout(aiTimer);
       stage.destroy();

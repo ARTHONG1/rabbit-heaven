@@ -1,3 +1,4 @@
+import { createCellNotes } from './cell-notes.js';
 import { CellEntry } from './cell-entry.js';
 import { checkGuess, checkSecret, makeSecret, normalize } from './equation-rules.js';
 import { createEquationStage } from './equation-stage.js';
@@ -69,6 +70,7 @@ function guide(solo) {
     <p>추측은 <b>1234=5678</b>처럼 계산이 틀려도 돼요. 기호 위치도 자유지만 아홉 칸과 등호 하나는 꼭 지켜요.</p>
     <div class="legend">${legend}</div>
     <p>같은 글자는 초록을 먼저 세고 남은 수만큼 왼쪽부터 노랑이에요. 빨강은 그 글자가 없거나 다른 칸에서 다 썼다는 뜻이에요.</p>
+    <p>같은 칸을 두 번 누르면 나만 보는 메모가 열려요. 확정·의심·제외를 표시하거나 후보를 여러 개 골라요. 다음 차례에도 남지만 제출되지는 않아요.</p>
     <p>원하는 칸을 누른 뒤 숫자나 기호를 넣으면 그 칸만 바뀌어요. 지난 줄을 복사해 고쳐도 돼요. 칸을 누르고 ‘칸 고정’을 선택하면 다음 차례에도 남아요. 바꾸려면 그 칸을 선택해 고정을 풀어요. ‘등호 이동’을 누른 뒤 다른 칸을 고르면 두 글자가 맞바뀌어요.</p>
     <h3>${solo ? '' : '3. '}모두 초록이면 성공!</h3>
     <p>못 낸 차례에는 단서가 없어요. 순서까지 모두 맞혀야 해요.${solo ? '' : ' 먼저 제출해도 유리하지 않아요. 동시에 맞히면 새 식으로 다시 겨뤄요. 둘 다 연속 두 차례 못 내거나 수업 마치기에 동의하면 승패 없이 끝나요. 혼자 기권하면 져요.'}</p>
@@ -131,6 +133,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   const entry = new CellEntry(9), line = entry.cells;
   let original, moving = false, suggestion = '';
   const pins = new Set();
+  const notes = createCellNotes(root, [...'123456789+−×÷='], drawLine);
   const setup = () => v.phase === 'setup';
   const locked = () => sent || v.locked || !!v.outcome;
   const blocked = () => closed || !v || !!document.querySelector('dialog[open]');
@@ -147,7 +150,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
     if (locked()) return '상대가 마칠 때까지 잠시 기다려 주세요.';
     if (moving) return '등호와 자리를 바꿀 칸을 눌러 주세요.';
     if (pins.has(entry.cursor)) return '고정한 칸이에요. 바꾸려면 고정을 풀어 주세요.';
-    if (entry.empty && (setup() || !v.history.length)) return '원하는 칸을 누르고 숫자나 기호를 넣어요. 등호는 한 번만!';
+    if (entry.empty && (setup() || !v.history.length)) return '칸을 한 번 누르면 입력, 두 번 누르면 메모! 등호는 한 번만.';
     if (entry.full) return validate(line.join('')) || (setup() ? '계산이 맞아요! 이 식으로 확정할까요?' : '준비됐어요. 바꾸려면 원하는 칸을 눌러요.');
     if (line[entry.cursor]) return `${entry.cursor + 1}번 칸 선택 · 숫자나 기호를 누르면 이 칸만 바뀌어요.`;
     if (setup()) return '1~9와 연산 기호를 쓰고, 등호는 딱 한 번!';
@@ -158,6 +161,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   }
   function drawLine() {
     const frozen = locked(), masked = setup() && frozen;
+    if (frozen) notes.close();
     cells.forEach((b, i) => {
       const value = masked ? '•' : line[i];
       text(b.firstElementChild, value);
@@ -165,7 +169,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
       b.classList.toggle('current', !frozen && i === entry.cursor);
       b.classList.toggle('pinned', pins.has(i));
       b.classList.toggle('source', moving && value === '=');
-      b.setAttribute('aria-label', `${i + 1}번 칸 ${masked ? '비밀' : value || '빈칸'}${pins.has(i) ? ' 고정' : ''}`);
+      notes.decorate(b, i, `${i + 1}번 칸 ${masked ? '비밀' : value || '빈칸'}${pins.has(i) ? ' 고정' : ''}`);
       b.setAttribute('aria-pressed', String(!frozen && i === entry.cursor));
     });
     lock.hidden = setup();
@@ -315,7 +319,14 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
     if (!editable() || b === peek) return;
     focus();
     const { cell, k, copy } = b.dataset;
-    if (cell != null) return choose(Number(cell));
+    if (cell != null) {
+      const i = Number(cell);
+      if (moving) return choose(i);
+      const repeat = entry.tap(i);
+      drawLine();
+      if (repeat) notes.open(i, line[i]);
+      return;
+    }
     if (k) return insert(k);
     if (copy != null) return replace([...v.history[copy].guess]);
     if (b === help && setup()) return offer();
@@ -394,7 +405,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   function render() {
     const making = setup(), frozen = locked();
     if ((v.outcome || (making && frozen && $('#eq-example'))) && dialog.open) dialog.close();
-    if (making && frozen) { original = null; suggestion = ''; entry.reset(); }
+    if (making && frozen) { original = null; suggestion = ''; entry.reset(); notes.reset(); }
     root.classList.toggle('guess', !making);
     root.classList.toggle('waiting', frozen);
     text($('#eq-turn'), `${v.match > 1 ? `${v.match}판 · ` : ''}${making ? '준비' : `${v.round}차례`}`);
@@ -416,13 +427,16 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   }
   function update(next) {
     if (closed) return;
+    const prev = v;
     v = next;
     const id = `${v.match}:${v.phase}:${v.round}`;
     if (id !== turn) {
       cover();
       $('.content').replaceChildren();
       if (dialog.open) dialog.close();
-      if (setup() || !turn || turn.split(':')[0] !== String(v.match)) { pins.clear(); logSize = -1; }
+      if (setup() || prev?.match !== v.match) { pins.clear(); logSize = -1; }
+      if (prev?.match !== v.match || prev?.phase !== v.phase) notes.reset();
+      else notes.close();
       turn = id; sent = false; moving = false; original = null; suggestion = '';
       entry.reset(line.map((c, i) => pins.has(i) ? c : ''));
     }
@@ -435,7 +449,7 @@ export function openEquation({ onExit, onSubmit, onDraft, onAgree, looks, lambs,
   }
   function close() {
     if (closed) return;
-    closed = true; cover();
+    closed = true; cover(); notes.close();
     if (dialog.open) dialog.close();
     window.removeEventListener('keydown', keydown, true);
     window.removeEventListener('paste', paste, true);
